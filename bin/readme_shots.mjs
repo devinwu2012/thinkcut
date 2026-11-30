@@ -2,7 +2,7 @@
 // 也出配图（job.art：本地 HTML 设计稿的路径列表，每个文件一张）。用法见 bin/readme_shots.py；单独跑：node bin/readme_shots.mjs '<JSON>'（home、bench、out、shots、themes、width、height、scale）。
 // 每张截之前查页面文字：出现真实 IP 名、盘符路径、“开发版”标签就停下（不出图）。
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,7 +17,7 @@ const bench = col => job.bench + '#' + encodeURIComponent(col);
 
 // 每张：打开哪一页、截之前做什么（在页面里跑的 JS 或 Node 这边的动作）、截完怎么收
 const SHOTS = {
-  'home': { url: () => job.home, ready: '!document.body.innerText.includes("正在读取项目")', wait: 1500 },
+  'home': { url: () => job.home, ready: '!document.body.innerText.includes("正在读取项目")', wait: 3000 },
   'home-list': { url: () => job.home, ready: '!document.body.innerText.includes("正在读取项目")', before: [['click', 'button', '列表']], wait: 1200, after: [['click', 'button', '看板']] },
   'script': { url: () => bench('写稿'), wait: 2500 },
   'talk-edit': { url: () => bench('文案'), wait: 6000 },
@@ -26,7 +26,8 @@ const SHOTS = {
   'cover': { url: () => bench('封面'), wait: 3000 },
   'publish': { url: () => bench('上传文案'), wait: 2500 },
   'settings': { url: () => job.home + 'settings', wait: 3000 },
-  'chat': { url: () => bench('写稿'), wait: 2000, before: [['click', 'button', '对话']], after: [['click', 'button', '对话']] },
+  // 对话栏（2026-11-30 起）：贴一张图发出去，假 AI 在做的时候再排队一句——缩略图、输入框上方的状态、排队都在画面里；两套颜色只演一次
+  'chat': { url: () => bench('封面'), wait: 2500, once: true },
   // 会改演示数据（意见交给假 AI）：放最后；第二套颜色不再提交，只换颜色重截
   'ai-working': { url: () => bench('审核线'), wait: 2500, before: [['click', 'button', '提交 AI（']], settle: 4500 },
 };
@@ -57,6 +58,26 @@ async function act([kind, sel, text]) {
     if (!ok) throw new Error(`页面上找不到能点的“${text}”`);
   }
   await sleep(600);
+}
+
+// 对话栏那张：假 AI 换成改封面的剧本（截完换回原来的），贴图 → 发 → 排队一句
+const CHAT_PLAN = { steps: [['Read', { file_path: '03_成片/封面/封面_4x3.jpg' }], ['Read', { file_path: '02_制作/封面制作/封面任务.json' }],
+  ['Edit', { file_path: '02_制作/封面制作/封面任务.json' }], ['Bash', { command: 'python3 cover.py render --ratio 4x3' }]], gap: 1.2, hold: 600, final: '好了。' };
+async function chatScene() {
+  if (!job.paste || !existsSync(job.paste)) throw new Error('对话栏那张要一张封面图贴进去，演示项目里没找到');
+  await act(['click', 'button', '对话']);
+  const b64 = readFileSync(job.paste).toString('base64');
+  await ev(`(() => { const s = atob(${JSON.stringify(b64)}), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    const dt = new DataTransfer(); dt.items.add(new File([u], '封面截图.jpg', { type: 'image/jpeg' }));
+    document.getElementById('tcText').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return 1 })()`);
+  if (!await until(`document.querySelector('#tcImgs .th img') && !document.querySelector('#tcImgs .pg')`)) throw new Error('对话栏贴图没传上');
+  const say = async (text, btn) => { await ev(`(() => { const t = document.getElementById('tcText'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById(${JSON.stringify(btn)}).click(); return 1 })()`); };
+  await say('封面这张，红箭头再往灶台那边指一点，主标题字间距收紧些', 'tcSend');
+  if (!await until(`!document.getElementById('tcQ').hidden && !document.getElementById('tcLive').hidden`)) throw new Error('对话栏没进“正在做”');
+  await sleep(3500);
+  await say('改完把 3:4 那张也照这样出一版', 'tcQ');
+  if (!await until(`!document.getElementById('tcQueue').hidden`)) throw new Error('对话栏排队没进去');
+  await sleep(1500);
 }
 
 async function theme(name) {
@@ -98,7 +119,7 @@ try {
     }
   }
   const names = job.art ? [] : (job.shots || Object.keys(SHOTS)).filter(n => SHOTS[n]);
-  const normal = names.filter(n => n !== 'ai-working');
+  const normal = names.filter(n => !SHOTS[n].once && n !== 'ai-working');
   for (const th of normal.length ? job.themes || ['light', 'dark'] : []) {
     await theme(th); console.log(`${th}：`);
     for (const n of normal) {
@@ -111,6 +132,22 @@ try {
       await capture(n, th);
       for (const a of s.after || []) await act(a);
     }
+  }
+  if (names.includes('chat')) {
+    const s = SHOTS['chat'], plan0 = existsSync(job.plan) ? readFileSync(job.plan) : null; let first = true;
+    writeFileSync(job.plan, JSON.stringify(CHAT_PLAN));
+    try {
+      for (const th of job.themes || ['light', 'dark']) {
+        await theme(th);
+        if (first) { await open(s.url()); await sleep(s.wait); await ev('(document.getElementById("aiX")?.click(), 1)'); await chatScene(); first = false; }
+        else await sleep(800);
+        await capture('chat', th);
+      }
+      await ev('(document.getElementById("tcStop").click(), 1)');          // 停下假 AI，后面“提交 AI”那张才不排在它后面
+      await until('document.getElementById("tcStop").hidden', 20000); await sleep(800);
+      for (let k = 0; k < 5 && await ev('(b => (b && b.click(), !!b))(document.querySelector("#tcQueue [data-unq]"))'); k++) await sleep(600);   // 排队那条也删掉
+      await ev('(document.getElementById("tcClose").click(), 1)'); await sleep(600);          // 收起对话栏（开着会记住，后面那张不要它）
+    } finally { if (plan0) writeFileSync(job.plan, plan0); else rmSync(job.plan, { force: true }); }
   }
   if (names.includes('ai-working')) {
     const s = SHOTS['ai-working']; let first = true;

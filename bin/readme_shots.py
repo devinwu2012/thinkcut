@@ -18,6 +18,7 @@
 程序数据文件夹、THINKCUT_AI_PATH 指一个假的 Claude Code（只演“AI 正在做什么”、不联网不花钱）。截图由 bin/readme_shots.mjs 驱动无头 Chrome。
 """
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -78,9 +79,12 @@ def env_for(demo):
     t = tmp_dir(demo); fake = t / 'ai'; fake.mkdir(exist_ok=True)
     for n in ('claude', 'codex'):        # 设置页里两个都显示“已登录”；截图只用 Claude
         f = fake / n; f.write_text(FAKE_AI.replace('/usr/bin/env python3', sys.executable), encoding='utf-8'); f.chmod(0o755)
+    nodv = t / '无达芬奇'; nodv.mkdir(exist_ok=True)       # 达芬奇脚本模块先找 fusionscript：放一个连不上的，截图服务不读这台 Mac 上开着的真达芬奇（2026-11-30：真工程名上了审片栏）
+    (nodv / 'fusionscript.py').write_text('def scriptapp(*a, **k): return None\n', encoding='utf-8')
     (demo / '配置档').mkdir(exist_ok=True)
     e = dict(os.environ, THINKCUT_APP_FLAVOR='release', THINKCUT_APP_DIR=APP_DIR, THINKCUT_USER_PROFILES=str(demo / '配置档'),
-             THINKCUT_IP='示例IP', THINKCUT_AI_PATH=str(fake), THINKCUT_NO_OPEN='1', FAKE_PLAN=str(t / 'plan.json'), PYTHONDONTWRITEBYTECODE='1')
+             THINKCUT_IP='示例IP', THINKCUT_AI_PATH=str(fake), THINKCUT_NO_OPEN='1', FAKE_PLAN=str(t / 'plan.json'), PYTHONDONTWRITEBYTECODE='1',
+             PYTHONPATH=os.pathsep.join(x for x in (str(nodv), os.environ.get('PYTHONPATH', '')) if x))
     for k in ('THINKCUT_VIDEO_ROOT', 'THINKCUT_PROFILES'): e.pop(k, None)
     return e
 
@@ -107,6 +111,9 @@ def stop(demo):
     if bench_dir(demo).is_dir():
         subprocess.run([sys.executable, str(EDIT), 'workbench', str(bench_dir(demo)), '--stop'], env=e, capture_output=True)
     subprocess.run([sys.executable, str(EDIT), 'home', '--stop', '--port', str(HOME_PORT)], env=e, capture_output=True)
+    for lock in (demo / '项目').glob('*/02_制作/*_AI剪辑/审核/.review-server.lock'):      # 口播精剪栏起的剪口播后台：停拿着演示项目锁文件的那个
+        for k in subprocess.run(['lsof', '-t', str(lock)], capture_output=True, text=True).stdout.split():
+            with contextlib.suppress(ValueError, OSError): os.kill(int(k), signal.SIGTERM)
     pid = tmp_dir(demo) / 'home.pid'
     if pid.is_file():
         try: os.kill(int(pid.read_text()), signal.SIGTERM)
@@ -120,7 +127,7 @@ def rebind_sources(root):
         rec = json.loads(m.read_text(encoding='utf-8')); src = Path(rec.get('path', ''))
         if not src.is_file(): continue
         st = src.resolve().stat()
-        for _ in range(15):         # 网络盘上刚复制的文件，先报本机缓存的改动时间、过几秒才换成盘上的：刚复制过就等它换过来
+        for _ in range(90):         # 网络盘上刚复制的文件，先报本机缓存的改动时间、过几秒（2026-11-30 实测十几秒以上）才换成盘上的：刚复制过就等它换过来
             if time.time() - st.st_ctime > 60: break
             time.sleep(1); st2 = src.resolve().stat()
             if st2.st_ctime_ns != st.st_ctime_ns: st = st2; break
@@ -140,6 +147,7 @@ def serve(demo, fresh=True):
     if fresh:
         subprocess.run(['rsync', '-a', '--delete', '--modify-window=2', '--exclude', '.DS_Store', f'{src}/', f'{demo / "项目"}/'], check=True)
     rebind_sources(demo / '项目')
+    for f in (demo / '项目').glob('*/02_制作/*_AI剪辑/审核/审核网址.txt'): f.unlink()     # 上次剪口播后台的端口：现在可能是别的程序在用（2026-11-30 口播精剪栏连到了别的试验项目），让它重起
     shutil.rmtree(Path.home() / 'Library/Application Support' / APP_DIR, ignore_errors=True)       # 截图专用的程序数据（AI 设置、首页对话），每次从空的开始
     e = env_for(demo); log = open(tmp_dir(demo) / 'home.log', 'w')
     p = subprocess.Popen([sys.executable, str(EDIT), 'home', '--root', str(demo / '项目'), '--port', str(HOME_PORT)], env=e, stdout=log, stderr=log, start_new_session=True)
@@ -155,7 +163,8 @@ def shoot(demo, only, themes, out):
     urls = serve(demo)
     try:
         out.mkdir(parents=True, exist_ok=True)
-        job = {**urls, 'out': str(out), 'shots': only, 'themes': themes, 'width': WIDTH, 'height': HEIGHT, 'scale': SCALE}
+        cover = next(iter(sorted(bench_dir(demo).parents[1].glob('03_成片/封面/封面_4x3_*.jpg'))), None)      # 对话栏那张：把封面当截图贴给 AI
+        job = {**urls, 'out': str(out), 'shots': only, 'themes': themes, 'width': WIDTH, 'height': HEIGHT, 'scale': SCALE, 'paste': str(cover or '')}
         r = subprocess.run([node, str(ROOT / 'bin/readme_shots.mjs'), json.dumps(job, ensure_ascii=False)], cwd=ROOT)
         if r.returncode: raise SystemExit(f'截图没出齐（退出码 {r.returncode}）')
     finally:

@@ -133,7 +133,7 @@ One local page per project, with columns for Script, Voice-over edit, Animation,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png">
-  <img alt="Review column: a timeline strip, the full transcript by chapter, and a comment card on a repeated phrase." src="docs/screenshots/review-light.png" width="880">
+  <img alt="Review column: a timeline strip split by chapter, the full transcript by chapter, and a comment card on a repeated phrase." src="docs/screenshots/review-light.png" width="880">
 </picture>
 
 <picture>
@@ -152,10 +152,10 @@ Click “Submit to AI” and the desk runs your chosen AI in the background, in 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png">
-  <img alt="Chat sidebar: you ask the AI to bring in three B-roll clips and organize them; it lists the renamed files, then summarizes what's waiting in each column with two option buttons." src="docs/screenshots/chat-light.png" width="880">
+  <img alt="Chat sidebar beside the Cover column: you pasted a cover screenshot (thumbnail under your message) and asked the AI to move the red arrow; the AI is working and lists the files it read and the command it is running; a status line above the input shows the current step and elapsed time, and one queued message waits below it." src="docs/screenshots/chat-light.png" width="880">
 </picture>
 
-Press **⌘K** for the chat sidebar. On a project it shares the project's session (“bring in the three B-roll clips on my Desktop”, “where are we?”); on the home page it handles creating projects and finding things. Type / for slash commands such as /goal (keep working until a goal is met), /compact, /context, ThinkCut's skills, /clear, /stop and /model; commands that change permissions or turn off the sandbox are refused. Exporting, publishing and finalizing are never done from chat — they only count when you click them on the page.
+Press **⌘K** for the chat sidebar. On a project it shares the project's session (“bring in the three B-roll clips on my Desktop”, “where are we?”); on the home page it handles creating projects and finding things. Paste screenshots with ⌘V, drag images in, or use the paperclip; the AI sees them. While the AI is working you can keep typing: “Queue” (⏎) sends your message when the current turn finishes, “Interject” (⌘⏎) sends it now (Claude Code takes it mid-turn; Codex stops the current step and continues with it). A status line above the input shows the current step and how long it has taken. Type / for slash commands such as /goal (keep working until a goal is met), /compact, /context, ThinkCut's skills, /clear, /stop and /model; commands that change permissions or turn off the sandbox are refused. Exporting, publishing and finalizing are never done from chat — they only count when you click them on the page.
 
 ## Security
 
@@ -174,4 +174,4 @@ Source-available under [PolyForm Noncommercial 1.0.0](LICENSE.md): free for pers
 
 ## Release notes
 
-Per-version changes: [RELEASE_NOTES.md](RELEASE_NOTES.md) (Chinese). Illustrated release notes for users, in Chinese and English: [docs/releases/](docs/releases/), also posted on the GitHub Releases page.
+Versions follow `0.major.minor` from 0.1.0 (older date-based versions stay in the history); 1.0.0 will mark a complete, stable release. Per-version changes: [RELEASE_NOTES.md](RELEASE_NOTES.md) (Chinese). Illustrated release notes for users, in Chinese and English: [docs/releases/](docs/releases/), also posted on the GitHub Releases page.
