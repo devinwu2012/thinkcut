@@ -256,15 +256,22 @@ def aroll_job(aroll):
 
 
 def aroll_cmd(aroll, amount=AMOUNT):
-    """aroll-polish 命令：剪口播交付的主线复制一份「<主线>_修音」（已有就用它），在副本上做 voice-polish。"""
+    """aroll-polish 命令：剪口播交付的主线复制一份「<主线>_修音」（已有就用它），在副本上做 voice-polish。
+    做完副本收起来（2026-11-28 达芬奇里只留主线和审核线）：要的是修好的口播文件，建审核线时自动放上（resolve.adopt_aroll_polish）。"""
     from . import resolve as R
     job = aroll_job(aroll); name = job['review_timeline']
     r, pm, p = R.project(job)
+    main, restored = R.ensure_main(job, p)
     if name not in R.timelines(p):
-        main = R.timeline(p, job['main_timeline']); p.SetCurrentTimeline(main)
+        p.SetCurrentTimeline(main)
         if not main.DuplicateTimeline(name): die(f'复制主线「{job["main_timeline"]}」失败')
         pm.SaveProject(); say(f'已复制主线 → 「{name}」（在它上面修音，主线不动）')
     out = run_cmd(job, name, amount)
-    say(f'修音记录在 {job.dir / "job.json"}；以后 init 动画项目时口播用的是主线，审核线建好再跑一次 voice-polish（或把这条修音轨拷过去）')
+    r, pm, p = R.project(job)
+    only = [name] + ([job['main_timeline']] if restored else [])          # 主线是这次为了复制才导回来的，也再收起来
+    try: R.retire(job, r, p, [t for t in R.timelines(p) if t not in only], only=only)
+    except RuntimeError as e: say(f'【注意】修音副本没收起来：{e}')
+    pm.SaveProject()
+    say(f'修音记录在 {job.dir / "job.json"}；修好的口播 {out.name} 建审核线时自动放上（不用再修一遍），修音副本时间线已收起来')
     return out
 

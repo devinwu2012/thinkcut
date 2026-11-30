@@ -63,6 +63,8 @@ def cmd_init(a):
         lost = [k for k in old if k not in job]
         note = (f"\n原 job.json 已备份：{bak}\n带过来的设置：{'、'.join(kept) or '没有'}"
                 + (f"\n没带过来（要重新确认或重新生成，原值在备份里）：{'、'.join(lost)}" if lost else ''))
+        if old.get('review_timeline'):      # 2026-11-29 261114：换口播后审核线没人重建，页面也没提。这里说清楚；审片栏会出“审核线要重建”和一键让 AI 重建
+            note += f"\n审核线要重建：以前那条「{old['review_timeline']}」是按原来的口播做的，没带过来。按 references/初稿模式.md「占位怎么换」做完后面的步骤再 review；审片栏里也会提示。"
     wj(jf, job)
     words_f = d / '口播字时间.json'
     if note and old.get('aroll') != job['aroll'] and words_f.exists():
@@ -158,7 +160,7 @@ def main():
     p = c('export-peak', '只重跑导出后的“量响度和真峰值、超了就限幅”这一步（export 导完但量不出来时用）'); p.add_argument('--file', required=True, help='已导出的成片')
     p = c('voice-polish', '口播降噪修音：审核线上达芬奇人声隔离渲纯口播 → ffmpeg 修音 → 放“口播（隔离修音）”轨、关音频 1；以后 review/export 都按它')
     p.add_argument('--name', help='时间线（默认审核线）'); p.add_argument('--amount', type=int, default=70, help='人声隔离强度（默认 70）')
-    p = c('aroll-polish', '剪口播交付后直接修音（2026-11-27 261114 新1）：不要动画项目，在主线副本「<主线>_修音」上做 voice-polish（主线不动）；dir 写剪口播工程（<片名>_AI剪辑）')
+    p = c('aroll-polish', '剪口播交付后直接修音（2026-11-27 261114 新1）：不要动画项目，在主线副本「<主线>_修音」上做 voice-polish（主线不动，做完副本收起来）；dir 写剪口播工程（<片名>_AI剪辑）')
     p.add_argument('--amount', type=int, default=70, help='人声隔离强度（默认 70）')
     p = c('workbench', '审片台：起本机网页（8 个栏目：写稿＝页面上的“文稿”、文案＝页面上的“口播精剪”、口播试听＝“配音试听”、动画、审核线＝“审片”、导航文字（并入审片）、封面、上传文案＝“发布”），打印网址；已在跑就复用。还没 init 时也能开（项目文件夹写项目文件夹：只有文案栏；剪完口播多一个口播精剪栏）。发布一项给用户看、读结果、回复也用它。说明见 references/审片工作台.md')
     p.add_argument('--round', type=int, help='换到第几轮（每轮新审核线建好后写）'); p.add_argument('--port', type=int, help='指定端口（默认从 8765 起找空的）')

@@ -29,17 +29,38 @@ def is_color_managed(p):
     return _placement().color_managed_ok(p.GetSetting)
 
 
-def color_manage(p):
-    """给当前工程开色彩管理并读回核对；设不上报 RuntimeError。返回改了哪些（已经开着返回空列表）。"""
+PROJECT_ONLY = ('colorSpaceInput',)        # 只在工程级有的设置：时间线上读出来是空、设不上（2026-11-28 在 261114 上实测）
+
+
+def color_manage(p, timeline=False):
+    """给工程（timeline=True：给一条带独立设置的时间线）开色彩管理并读回核对。返回改了哪些（已经开着返回空列表）。
+    中途设不上：把这次改过的项恢复原样，再报 RuntimeError（不留半截）。"""
     if is_color_managed(p): return []
-    changed = []
-    for k, v in COLOR_MANAGED:
-        if str(p.GetSetting(k) or '') == v: continue
-        if not p.SetSetting(k, v): raise RuntimeError(f'达芬奇工程设置 {k}={v} 没设上')
-        changed.append(f'{k}={v}')
-    if not is_color_managed(p):
-        raise RuntimeError('达芬奇工程的色彩管理没设上（读回：' + '、'.join(f'{k}={p.GetSetting(k)!r}' for k in _placement().COLOR_CHECK) + '）')
-    return changed
+    todo = [(k, v) for k, v in COLOR_MANAGED if not (timeline and k in PROJECT_ONLY)]
+    before = {k: p.GetSetting(k) for k, _ in todo}; changed = []
+    try:
+        for k, v in todo:
+            if str(before[k] or '') == v: continue
+            if not p.SetSetting(k, v): raise RuntimeError(f'达芬奇{"时间线" if timeline else "工程"}设置 {k}={v} 没设上')
+            changed.append(k)
+        if not is_color_managed(p):
+            raise RuntimeError('达芬奇的色彩管理没设上（读回：' + '、'.join(f'{k}={p.GetSetting(k)!r}' for k in _placement().COLOR_CHECK) + '）')
+    except RuntimeError:
+        for k in reversed(changed): p.SetSetting(k, before[k])
+        raise
+    return [f'{k}={dict(todo)[k]}' for k in changed]
+
+
+def color_manage_timelines(p):
+    """带独立设置的时间线（程序建的主线、审核线、修音线都带：要竖版分辨率）色彩设置跟着时间线走，工程级改了它们不变
+    （2026-11-28 在 261114 上切了工程设置、主线画面一点没变才发现）：逐条也设上。达芬奇 MCP 的备份线不动。返回设了哪几条。"""
+    import re
+    done = []
+    for i in range(1, (p.GetTimelineCount() or 0) + 1):
+        t = p.GetTimelineByIndex(i); name = t.GetName() or ''
+        if str(t.GetSetting('useCustomSettings')) != '1' or re.search(r'_archived_v\d+$|_rolled_back_\d{6}$', name): continue
+        if color_manage(t, timeline=True): done.append(name)
+    return done
 
 
 def enable_color_management(d, r=None):
@@ -50,9 +71,9 @@ def enable_color_management(d, r=None):
         raise RuntimeError(f'达芬奇里现在开着的不是《{d.name}》（是《{p.GetName() if p else "没有工程"}》）：先在达芬奇打开这条片子的工程再运行。')
     if p.IsRenderingInProgress(): raise RuntimeError('达芬奇正在渲染，这次没动：等渲完再跑。')
     before = {k: p.GetSetting(k) for k, _ in COLOR_MANAGED}
-    changed = color_manage(p)
-    if changed and not pm.SaveProject(): raise RuntimeError('工程保存失败。')
-    return {'工程': d.name, '原来': before, '改了': changed or '本来就开着', '说明': '达芬奇自己认素材的色彩（含 iPhone HDR），预览和导出都转成 Rec.709；B-roll 的 HDR 素材以后直接用原片'}
+    changed = color_manage(p); lines = color_manage_timelines(p)
+    if (changed or lines) and not pm.SaveProject(): raise RuntimeError('工程保存失败。')
+    return {'工程': d.name, '原来': before, '改了': changed or '本来就开着', '时间线也设了': lines or '没有要设的', '说明': '达芬奇自己认素材的色彩（含 iPhone HDR），预览和导出都转成 Rec.709；B-roll 的 HDR 素材以后直接用原片'}
 
 
 def db(d):

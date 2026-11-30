@@ -38,7 +38,7 @@
 - 没有占位：直接建好。再运行 `git status`，发现不属于本次的未存档改动，要先告诉用户，不要混进本次存档。
 
 **改完后存档。** 先运行 `bash bin/run_tests.sh`，显示“全部测试通过”才能继续：
-1. 根目录 `VERSION` 改为 `YYYY-MM-DD.N`（当天第 N 次；2026-11-24 起全家一个版本号），在根目录 `CHANGELOG.md` 末尾加一句修改记录（本文件夹的 `CHANGELOG.md` 是合并前的记录，不再追加）。行为有变化时，同步更新 `SKILL.md`、references 和 `README.md`。
+1. 根目录 `VERSION` 改为 `0.大改.小修`（如 `0.1.1`：小修复升最后一位，一批新功能升中间一位，到正式版叫 `1.0.0`；2026-11-29 起，以前是按日期的 `YYYY-MM-DD.N`；2026-11-24 起全家一个版本号），在根目录 `CHANGELOG.md` 末尾加一句修改记录（本文件夹的 `CHANGELOG.md` 是合并前的记录，不再追加）。行为有变化时，同步更新 `SKILL.md`、references 和 `README.md`。
 2. 运行 `git add -A`（整个程序目录是一个仓库，存档一次就把改到的各文件夹一起存了），核对暂存区里没有成品、缓存、项目目录、钥匙或占位文件，然后执行 `git commit --author "修改人 <none@local>" -m "MM-DD 修改人：一句话中文说明"`。
 3. `python3 ../bin/placeholder.py release` 放掉占位，告诉用户新的版本号，并说明这时使用版还没变、发版后才用上。
 

@@ -27,7 +27,7 @@ DEV_BADGE = (b'<style id="thinkcut-dev">.tc-dev{display:inline-flex;align-items:
              b'background:var(--s-todo);color:var(--card);font-size:var(--fs-11);font-weight:var(--fw-b);line-height:var(--lh-11);letter-spacing:0;vertical-align:middle}</style>'
              b'<script>addEventListener("DOMContentLoaded",()=>{const t=document.querySelector(".appname")||document.querySelector(".tb-title h1")||document.querySelector(".toolbar h1");'
              b'const b=document.createElement("span");b.className="tc-dev";b.textContent="\u5f00\u53d1\u7248";b.title="\u5f00\u53d1\u7248\uff1a\u6539\u7a0b\u5e8f\u7528\u7684\u90a3\u4e00\u4efd";'
-             b'if(t)t.insertAdjacentElement("afterend",b);document.title="\u3010\u5f00\u53d1\u7248\u3011"+document.title})</script>')
+             b'if(t&&t.tagName==="H1"&&t.parentElement.classList.contains("tb-title"))t.appendChild(b);else if(t)t.insertAdjacentElement("afterend",b);document.title="\u3010\u5f00\u53d1\u7248\u3011"+document.title})</script>')
 
 
 CHAT = ROOT / 'studio' / 'skill' / 'thinkcut-edit' / 'assets' / '对话' / '对话.html'      # AI 对话侧栏（2026-11-27），首页和审片台共用

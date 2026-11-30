@@ -485,6 +485,8 @@ def publish(job, column, title, look, kind, files=(), labels=None, key=None, iid
     if column not in COLUMNS: raise Oops(f'栏目只能是：{"、".join(COLUMNS)}')
     if column == WRITE: raise Oops('文稿栏（写稿）不发布项：用户在页面上写、提意见，AI 用 --rewrite 稿N --json 改写.json 交改写建议（要用户过一眼老文案用 --publish 文案 --kind 改字）')
     if column == '审核线': raise Oops('审核线那一栏是用户在达芬奇里看片、在全文上打标记，不发布项')
+    if column == '文案' and kind in ('试听', '可以'):      # 2026-11-29 用户（261114 口播精剪栏顶上那张“口播初剪｜从头听一遍”的卡）：“我感觉它没啥用啊，删了吧”“以后不要”
+        raise Oops('口播精剪栏不发“请你听一遍／看一眼点可以”的卡片：这一栏本来就能边听边改，用户听完直接改、点“保存到达芬奇”。要提醒用户留意哪几处，写在做完后的那句回话里')
     if kind not in KINDS: raise Oops(f'类型只能是：{"、".join(KINDS)}')
     files = [Path(f).expanduser() for f in files if str(f).strip()]
     for f in files:

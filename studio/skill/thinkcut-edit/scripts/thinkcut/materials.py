@@ -39,10 +39,16 @@ def _taken(p):
     return p.exists() or (p.parent / ('.' + p.name + PART)).exists() or any(a['dest'] == str(p) for a in _active.values())
 
 
-def free_path(dirp, name):
+def _empty_dir(p):
+    try: return p.is_dir() and not p.is_symlink() and not any(x for x in p.iterdir() if x.name != '.DS_Store')
+    except OSError: return False
+
+
+def free_path(dirp, name, as_dir=False):
     """同名不覆盖：已有（或正在传）同名的，改成“名字 (2).扩展名”“名字 (3)…”。调用方拿着 _lock。"""
     p = Path(dirp) / name
     if not _taken(p): return p
+    if as_dir and _empty_dir(p) and not any(a['dest'] == str(p) for a in _active.values()): return p      # 新项目自带的空 A roll／B roll／音乐：整个文件夹复制进来就放进它，不另起“A roll (2)”（2026-11-29 QA走查）
     stem, suf = (p.stem, p.suffix) if p.suffix and not p.is_dir() else (p.name, '')
     for k in range(2, 10000):
         q = p.with_name(f'{stem} ({k}){suf}')
@@ -56,9 +62,9 @@ def _target(job):
     f.mkdir(parents=True, exist_ok=True); return f
 
 
-def _begin(job, name, how, size, src=''):
+def _begin(job, name, how, size, src='', as_dir=False):
     with _lock:
-        dest = free_path(_target(job), safe_name(name)); _seq[0] += 1; k = str(_seq[0])
+        dest = free_path(_target(job), safe_name(name), as_dir); _seq[0] += 1; k = str(_seq[0])
         _active[k] = {'id': k, 'name': safe_name(name), 'dest': str(dest), 'size': size, 'done': 0, 'how': how, 'src': src, 'film': str(job.dir), 'error': '', 'at': now()}
     return k, dest
 
@@ -125,6 +131,7 @@ def _copy(job, k, src, dest):
                     if not b: break
                     o.write(b); a['done'] += len(b)
             shutil.copystat(src, part)
+        if src.is_dir() and _empty_dir(dest): shutil.rmtree(dest)      # 目标是同名的空文件夹：先拿掉再换上（里面最多一个 .DS_Store）
         os.rename(part, dest); _record(job, a, True)
     except Exception as e:
         shutil.rmtree(part, ignore_errors=True) if part.is_dir() else part.unlink() if part.exists() else None
@@ -143,7 +150,7 @@ def add_paths(job, text, wait=False):
         if p == tgt or tgt in p.parents or p in tgt.parents: errors.append(f'“{line}”：已经在这个项目的 01_原始素材 里了（或包含它），不用再放'); continue
         try: size = _du(p)
         except OSError as e: errors.append(f'“{line}”：读不了（{e}）'); continue
-        try: k, dest = _begin(job, p.name, '登记路径', size, str(p))
+        try: k, dest = _begin(job, p.name, '登记路径', size, str(p), p.is_dir())
         except Oops as e: errors.append(f'“{line}”：{e}'); continue
         t = threading.Thread(target=_copy, args=(job, k, p, dest), daemon=True); t.start(); threads.append(t)
         started.append({'id': k, 'name': p.name, 'size': size})

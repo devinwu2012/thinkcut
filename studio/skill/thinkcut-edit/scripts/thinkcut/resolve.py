@@ -1,6 +1,7 @@
 # 达芬奇（DaVinciResolveScript 直连）：设 4K 画幅、搭审核时间线、快照/比对、导出关键帧、改单条字幕、导出 4K 成片。
 # 原则：不碰主线（只复制）；同名时间线已存在就停；每次写完都保存→关闭→重开→读回核对。
 # 不用达芬奇 MCP 的时间线写操作（会自动复制 _archived 时间线）。
+import contextlib
 import json, os, sys, time
 from pathlib import Path
 from .common import Job, die, rj, wj, run, say, probe
@@ -131,6 +132,36 @@ def remember_switch(root, pm, cur, to):
     except Exception: pass
 
 
+def _where(pm, cur):
+    """达芬奇现在开着什么（库、工程夹、工程、时间线）：挨个库找工程之前记下。"""
+    try:
+        tl = cur.GetCurrentTimeline() if cur else None
+        return {'db': pm.GetCurrentDatabase(), 'folder': pm.GetCurrentFolder(), 'project': cur.GetName() if cur else None, 'timeline': tl.GetName() if tl else None}
+    except Exception: return None
+
+
+def _go_back(pm, back):
+    """挨个库都没找到工程：把达芬奇切回原来的库、工程、时间线，返回接在报错后面的一句话。
+    2026-11-29 QA走查实测：找不到时达芬奇被留在最后找的那个库里的 Untitled Project（那次是局域网协作库），用户原来的工程不见了，
+    审片栏接着报“达芬奇开着的工程是 Untitled Project”——261114 上见过的就是这个状态。切不回去不再报第二个错，只说清楚。"""
+    if not back or not back.get('project') or back['project'] == 'Untitled Project':
+        with contextlib.suppress(Exception):
+            if back and back.get('db') and pm.GetCurrentDatabase() != back['db']: pm.SetCurrentDatabase(back['db'])
+        return ''
+    try:
+        if pm.GetCurrentDatabase() != back['db'] and not pm.SetCurrentDatabase(back['db']): raise RuntimeError('库切不回去')
+        pm.GotoRootFolder()
+        if back.get('folder') and back['project'] not in (pm.GetProjectListInCurrentFolder() or []): pm.OpenFolder(back['folder'])
+        p = pm.LoadProject(back['project'])
+        if not p: raise RuntimeError('工程打不开')
+        if back.get('timeline'):
+            tl = timelines(p).get(back['timeline'])
+            if tl: p.SetCurrentTimeline(tl)
+        return f"。达芬奇已切回原来开着的工程「{back['project']}」"
+    except Exception:
+        return f"。没能把达芬奇切回原来的工程「{back['project']}」（已保存过）：请在达芬奇的项目管理器里手动打开它"
+
+
 def project(job: Job, write=True):
     """打开片子对应的达芬奇工程；当前开着别的工程时先保存它。write=True（默认）先拿达芬奇写入锁；只读查询（snap）传 False 不拿锁，
     达芬奇正在渲染时只要当前开着的就是这条片子的工程也不拦（要切工程才能读的会拦，见下）。
@@ -150,6 +181,7 @@ def project(job: Job, write=True):
     if not write and cur and cur.IsRenderingInProgress(): die(f'达芬奇正在渲染（当前开着的工程是「{cur.GetName()}」，不是这个项目的「{name}」），这次没保存、没切工程：等渲完再看')
     if cur and cur.GetName() != 'Untitled Project':
         pm.SaveProject(); remember_switch(root, pm, cur, name)
+    back = _where(pm, cur)                                     # 找不到时切回这里（见 _go_back）
     dbs = mine or [now] + [d for d in all_dbs if d != now]
     want = job.get('resolve_db')
     if want: dbs.sort(key=lambda d: d.get('DbName') != want)
@@ -161,7 +193,7 @@ def project(job: Job, write=True):
             if p:
                 if job.get('resolve_db') != db.get('DbName'): job.cfg['resolve_db'] = db.get('DbName'); job.save()
                 return r, pm, p
-    die(f'在达芬奇的各个项目库里都没找到工程「{name}」')
+    die(f'在达芬奇的各个项目库里都没找到工程「{name}」' + _go_back(pm, back))
 
 
 def timelines(p):
@@ -309,12 +341,77 @@ def drop_timeline(pm, uid, back_to=None):
         all_tl = [p.GetTimelineByIndex(i + 1) for i in range(p.GetTimelineCount())]
         hit = [t for t in all_tl if _uid(t) == uid]
         if len(hit) != 1: return False
-        other = next((t for t in all_tl if t.GetName() == back_to and _uid(t) != uid), None)
+        other = next((t for t in all_tl if t.GetName() == back_to and _uid(t) != uid), None) or next((t for t in all_tl if _uid(t) != uid), None)   # 没有 back_to 那条就切到随便另一条
         if other: p.SetCurrentTimeline(other)
         if not p.GetMediaPool().DeleteTimelines(hit): return False
         pm.SaveProject(); return True
     except Exception:
         return False
+
+
+# ---------- 达芬奇里只留主线和审核线（2026-11-28 用户：“最多就2个时间线就行了”；做法见 bin/davinci_timelines.py） ----------
+def _tidy():
+    b = str(Path(__file__).resolve().parents[5] / 'bin')
+    if b not in sys.path: sys.path.insert(0, b)
+    import davinci_timelines
+    return davinci_timelines
+
+
+def old_dir(job: Job):
+    """收起来的时间线 DRT 和记录放哪：<项目>/02_制作/旧时间线/。"""
+    return _tidy().folder(job.dir)
+
+
+def polish_line(job: Job):
+    """剪口播阶段修音（aroll-polish）建的修音线名字：剪口播工程 修音/job.json 记的 review_timeline，同一条主线才算；没有返回 None。
+    名字不一定是“<主线>_修音”（2026-11-27 261114 AI 绕路建的叫 v4_口播修音），靠这份记录认。"""
+    if not job.get('aroll'): return None
+    try: a = rj(Path(job['aroll']) / '修音' / 'job.json')
+    except (OSError, ValueError): return None
+    return (a.get('review_timeline') or None) if a.get('main_timeline') == job.get('main_timeline') else None
+
+
+def known_reviews(job: Job):
+    """程序建过的审核线名字（审核线可以叫任何名字）：job.json 记的那条，快照/<名字>_建好时.json（每条审核线建好时拍的），和剪口播阶段的修音线。"""
+    names = {job.get('review_timeline'), polish_line(job)} - {None, ''}
+    d = job.dir / '快照'
+    if d.is_dir(): names |= {f.name[:-len('_建好时.json')] for f in d.glob('*_建好时.json')}
+    return names
+
+
+def ensure_main(job: Job, p):
+    """主线在就返回它；万一不在了（老做法收起来过、手误删了），按收起来时导出的 DRT 导回来（名字照旧）。返回 (时间线, 是不是刚导回来的)。"""
+    name = job['main_timeline']; t = timelines(p).get(name)
+    if t: return t, False
+    t = _tidy().restore(p, name, old_dir(job))
+    if not t: die(f'没有主线「{name}」，{old_dir(job)} 里也没有它的底稿：先重新把口播保存到达芬奇')
+    say(f'主线「{name}」不在达芬奇里，按 {old_dir(job)} 里的备份导回来了')
+    return t, True
+
+
+def retire(job: Job, r, p, keep, only=None):
+    """程序建的、不在 keep 里的时间线：导出 DRT 到 旧时间线/ 再删（用户建的、改过名的不动）。返回收掉的名字。"""
+    gone = _tidy().retire(r, p, keep, old_dir(job), known_reviews(job), only, say=say)
+    if gone: say(f'达芬奇里只留「{"」「".join([keep] if isinstance(keep, str) else keep)}」：收起了 {len(gone)} 条（{"、".join(gone)}），备份在 {old_dir(job)}')
+    return gone
+
+
+def tidy_after_ai(job: Job, r, p, before=None, by_ai=False):
+    """后台 AI 做完一轮后收一次（审片台服务调，见 bin/davinci_timelines.py tidy）：留当前审核线（还没建审核线时是剪口播阶段的修音线）和主线。"""
+    notes = []
+    out = _tidy().tidy(r, p, [job.get('review_timeline') or polish_line(job), job['main_timeline']], old_dir(job), known_reviews(job), before, by_ai, say=notes.append)
+    out['notes'] = notes; out['dir'] = str(old_dir(job)); return out
+
+
+def adopt_aroll_polish(job: Job):
+    """剪口播阶段 aroll-polish 修过音（修音副本已收起来），动画项目还没修：同一条主线、一样长就直接用那份修音口播，不用再修一遍。"""
+    if job.get('voice_polish') or not job.get('aroll'): return
+    try: a = rj(Path(job['aroll']) / '修音' / 'job.json')
+    except (OSError, ValueError): return
+    v = a.get('voice_polish')
+    if v and a.get('main_timeline') == job.get('main_timeline') and int(a.get('frames') or 0) == int(job.get('frames') or -1) and Path(v['file']).exists():
+        job.cfg['voice_polish'] = dict(v, 来自='aroll-polish'); job.save()
+        say(f'用剪口播阶段修好的音：{Path(v["file"]).name}（aroll-polish 做的）')
 
 
 BUILDING = ('合成', '审核线建线中.json')       # 正在建的审核线（名字、唯一 id）：建好或删掉半成品后删；进程被硬杀（SIGKILL）时留下，下次 review 先删那条半成品
@@ -437,6 +534,7 @@ def _review(job: Job, made, name=None, broll=None, force_len=False, allow_gaps=F
         from .common import overwrite_ok      # 这就是在建新一版审核线：覆盖旧审核线引用的整轨不拦（新3）
         say('字幕表比字幕整轨新（改过字幕）：先自动重拼字幕整轨…')
         with overwrite_ok(): subs.track(job)
+    adopt_aroll_polish(job)                    # 剪口播阶段修过音就直接用（2026-11-28 修音副本时间线不再留着）
     polished = polished_voice(job)             # 口播降噪修音（voice-polish）做过：放修音口播轨、关掉 A1（2026-11-21 新13）
     flowers = flower_items(job)
     check_flowers(job, flowers)
@@ -444,10 +542,13 @@ def _review(job: Job, made, name=None, broll=None, force_len=False, allow_gaps=F
     r, pm, p = project(job)
     left = leftover_build(job, pm)              # 上次被硬杀留下的半成品先删（2026-11-22 新2）
     if left: say(left)
+    main, _ = ensure_main(job, p)               # 主线万一不在了按备份导回来
     mp = p.GetMediaPool(); root = mp.GetRootFolder(); T = timelines(p)
-    main = T.get(job['main_timeline']) or die(f"没有主线「{job['main_timeline']}」")
-    name = name or job.get('review_timeline') or f"{job['main_timeline']}_卡点审核"
-    if name in T: die(f'已有时间线「{name}」，换个名字（--name）或先在达芬奇里改名旧的')
+    final = name = name or job.get('review_timeline') or f"{job['main_timeline']}_卡点审核"
+    if name in T:                               # 重建同名审核线：先用临时名建，建好收掉旧的再改回这个名字（2026-11-28）
+        if name not in known_reviews(job): die(f'已有时间线「{name}」（不是程序建的审核线），换个名字（--name）')
+        name = final + '_建线中'
+        if name in T: die(f'已有时间线「{name}」（上次重建没收尾）：在达芬奇里删掉这一条再重跑')
     N = int(job['frames']); fps = float(job.fps)
     mlen = main.GetEndFrame() - main.GetStartFrame()
     if mlen != N and not force_len:
@@ -599,6 +700,13 @@ def _review(job: Job, made, name=None, broll=None, force_len=False, allow_gaps=F
     if bad: die('读回和应放的不一致，见上面')
     tl.SetCurrentTimecode(tcode(st, fps)); r.OpenPage('edit'); pm.SaveProject()
     made.clear(); job.p(*BUILDING).unlink(missing_ok=True)   # 建好了：之后不再删
+    _tidy().remember(old_dir(job), name, final)
+    try: retire(job, r, p, [name, job['main_timeline']])     # 只留主线和这条审核线：旧审核线、修音副本、B-roll 副本、MCP 备份、旧主线都收起来
+    except RuntimeError as e: say(f'【注意】收旧时间线没做完：{e}')
+    if name != final:
+        if final not in timelines(p) and tl.SetName(final) and tl.GetName() == final: name = final
+        else: say(f'【注意】旧的「{final}」还在，新审核线先叫「{name}」')
+    p.SetCurrentTimeline(tl); pm.SaveProject()
     job.cfg['review_timeline'] = name; job.save()
     # 这条审核线引用了片子里哪些文件（新3）：之后 subs、pip、anim-assemble、nav 要覆盖其中的文件就停下（覆盖了用户在看的审核线会离线、内容变）
     wj(job.p(*REFS), {'说明': 'review 建好时记：当前审核线引用的文件。覆盖这些文件的命令会停下（先建新一版审核线，或加 --force）', '时间线': name,
@@ -889,6 +997,17 @@ def unseen_gate(job: Job, unseen_ok=None):
     return {'原话': unseen_ok.strip(), '镜头': [f'{p} {s}' for p, s, _, _ in un]}
 
 
+def restore_marks(tl, marks):
+    """把时间线的入点、出点还原成 marks（渲之前 GetMarkInOut 读的）。用脚本渲一段（MarkIn／MarkOut）时达芬奇会把它们设成时间线的入点、出点、
+    渲完不清；留着的话用户按空格播放会停在出点、跳回入点，审片栏按“播了几秒”推的高亮就和达芬奇对不上（2026-11-28 261114 用户：“它跟达芬奇播放的时间轴是不对的，是串位的”）。"""
+    try:
+        tl.ClearMarkInOut('all')
+        for kind, m in (marks or {}).items():
+            if m.get('in') is not None and m.get('out') is not None: tl.SetMarkInOut(m['in'], m['out'], kind)
+    except Exception as e:
+        say(f'【注意】渲完没能还原时间线的入点、出点（{type(e).__name__}）：在达芬奇里按 Alt+X 清掉，不然播放会停在出点')
+
+
 def export(job: Job, name=None, out_dir=None, codec='H265', kbps=60000, seconds=None, balance=None, user_ok=None, unseen_ok=None):
     """balance：None（默认）= 先按达芬奇平衡，发现手调就停下问；True = 强制平衡（覆盖手调）；False = 不平衡。2026-10-24 用户定：音量以达芬奇平衡为准。
     整片导出的闸（2026-11-22 用户定“先做出来再改”，取代 2026-11-01 的“带用户说 OK 的原话”）：用户在审片台点过审核线“这一栏定了”、之后内容没变才导
@@ -932,13 +1051,17 @@ def export(job: Job, name=None, out_dir=None, codec='H265', kbps=60000, seconds=
     # 实测（Resolve 21，Apple 硬件 H.265）：VideoQuality 只认数字码率（kb/s），不认 "Best"；SelectAllFrames=False 会被拒，只设入出点即可
     s = {'TargetDir': str(out_dir), 'CustomName': nm, 'FormatWidth': job.W, 'FormatHeight': job.H, 'ExportVideo': True, 'ExportAudio': True, 'VideoQuality': int(kbps)}
     s.update({'MarkIn': st, 'MarkOut': st + job.f(seconds) - 1} if seconds else {'SelectAllFrames': True})
-    for k, v in s.items():
-        if not p.SetRenderSettings({k: v}): die(f'设导出参数 {k}={v} 失败')
-    jid = p.AddRenderJob()
-    if not jid: die('加入渲染队列失败')
-    say(f'导出 {job.W}×{job.H} {codec} → {out_dir}/{nm}.{fmt} …')
-    t0 = time.time(); wait_render(p, jid, 7200, '导出', 3)
-    stt = p.GetRenderJobStatus(jid); p.DeleteRenderJob(jid); r.OpenPage('edit')
+    marks = tl.GetMarkInOut()
+    try:
+        for k, v in s.items():
+            if not p.SetRenderSettings({k: v}): die(f'设导出参数 {k}={v} 失败')
+        jid = p.AddRenderJob()
+        if not jid: die('加入渲染队列失败')
+        say(f'导出 {job.W}×{job.H} {codec} → {out_dir}/{nm}.{fmt} …')
+        t0 = time.time(); wait_render(p, jid, 7200, '导出', 3)
+        stt = p.GetRenderJobStatus(jid); p.DeleteRenderJob(jid); r.OpenPage('edit')
+    finally:
+        restore_marks(tl, marks)
     f = out_dir / f'{nm}.{fmt}'
     if stt.get('JobStatus') != 'Complete' or not f.exists(): die(f'导出没完成：{stt}')
     if not seconds:

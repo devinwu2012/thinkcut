@@ -7,7 +7,7 @@
 - 动作禁用（ACTION_OFF）：达芬奇 MCP 是“一个工具很多动作”，删除、渲染导出这类动作夹在 timeline、media_pool 这些常用工具里，客户端参数拦不到，由护栏按动作拒。
 - 写操作（不是只读的动作）：护栏先拿“同一时间只让一个会话写达芬奇”的锁（和代办跑的 thinkcut_edit.py、broll.py、fx.py 是同一把），拿不到就拒。
 - 达芬奇 MCP 每改一次时间线会自动另存一条 “<名字>_archived_vNN” 备份（关不掉）：护栏在第一次写之前开一个“批次”（timeline_versioning begin_run），
-  同一次 AI 处理里的多次修改只多一条备份；交付把这些备份认出来挪进“历史版本”（core/engine/src/import_mvp_delivery.py）。
+  同一次 AI 处理里的多次修改只多一条备份；交付、建审核线时把这些备份导出 DRT 后删掉（达芬奇里只留主线和审核线，bin/davinci_timelines.py）。
 """
 import json
 import os

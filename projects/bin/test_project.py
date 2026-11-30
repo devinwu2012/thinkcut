@@ -409,6 +409,18 @@ class ProjectTests(unittest.TestCase):
         code, out, err = self.run_cli('init', '261205 做完的', '--root', str(root))
         self.assertEqual(code, 1); self.assertIn('finish 里已有同名项目', err); self.assertFalse((root / '261206 做完的').exists())
 
+    def test_rename_unregistered_project_while_resolve_is_open(self):
+        # 2026-11-29 QA走查：首页新建的项目没登记达芬奇库，文稿定稿后 AI 按标题改名被“达芬奇开着”拦住（达芬奇平时都开着）。没登记过的不用退出达芬奇；登记过的照旧拦
+        import resolve_library
+        root = Path(self.temp.name).resolve() / '根'; d, _ = p.initialize(root / '261129 首页新建的', register=False); lst = resolve_library.PREFS / 'dblist.conf'
+        before = lst.read_text(encoding='utf-8') if lst.exists() else ''
+        self.assertFalse(p._in_library_list(d))
+        with patch.object(resolve_library, 'resolve_running', return_value=True): out = p.rename(d, '261129 装修最后那点细节')
+        self.assertTrue((root / '261129 装修最后那点细节' / '项目.json').exists()); self.assertFalse(d.exists())
+        self.assertEqual(lst.read_text(encoding='utf-8') if lst.exists() else '', before)                       # 库列表没动
+        d2, _ = p.initialize(root / '261130 登记过的'); self.assertTrue(p._in_library_list(d2))
+        with patch.object(resolve_library, 'resolve_running', return_value=True), self.assertRaisesRegex(RuntimeError, '达芬奇开着'): p.rename(d2, '261130 新名字')
+
     def test_rename_changes_only_titles_and_lists_other_mentions(self):
         # 2026-11-20 审查：整篇替换会改掉口播正文和反馈记录里的用户原话；新名包含旧名时出现“灯光光”
         root = Path(self.temp.name).resolve() / '根'; d, _ = p.initialize(root / '261117 灯')
@@ -709,6 +721,7 @@ class ProjectTests(unittest.TestCase):
         class TL:
             def __init__(s, n): s.n = n
             def GetName(s): return s.n
+            def GetSetting(s, k=None): return ''
         class Proj:
             def __init__(s, n, tls): s.n, s.tls, s.cur = n, [TL(x) for x in tls], None
             def GetName(s): return s.n
@@ -809,6 +822,22 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(cur.set['colorSpaceOutput'], 'Rec.709-A'); self.assertEqual(cur.set['timelineWorkingLuminanceMode'], 'SDR 100')
         self.assertEqual(len(out['改了']), len(rl.COLOR_MANAGED)); self.assertEqual(pm.saved[-1], self.d.name)
         self.assertEqual(rl.enable_color_management(self.d, r)['改了'], '本来就开着')
+        class TL:                                                                     # 带独立设置的时间线也要设（主线、审核线）；备份线、不带独立设置的不动
+            def __init__(s, n, custom): s.n, s.set = n, {'useCustomSettings': custom}
+            def GetName(s): return s.n
+            def GetSetting(s, k=None): return s.set.get(k, '')
+            def SetSetting(s, k, v): s.set[k] = v; return True
+        tls = [TL('v4_主线', '1'), TL('v4_无字幕', '0'), TL('v4_主线_archived_v01', '1')]
+        cur.GetTimelineCount = lambda: len(tls); cur.GetTimelineByIndex = lambda i: tls[i - 1]
+        self.assertEqual(rl.color_manage_timelines(cur), ['v4_主线']); self.assertTrue(rl.is_color_managed(tls[0]))
+        self.assertFalse(rl.is_color_managed(tls[2])); self.assertEqual(rl.color_manage_timelines(cur), [])
+        tl2 = TL('v5_主线', '1'); tl2.SetSetting = lambda k, v: (k != 'colorSpaceInput') and tl2.set.__setitem__(k, v) is None   # 时间线上 colorSpaceInput 设不了：跳过它
+        tls.append(tl2); self.assertEqual(rl.color_manage_timelines(cur), ['v5_主线']); self.assertNotIn('colorSpaceInput', tl2.set)
+        tl3 = TL('v6_主线', '1'); tl3.SetSetting = lambda k, v: k != 'colorSpaceOutput' and tl3.set.__setitem__(k, v) is None    # 中途设不上：已改的恢复
+        tls.append(tl3)
+        with self.assertRaisesRegex(RuntimeError, 'colorSpaceOutput'): rl.color_manage_timelines(cur)
+        self.assertEqual(tl3.set.get('colorScienceMode'), '')
+        tls.remove(tl3)
         cur.SetSetting = lambda k, v: False
         cur.set.clear()
         with self.assertRaisesRegex(RuntimeError, '没设上'): rl.color_manage(cur)
@@ -818,11 +847,13 @@ class ProjectTests(unittest.TestCase):
         class TL:
             def __init__(s, n): s.n = n
             def GetName(s): return s.n
+            def GetSetting(s, k=None): return ''
         class Proj:
             def __init__(s, n, tls): s.n, s.tls, s.set, s.rendering = n, [TL(x) for x in tls], {}, False
             def GetName(s): return s.n
             def GetCurrentTimeline(s): return s.tls[0] if s.tls else None
             def GetTimelineCount(s): return len(s.tls)
+            def GetTimelineByIndex(s, i): return s.tls[i - 1]
             def IsRenderingInProgress(s): return s.rendering
             def SetSetting(s, k, v): s.set[k] = v; return True
             def GetSetting(s, k=None): return s.set.get(k, '') if k else dict(s.set)

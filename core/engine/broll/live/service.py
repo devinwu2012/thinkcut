@@ -159,7 +159,10 @@ class Session:
 
     def color_managed(self):
         """工程开着达芬奇自动色彩管理没有（2026-11-28 用户定开）：开着就把 HDR 素材交给达芬奇，不转码。读不到当作没开（照旧转码）。"""
-        try: return placement.color_managed_ok(self.io.p.GetSetting)
+        try:                    # 主线带独立设置时色彩跟着主线走，看主线自己的（2026-11-28）
+            main = self.io.main
+            src = main if str(main.GetSetting('useCustomSettings')) == '1' else self.io.p
+            return placement.color_managed_ok(src.GetSetting)
         except Exception: return False
 
     def model(self):

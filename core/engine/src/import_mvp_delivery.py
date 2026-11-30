@@ -14,6 +14,8 @@ from run_mvp import resolve_mcp_runtime, node_runtime
 
 from project_runtime import ROOT, RUN, NAME, CONFIG
 from speed_map import clip_range, clip_start_ok
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'bin'))
+import davinci_timelines as tidy  # noqa: E402  只留主线和审核线（2026-11-28）
 
 
 def sha(path):
@@ -116,9 +118,8 @@ def resolve_script_environment():
     return env
 
 
-def direct_timeline(project_name, final=None, need_timeline=True, with_project=False):
-    """当前工程的当前时间线。need_timeline=False 只确认连得上、工程对得上：新建的空工程还没有时间线时返回 None。
-    with_project=True 时返回 (工程, 时间线)。"""
+def direct_resolve():
+    """直接连达芬奇脚本接口（不经 MCP），返回 resolve 对象。"""
     original_locale = locale.setlocale(locale.LC_ALL)
     try:
         env = resolve_script_environment()
@@ -130,12 +131,22 @@ def direct_timeline(project_name, final=None, need_timeline=True, with_project=F
         resolve = DaVinciResolveScript.scriptapp('Resolve')
         if not resolve:
             raise RuntimeError('达芬奇没有响应')
-        project = resolve.GetProjectManager().GetCurrentProject()
-        timeline = project.GetCurrentTimeline() if project else None
+        return resolve
     except Exception as exc:
         raise RuntimeError('无法直接连接达芬奇脚本接口') from exc
     finally:
         locale.setlocale(locale.LC_ALL, original_locale)
+
+
+def direct_timeline(project_name, final=None, need_timeline=True, with_project=False):
+    """当前工程的当前时间线。need_timeline=False 只确认连得上、工程对得上：新建的空工程还没有时间线时返回 None。
+    with_project=True 时返回 (工程, 时间线)。"""
+    resolve = direct_resolve()
+    try:
+        project = resolve.GetProjectManager().GetCurrentProject()
+        timeline = project.GetCurrentTimeline() if project else None
+    except Exception as exc:
+        raise RuntimeError('无法直接连接达芬奇脚本接口') from exc
     if not project:
         raise RuntimeError('达芬奇已连上，但现在没有打开任何工程：先打开工程「' + project_name + '」再保存')
     if project.GetName() != project_name:
@@ -244,9 +255,13 @@ def match_previous_format(project_name, base, final):
     之后导出 DRT 写字幕再导入成主线，设置跟着带过去。没有上一版主线返回 None（照旧）；设不上就停。返回记录。"""
     project, timeline = direct_timeline(project_name, final=base, with_project=True)
     old = previous_main(project, final)
-    if old is None:
-        return None
-    want = {key: old.GetSetting(key) for key in FORMAT_KEYS}
+    if old is not None:
+        old_name, want = old.GetName(), {key: old.GetSetting(key) for key in FORMAT_KEYS}
+    else:          # 上一版主线已经收起来了（2026-11-28 只留主线和审核线）：用收起来时记下的画幅
+        row = tidy.last_main_format(tidy.folder(RUN))
+        if row is None:
+            return None
+        old_name, want = row['name'], row['settings']
     have = {key: timeline.GetSetting(key) for key in FORMAT_KEYS}
     if have != want:
         timeline.SetSetting('useCustomSettings', '1')
@@ -255,8 +270,8 @@ def match_previous_format(project_name, base, final):
                 timeline.SetSetting(key, want[key])
         have = {key: timeline.GetSetting(key) for key in FORMAT_KEYS}
         if [have[k] for k in FORMAT_KEYS[:2]] != [want[k] for k in FORMAT_KEYS[:2]]:
-            raise ValueError(f'新主线的画幅设不成上一版主线「{old.GetName()}」的 {want[FORMAT_KEYS[0]]}×{want[FORMAT_KEYS[1]]}（现在 {have[FORMAT_KEYS[0]]}×{have[FORMAT_KEYS[1]]}）')
-    return {'from': old.GetName(), 'width': int(want[FORMAT_KEYS[0]]), 'height': int(want[FORMAT_KEYS[1]]), 'scaling': want[FORMAT_KEYS[2]]}
+            raise ValueError(f'新主线的画幅设不成上一版主线「{old_name}」的 {want[FORMAT_KEYS[0]]}×{want[FORMAT_KEYS[1]]}（现在 {have[FORMAT_KEYS[0]]}×{have[FORMAT_KEYS[1]]}）')
+    return {'from': old_name, 'width': int(want[FORMAT_KEYS[0]]), 'height': int(want[FORMAT_KEYS[1]]), 'scaling': want[FORMAT_KEYS[2]]}
 
 
 def validate_items(probe, segments, spec, source_id, source_path):
@@ -408,6 +423,16 @@ async def archive_old_timelines(session, keep):
         await call(session, 'media_pool', 'move_clips', clip_ids=back, target_path='Master')
     await call(session, 'media_pool', 'set_current_folder', path='Master')
     return len(move)
+
+
+def retire_others(project_name, final):
+    """交付后达芬奇里只留这条新主线（2026-11-28 用户：最多 2 条时间线）：程序建的别的时间线（旧主线、无字幕基线、旧审核线、修音副本、MCP 备份）
+    先导出 DRT 到项目的 02_制作/旧时间线/ 再删；用户建的、改过名的不动。返回收掉的名字。直接用脚本接口（经 MCP 删会被护栏拒、还会多存备份）。"""
+    resolve = direct_resolve()
+    project = resolve.GetProjectManager().GetCurrentProject()
+    if not project or project.GetName() != project_name:
+        raise ValueError('收旧时间线时达芬奇当前工程不是「' + project_name + '」')
+    return tidy.retire(resolve, project, [final], tidy.folder(RUN))
 
 
 def atomic_json(path, data):
@@ -617,6 +642,10 @@ async def import_package(package, manifest, mapping, attempt):
             if (await call(session, 'render', 'is_rendering'))['rendering']:
                 raise ValueError('Unexpected Resolve render state')
             await validate_timeline_inventory(session, before_names, allowed_names, final)
+            # 核对通过后再收别的时间线（先收会把这次交付自己线的 MCP 备份也收掉，盖住“交付途中有人改了它”的问题）
+            readback['retired_timelines'] = retire_others(manifest['project'], final)
+            if readback['retired_timelines']:
+                await call(session, 'project_manager', 'save')
             readback['resolve_drt_sha256'] = sha(final_export)
             readback['project_archive_sha256'] = sha(archive)
             verify_package(package)

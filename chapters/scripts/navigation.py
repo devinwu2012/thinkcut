@@ -146,7 +146,7 @@ def validate(project, base):
             raise ValueError(f"{key} 必须是 0 到 1 之间的数")
     if not isinstance(style["label_squeeze_min"], (int, float)) or isinstance(style["label_squeeze_min"], bool) or not 0.3 <= style["label_squeeze_min"] <= 1:
         raise ValueError("label_squeeze_min（字最多压窄到几成）必须在 0.3 到 1 之间，1 就是不压窄")
-    for key in ("background", "foreground", "progress", "track", "track_current", "label_dim", "caret"):
+    for key in ("background", "foreground", "progress", "track", "track_current", "label_dim", "caret", "dot"):
         if not re.fullmatch(r"#[0-9A-Fa-f]{6}", style[key]):
             raise ValueError(f"{key} 必须为 #RRGGBB")
     for key in default:
@@ -216,8 +216,8 @@ def validate(project, base):
                     raise ValueError(f"第 {n} 段短标签「{c['label']}」放不下：这一段最多 {c['max_chars']} 个汉字{more}，请换短一点的词（不缩小字号、不截断）")
                 c["squeeze"] = round(k, 4)
         line = math.ceil(font*LABEL_LINE)
-        need = round(unit*style["label_top_ratio"]) + line
-        if rise(style, unit, nh)[1] + line > nh:
+        need = content_height(style, unit)
+        if need > nh:
             raise ValueError(f"导航高度不够：短标签样式在这个宽度下至少要 {need + need % 2}，现在是 {nh}")
     return dict(rows=rows, style=style, fps=str(fps), width=w, height=nh, frames=last-first, chapters=chapters, unit=min(w, h),
                 placement=first / float(fps), end=last / float(fps), warnings=warnings,
@@ -267,25 +267,38 @@ def bar(style, w, unit, count, chapters):
         c["w"] = max(0, edges[i+1] - (gap//2 if i < len(chapters)-1 else 0) - c["x"])      # 比段间小缝还窄的段宽度记 0
     return margin, tw, gap, edges
 
-def rise(style, w, nh):
-    """短标签样式的纵向位置：导航条比内容高时（如老片子的 340；新片子是 224，不用挪），整体往下挪到上下居中。返回 (底线 y, 标签顶 y)。"""
-    top = style["bar_top_ratio"]+style["track_height_ratio"]-style["caret_height_ratio"]
-    shift = max(0, round(nh/2 - w*(top+style["label_top_ratio"]+style["label_ratio"]*1.2)/2))
-    return round(w*style["bar_top_ratio"])+shift, round(w*style["label_top_ratio"])+shift
+def dot_size(style, u):
+    """进度头小圆点的直径（比进度条粗，盖住进度的方头）。"""
+    th = max(2, round(u*style["track_height_ratio"]))
+    return max(th+4, round(u*style["dot_ratio"]))
 
-def glow(path, cw, ch, g, color, strength):
-    """红色发光光标的小图：中间一条实心竖线，四周一圈渐淡的光。不依赖 Pillow。"""
+def content_height(style, u):
+    """短标签样式内容的总高：一行标签＋标签和条之间的空＋条的一半＋圆点的一半（圆点上下都比条凸出来）。"""
+    font, th = round(u*style["label_ratio"]), max(2, round(u*style["track_height_ratio"]))
+    return math.ceil(font*LABEL_LINE) + round(u*style["label_bar_gap_ratio"]) + th//2 + math.ceil(dot_size(style, u)/2)
+
+def rise(style, u, nh):
+    """短标签样式的纵向位置（2026-11-30 新样式：标签在上、进度条在下，整体上下居中）。返回 (进度条顶 y, 标签顶 y)。"""
+    font = round(u*style["label_ratio"])
+    label_top = max(0, (nh - content_height(style, u))//2)
+    return label_top + math.ceil(font*LABEL_LINE) + round(u*style["label_bar_gap_ratio"]), label_top
+
+def disc(path, d, g, color):
+    """进度头的小圆点：直径 d 的实心圆（边缘抗锯齿），外面 g 像素一圈淡淡的暗影，亮画面上也看得见。不依赖 Pillow。"""
     import struct, zlib
     rgb = bytes(int(color[i:i+2], 16) for i in (1, 3, 5))
-    width, height, raw = cw+2*g, ch+2*g, bytearray()
-    for y in range(height):
+    size, r, c, raw = d+2*g, d/2, (d+2*g)/2, bytearray()
+    for y in range(size):
         raw.append(0)
-        dy = max(g-y, 0, y-(g+ch-1))
-        for x in range(width):
-            d = math.hypot(max(g-x, 0, x-(g+cw-1)), dy)
-            raw += rgb + bytes([round(255*strength*(1.0 if d == 0 else 0.55*math.exp(-(d/(g/2.2))**2)))])
+        for x in range(size):
+            dist = math.hypot(x+0.5-c, y+0.5-c)
+            core = min(1.0, max(0.0, r-dist+0.5))
+            shade = 0.35*math.exp(-((max(0.0, dist-r))/(g/1.6))**2) if dist > r-1 else 0.0
+            a = core + shade*(1-core)
+            col = bytes(round(v*core/a) if a else 0 for v in rgb)
+            raw += col + bytes([round(255*a)])
     chunk = lambda tag, data: struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag+data) & 0xffffffff)
-    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
                            + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b""))
 
 # ---- 章节文案确认（2026-11-14 用户定）：导航条上的字先出确认单给用户看，确认后才能 render ----
@@ -459,10 +472,12 @@ def pngs(spec, out):
         s, u = spec["style"], spec["unit"]
         (ty, label_top), th = rise(s, u, spec["height"]), max(2, round(u*s["track_height_ratio"]))
         for row in rows:
-            row["bar"] = {"y": ty, "h": th, "label_top": label_top, "font": round(u*s["label_ratio"]), "line": math.ceil(round(u*s["label_ratio"])*LABEL_LINE), "segments": [{"x": c["x"], "w": c["w"], "current": c["chapter"] == row["chapter"]} for c in spec["chapters"]],
+            now = [c["chapter"] for c in spec["chapters"]].index(row["chapter"])
+            state = lambda i: "past" if i < now else "current" if i == now else "future"      # 播完的章整段填满蓝，正在播的章底是灰条、左头一个红圆头（进度由 ffmpeg 接着画），没播的灰条
+            row["bar"] = {"y": ty, "h": th, "label_top": label_top, "font": round(u*s["label_ratio"]), "line": math.ceil(round(u*s["label_ratio"])*LABEL_LINE), "segments": [{"x": c["x"], "w": c["w"], "state": state(i)} for i, c in enumerate(spec["chapters"])],
                           "pad": squeeze_pad(u), "squeeze_min": s["label_squeeze_min"],
                           "shadow": {"alpha": s["shadow_alpha"], "blur": max(1, round(u*s["shadow_blur_ratio"])), "dy": max(1, round(u*s["shadow_offset_ratio"]))}}
-            row["labels"] = [{"text": c["label"], "cx": c["x"]+c["w"]//2, "w": c["w"], "current": c["chapter"] == row["chapter"]} for c in spec["chapters"]]
+            row["labels"] = [{"text": c["label"], "x": c["x"], "w": c["w"], "state": state(i)} for i, c in enumerate(spec["chapters"])]
     render = {"width": spec["width"], "height": spec["height"], "style": spec["style"], "rows": rows}
     write(out / "render-spec.json", render)
     if sys.platform == "darwin" and shutil.which("swift") and not spec["style"].get("font_title_path"):
@@ -481,21 +496,25 @@ def pngs(spec, out):
             draw = ImageDraw.Draw(img)
             bottom = 0
             if spec["chapters"]:
+                bh = row["bar"]["h"]
                 for seg in row["bar"]["segments"]:
                     if seg["w"] <= 0:
                         continue
-                    draw.rectangle([seg["x"], row["bar"]["y"], seg["x"]+seg["w"]-1, row["bar"]["y"]+row["bar"]["h"]-1], fill=s["track_current" if seg["current"] else "track"])
+                    by = row["bar"]["y"]
+                    draw.rounded_rectangle([seg["x"], by, seg["x"]+seg["w"]-1, by+bh-1], radius=bh/2, fill=s["progress" if seg["state"] == "past" else "track"])
+                    if seg["state"] == "current":
+                        draw.ellipse([seg["x"], by, seg["x"]+bh-1, by+bh-1], fill=s["caret"])
                 for item in row["labels"]:
-                    field = "title" if item["current"] else "question"
+                    field = "title" if item["state"] == "current" else "question"
                     font = ImageFont.truetype(s[f"font_{field}_path"], row["bar"]["font"], index=s.get(f"font_{field}_index", 0))
                     box = draw.textbbox((0, 0), item["text"], font=font, anchor="lt")
                     bar = row["bar"]
                     k = 1.0 if box[2] <= item["w"] else (item["w"]-bar["pad"]) / box[2]      # 放不下就横向压窄（字高不变），压到下限还放不下才报错
                     if k < bar["squeeze_min"] or box[3] > bar["line"] or bar["label_top"]+bar["line"] > h:
                         raise ValueError("短标签超宽（压窄到下限也放不下）或导航高度不足：" + item["text"])
-                    color = s["foreground" if item["current"] else "label_dim"]
+                    color = s["label_dim" if item["state"] == "future" else "foreground"]
                     if k == 1.0 and not bar["shadow"]["alpha"]:
-                        draw.text((item["cx"]-box[2]//2, bar["label_top"]), item["text"], font=font, fill=color, anchor="lt")
+                        draw.text((item["x"], bar["label_top"]), item["text"], font=font, fill=color, anchor="lt")
                         continue
                     layer = Image.new("RGBA", (box[2]+8, bar["line"]+bar["shadow"]["blur"]*4), (0, 0, 0, 0))      # 单独画一层：先暗影后字，再压窄、叠上去
                     if bar["shadow"]["alpha"]:
@@ -506,9 +525,9 @@ def pngs(spec, out):
                     if k < 1.0:
                         layer = layer.resize((max(1, round(layer.width*k)), layer.height), Image.LANCZOS)
                     if translucent:
-                        img.alpha_composite(layer, (item["cx"]-layer.width//2, bar["label_top"]-bar["shadow"]["blur"]*2))
+                        img.alpha_composite(layer, (item["x"]-4, bar["label_top"]-bar["shadow"]["blur"]*2))
                     else:
-                        img.paste(layer, (item["cx"]-layer.width//2, bar["label_top"]-bar["shadow"]["blur"]*2), layer)
+                        img.paste(layer, (item["x"]-4, bar["label_top"]-bar["shadow"]["blur"]*2), layer)
             for field in () if spec["chapters"] else ("title", "question"):
                 if not row[field]:
                     continue
@@ -575,28 +594,30 @@ def render(project_path, output, ffmpeg=None):
     filters = [f"fps={spec['fps']}:start_time=0:round=near", "format=rgba" if alpha else "format=rgb24"]
     extra = []
     if spec["chapters"]:
-        # 短标签样式：底线和标签已画在图里；这里只加蓝色进度、段间小缝和红色发光光标
+        # 短标签样式（2026-11-30 新样式）：灰条、播完的蓝段、标签都已画在图里；这里只画正在播那一章的红色进度和进度头的小圆点
         u = spec["unit"]
         ty, th = rise(s, u, h)[0], max(2, round(u*s["track_height_ratio"]))
         margin, tw, gap, edges = bar(s, w, u, count, spec["chapters"])
-        filters += ["sendcmd=f=progress.txt", f"drawbox@progress=x={margin}:y={ty}:w=1:h={th}:color={s['progress']}:t=fill"]
-        filters += [f"drawbox=x={x-gap//2}:y={ty}:w={gap}:h={th}:color={hole}:t=fill" for x in edges[1:-1]]
-        cw, ch = max(2, round(u*s["caret_width_ratio"])), round(u*s["caret_height_ratio"])
-        g = min(round(cw*2.7), ty+th-ch)
-        if g < 1:
-            raise ValueError("光标放不下：bar_top_ratio 太小或 caret_height_ratio 太大")
-        # 帧号用 round(t×帧率) 算，不用 overlay 的 n：ffmpeg 9 里 n 从 1 数起，光标会领先一帧；+0.5 让 overlay 取整变成四舍五入
-        place = f"overlay=format=rgb:x='{margin-cw//2-g}+{tw}*round(t*{spec['fps']})/{count-1}+0.5':y={ty+th-ch-g}"
-        blink = bool(s.get("caret_blink", False))      # 2026-11-14 用户定：默认常亮不闪
-        glow(out / "caret.png", cw, ch, g, s["caret"], 1.0)
-        extra = ["-loop", "1", "-framerate", spec["fps"], "-i", "caret.png"]
-        graph = "[0:v]" + ",".join(filters) + "[base];"
-        if blink:      # 闪烁＝亮暗交替：暗的一直在，亮的每 1.1 秒灭 0.3 秒
-            glow(out / "caret-dim.png", cw, ch, g, s["caret"], 0.45)
-            extra += ["-loop", "1", "-framerate", spec["fps"], "-i", "caret-dim.png"]
-            graph += f"[base][2:v]{place}[dim];[dim][1:v]{place}:enable='lt(mod(t,1.1),0.8)',format={'yuva444p10le' if alpha else 'yuv420p'}[v]"
-        else:
-            graph += f"[base][1:v]{place},format={'yuva444p10le' if alpha else 'yuv420p'}[v]"
+        cmds, last_cmd = [], None
+        for f in range(count):      # 每帧算进度头在哪；只在 x、宽有变化时发命令
+            head = round(margin + tw*f/(count-1))
+            c = next(c for c in spec["chapters"] if c["frame_start"] <= f < c["frame_end"] or c is spec["chapters"][-1])
+            x0 = c["x"] + th//2      # 左头的红圆头已画在图里，矩形从圆心接着画，右头被小圆点盖住
+            fw = min(head, c["x"]+c["w"]) - x0
+            cmd = (x0, fw) if fw > 0 else (-th-10, 1)      # drawbox 的宽写 0 会变成整幅宽，没进度时挪到画外
+            if cmd != last_cmd:
+                cmds.append(f"{f/fps:.12f} drawbox@progress x {cmd[0]}, drawbox@progress w {cmd[1]};")
+                last_cmd = cmd
+        (out / "progress.txt").write_text("\n".join(cmds), encoding="utf-8")
+        filters += ["sendcmd=f=progress.txt", f"drawbox@progress=x={-th-10}:y={ty}:w=1:h={th}:color={s['caret']}:t=fill"]
+        d = dot_size(s, u); g = max(2, round(d*0.25))
+        if ty+th//2-d//2-g < 0:
+            raise ValueError("进度头小圆点放不下：导航高度不够")
+        # 帧号用 round(t×帧率) 算，不用 overlay 的 n：ffmpeg 9 里 n 从 1 数起，圆点会领先一帧；+0.5 让 overlay 取整变成四舍五入
+        place = f"overlay=format=rgb:x='{margin-d//2-g}+{tw}*round(t*{spec['fps']})/{count-1}+0.5':y={ty+th//2-d//2-g}"
+        disc(out / "dot.png", d, g, s["dot"])
+        extra = ["-loop", "1", "-framerate", spec["fps"], "-i", "dot.png"]
+        graph = "[0:v]" + ",".join(filters) + f"[base];[base][1:v]{place},format={'yuva444p10le' if alpha else 'yuv420p'}[v]"
         (out / "filters.txt").write_text(graph, encoding="utf-8")
         graph_args = ["-filter_complex", graph, "-map", "[v]"]
     else:

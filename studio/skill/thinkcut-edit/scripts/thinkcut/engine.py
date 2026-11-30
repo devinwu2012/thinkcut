@@ -18,6 +18,7 @@ import contextlib
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -78,6 +79,7 @@ def inherited_agent_var(k):
 class Adapter:
     id = name = binary = ''
     login_args = ()
+    live_input = False          # 能不能把用户的话送进正在跑的这一轮（插话，2026-11-30）：能＝真插进去；不能＝停下这一轮、带着这句话接着跑
 
     def find(self):
         for d in search_dirs():
@@ -113,8 +115,8 @@ class Adapter:
 
     def login_cmd(self, exe): return ' '.join([_q(str(exe)), *self.login_args])
 
-    def command(self, exe, prompt, cwd, session, writable, model='', stream=False, system='', plugins=()):
-        """返回 (命令, 新会话 id 或 None)。system：放进系统提示的规矩（能放的 AI 才放，用户的话就能以斜杠命令开头，2026-11-27）；plugins：另加载的技能插件文件夹。session：接着用的会话 id（None＝新开）；model：设置里填的模型（空＝用这个 AI 自己的默认）；
+    def command(self, exe, prompt, cwd, session, writable, model='', stream=False, system='', plugins=(), images=(), live=False):
+        """返回 (命令, 新会话 id 或 None)。images：用户贴的图片（项目里的完整路径，2026-11-30）；live：话从标准输入一条一条送（插话用，只有 live_input 的 AI 才行，prompt 不放进命令）。system：放进系统提示的规矩（能放的 AI 才放，用户的话就能以斜杠命令开头，2026-11-27）；plugins：另加载的技能插件文件夹。session：接着用的会话 id（None＝新开）；model：设置里填的模型（空＝用这个 AI 自己的默认）；
         stream：对话框用，回复一个字一个字吐出来（能做到的 AI 才做，2026-11-27）。"""
         raise NotImplementedError
 
@@ -133,6 +135,8 @@ def _run(argv, env, timeout=15):
 class Claude(Adapter):
     id, name, binary = 'claude', 'Claude Code', 'claude'
     login_args = ('auth', 'login')
+    live_input = True           # 2026-11-30 实测 2.1.316：--input-format stream-json 时，干活中途写进标准输入的话，它跑完手上这个工具就读到、在同一轮里改口；
+                                # 加 --replay-user-messages 它读到时会回显一条（程序靠这个知道插话被读到了）；插得太晚（这一轮已做完）它另起一轮接着回。
     ALLOW = ['Read', 'Glob', 'Grep', 'Edit(./**)', 'Skill', 'TodoWrite',
              'Bash(python3 *)', 'Bash(ls *)', 'Bash(ffprobe *)', 'Bash(ffmpeg *)', 'Bash(mkdir *)', 'Bash(yxer-safe *)',
              'Bash(wc *)', 'Bash(grep *)', 'Bash(rg *)', 'Bash(head *)', 'Bash(tail *)', 'Bash(sed -n *)', 'Bash(cat *)', 'Bash(find *)']      # 只读的；命令都在沙盒里跑
@@ -156,23 +160,45 @@ class Claude(Adapter):
                             'filesystem': {'denyRead': self.DENY_READ, 'allowWrite': [str(x) for x in writable],
                                            'denyWrite': [str(PROGRAM), str(PROGRAM.resolve())]}}}      # 程序文件夹不能写：代办在沙盒外跑的就是它
 
-    def command(self, exe, prompt, cwd, session, writable, model='', stream=False, system='', plugins=()):
-        """技能和 MCP 两边一样（aitools，2026-11-28）：ThinkCut 技能插件总是带上（提交 AI 以前没带），MCP 只用白名单（--strict-mcp-config）。"""
+    @staticmethod
+    def edit_rules(writable):
+        """能写的文件夹再按完整路径放行一遍写文件（Write、Edit）。只有 Edit(./**) 时，AI 用 Bash cd 到子文件夹以后“./”跟着变，
+        之后写项目里别处的文件（比如 审片工作台/tmp/ 里的脚本）全被拒，这次处理就干不下去了
+        （2026-11-29 QA走查实测：对话里让它整理素材，cd 进 01_原始素材 后 Write 被拒；用真 Claude Code 复现、加这条后通过）。范围没变大：还是这几个文件夹。"""
+        out = []
+        for w in writable:
+            r = f'Edit(/{Path(w).resolve()}/**)'            # //开头＝完整路径（Claude Code 权限规则的写法）
+            if r not in out: out.append(r)
+        return out
+
+    def command(self, exe, prompt, cwd, session, writable, model='', stream=False, system='', plugins=(), images=(), live=False):
+        """图片：给完整路径让它用 Read 看（Read 本来就放行，只读）。技能和 MCP 两边一样（aitools，2026-11-28）：ThinkCut 技能插件总是带上（提交 AI 以前没带），MCP 只用白名单（--strict-mcp-config）。"""
         from . import aitools
         plugins = list(dict.fromkeys([aitools.plugin_dir(), *plugins]))
         new = None
         if not session: new = session = str(uuid.uuid4())
-        argv = [str(exe), '-p', prompt, '--output-format', 'stream-json', '--verbose',
+        if images: prompt = with_images(prompt, images)
+        head = [str(exe), '-p', '--input-format', 'stream-json', '--replay-user-messages'] if live else [str(exe), '-p', prompt]
+        argv = [*head, '--output-format', 'stream-json', '--verbose',
                 '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--setting-sources', 'project',
                 '--settings', json.dumps(self.sandbox(writable), ensure_ascii=False),
-                '--allowedTools', *self.ALLOW, *aitools.claude_allow(), '--disallowedTools', *self.DENY, *aitools.claude_deny(),
+                '--allowedTools', *self.ALLOW, *self.edit_rules(writable), *aitools.claude_allow(), '--disallowedTools', *self.DENY, *aitools.claude_deny(),
                 *(['--session-id', session] if new else ['--resume', session]), *(['--model', model] if model else []),
                 *(['--include-partial-messages'] if stream else []), *aitools.claude_args(),
                 *(['--append-system-prompt', system] if system else []), *[x for d in plugins for x in ('--plugin-dir', str(d))]]
         return argv, new
 
+    @staticmethod
+    def user_line(text):
+        """live 时送进标准输入的一条用户的话。"""
+        return json.dumps({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': text}]}}, ensure_ascii=False) + '\n'
+
     def parse(self, ev):
         t = ev.get('type'); out = []
+        if t == 'user' and not ev.get('parent_tool_use_id'):          # --replay-user-messages：它读到了我们送进去的话（工具结果不算）
+            for c in (ev.get('message') or {}).get('content') or []:
+                if isinstance(c, dict) and c.get('type') == 'text': out.append(('heard', c.get('text') or ''))
+            return out
         if ev.get('session_id') and t in ('system', 'result'): out.append(('session', ev['session_id']))
         if t == 'system' and ev.get('subtype') == 'compact_boundary':          # /compact 压缩了前面的对话（之后它会重放最后留下的那条旧回复，不算新说的）
             m = ev.get('compact_metadata') or {}; out.append(('compact', f"{(m.get('pre_tokens') or 0) / 1000:.1f}k → {(m.get('post_tokens') or 0) / 1000:.1f}k"))
@@ -185,6 +211,7 @@ class Claude(Adapter):
                 if c.get('type') == 'text' and c.get('text', '').strip(): out.append(('say', c['text']))
                 elif c.get('type') == 'tool_use': out.append(('step', tool_step(c.get('name', ''), c.get('input') or {})))
         elif t == 'result':
+            out.append(('turn_end', ''))
             if ev.get('is_error') or ev.get('subtype') not in (None, 'success'): out.append(('error', str(ev.get('result') or ev.get('subtype') or '')))
             elif ev.get('result'): out.append(('final', str(ev['result'])))
         return out
@@ -200,12 +227,15 @@ class Codex(Adapter):
         if r.returncode == 0 and 'logged in' in text.lower() and 'not logged' not in text.lower(): return True, ''
         return False, 'Codex 的命令行还没登录：点“登录”，在弹出的终端里登录你的 ChatGPT 账号。'
 
-    def command(self, exe, prompt, cwd, session, writable, model='', stream=False, system='', plugins=()):
+    def command(self, exe, prompt, cwd, session, writable, model='', stream=False, system='', plugins=(), images=(), live=False):
+        """图片用 Codex 自己的图片参数（--image=路径，一张一个；写成 = 的形式免得把后面的话当成图片），话里也写上路径。"""
+        if images: prompt = with_images(prompt, images)
         if system: prompt = system + '\n\n用户说：' + prompt          # Codex exec 没有系统提示参数，规矩照旧放在前面（它本来也不认斜杠命令）
         cfg = [*(['-m', model] if model else []), '-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="never"', '-c', 'sandbox_workspace_write.network_access=false',
                '-c', 'sandbox_workspace_write.writable_roots=' + json.dumps([str(x) for x in writable], ensure_ascii=False)]
         from . import aitools
         cfg += aitools.codex_args()                  # 只带白名单技能和 MCP，关掉插件、连接器、浏览器、操控电脑（2026-11-28）
+        cfg += [f'--image={x}' for x in images]
         if session: return [str(exe), 'exec', 'resume', session, '--json', '--skip-git-repo-check', *cfg, prompt], None
         return [str(exe), 'exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', str(cwd), *cfg, prompt], None
 
@@ -223,7 +253,12 @@ class Codex(Adapter):
         return out
 
 
-ENGINES = {a.id: a for a in (Claude(), Codex())}       # 以后加别的命令行 AI：写一个 Adapter、登记在这里
+ENGINES = {a.id: a for a in (Claude(), Codex())}
+
+
+def with_images(prompt, images):
+    """用户贴的图片：在话后面写上完整路径（Claude 用 Read 看；Codex 另用 --image 带上，路径也写上方便它引用）。"""
+    return str(prompt) + '\n（ThinkCut：用户贴了图片，先看图再回答——用 Read 打开：）\n' + '\n'.join(f'  {x}' for x in images)       # 以后加别的命令行 AI：写一个 Adapter、登记在这里
 
 
 # ---------- 过程要点：把工具调用说成人话（不贴原始日志） ----------
@@ -282,12 +317,36 @@ def humane(engine, raw, code=None):
         return f'{nm} 用的模型{f"（{x}）" if x else ""}你的账号用不了：打开“设置”，在 {nm} 的“模型”里填一个能用的（留空＝用 {nm} 自己的默认）。'
     if any(k in low for k in ('not logged in', '/login', 'please log in', 'authentication', 'unauthorized', '401', 'login required')):
         return f'{nm} 没登录或登录过期了：打开“设置”，点 {nm} 旁边的“登录”。'
-    if any(k in low for k in ('usage limit', 'rate limit', 'quota', '429', 'too many requests', 'limit reached')):
-        return f'{nm} 的会员额度暂时用完了（或用得太快）：等一会儿再提交，或到“设置”里换一个 AI。'
+    if re.search(r'hit your .*limit|\b\d+-hour limit|weekly limit|usage limit|out of (?:extra )?usage|credit balance', low) or any(k in low for k in ('rate limit', 'quota', '429', 'too many requests', 'limit reached')):
+        which = '5 小时额度' if '5-hour' in low else '本周额度' if 'weekly' in low else '会员额度'
+        when = reset_time(s)
+        return (f'{nm} 的 {which}用完了' + (f'，{when}恢复' if when else '（或一下子用得太快）') + '。'
+                f'怎么办：等' + ('到那时' if when else '一会儿') + f'再发；急的话到“设置”里换成另一个 AI（{other_name(engine)}）。')
+    if any(k in low for k in ('prompt is too long', 'context length', 'context window', 'too many tokens', 'maximum context')):
+        return f'{nm} 这段对话太长、装不下了。怎么办：输入 /compact 压缩前面的对话再说；还不行就点右上角垃圾桶清空，新开一段。'
+    if any(k in low for k in ('overloaded', '529', '500 ', 'internal server error', 'service unavailable', '503', 'bad gateway', '502')):
+        return f'{nm} 的服务器这会儿太忙或出故障了（不是你这边的问题）。怎么办：过一两分钟点“重新发送”；一直这样就到“设置”里换一个 AI。'
     if any(k in low for k in ('enotfound', 'network', 'connection', 'timed out', 'econnrefused', 'offline')):
-        return f'{nm} 连不上网络：检查一下网络，再点“提交 AI”。'
-    if s.strip(): return f'{nm} 出错了：{first_line(s, 120)}'
-    return f'{nm} 意外退出了（返回码 {code}）。再点一次“提交 AI”；还不行就到“设置”里换一个 AI。'
+        return f'{nm} 连不上网络。怎么办：检查一下网络，连上后点“重新发送”。'
+    if s.strip(): return f'{nm} 出错了，它的原话是：「{first_line(s, 120)}」。怎么办：点“重新发送”再试一次；还不行，到“设置”里点“重新检测”，或换一个 AI。'
+    return f'{nm} 意外退出了（返回码 {code}）。怎么办：再试一次；还不行就到“设置”里换一个 AI。'
+
+
+def other_name(engine):
+    return next((a.name for k, a in ENGINES.items() if k != engine), '另一个 AI')
+
+
+def reset_time(s):
+    """“resets 12:10am (Asia/Taipei)”“resets at 3pm”“resets Dec 2, 5am” → 中文说法；认不出就空。"""
+    m = re.search(r'resets?\s+(?:at\s+)?(?:(\w{3,9})\s+(\d{1,2}),?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?', s, re.I)
+    if not m: return ''
+    mon, day, h, mi, ap = m.groups(); h = int(h); mi = mi or '00'
+    if ap: h = h % 12 + (12 if ap.lower() == 'pm' else 0)
+    part = '凌晨' if h < 6 else '上午' if h < 12 else '中午' if h < 13 else '下午' if h < 18 else '晚上'
+    hh = h if h <= 12 else h - 12
+    months = {m_: i for i, m_ in enumerate(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'], 1)}
+    date = f'{months[mon[:3].lower()]} 月 {int(day)} 日' if mon and mon[:3].lower() in months else ''
+    return f'{date}{part} {hh}:{mi}'
 
 
 # ---------- 状态（带缓存：查登录要起一次命令行） ----------
@@ -422,6 +481,7 @@ RULES = """你是 ThinkCut · 思刻 审片台的后台 AI（{name}）。用户�
 7. 全部做完后，用一两句中文大白话说你做了什么、还有什么要用户看（这句话会显示给用户）。运行命令时附的简短说明（description）也用中文，它会显示在“AI 正在做什么”里。
 8. {lang}
 9. {tools}
+10. {nav}
 """
 
 
@@ -450,9 +510,21 @@ def davinci_note():
     except Exception: on = False
     if not on: return ''
     return ('④达芬奇 MCP（davinci-resolve）开着，经 ThinkCut 护栏：看工程、时间线、轨道、片段、标记、媒体池直接用它（只读的随时可以）；'
-            '改动尽量少、做完说清改了什么——它每改一次时间线会自动多存一条“<名字>_archived_vNN”备份时间线（同一次处理并成一条），别去删。'
+            '改动尽量少、做完说清改了什么——它每改一次时间线会自动多存一条“<名字>_archived_vNN”备份时间线（同一次处理并成一条），别去删，下次交付或建审核线时程序会收掉。'
             '设速度、交付口播、配 B-roll、花字音效、建审核线、导出这些一律走 ThinkCut 程序（会交给代办），不用 MCP 做；'
             '渲染导出、删除、切换工程或项目库、装插件被护栏拦，不要想办法绕；别处正在写达芬奇时写操作会被拒，等一会儿再试或告诉用户。')
+
+
+def nav_note():
+    """用户的叫法（2026-11-29 261114：用户在对话里说了两次“把时间线加上”，AI 都当成达芬奇时间线，其实要的是章节导航条）。提交 AI、对话侧栏两处固定提示都带。"""
+    nav = PROGRAM / 'chapters' / 'scripts' / 'navigation.py'
+    return ('叫法：用户说“时间线”“导航条”“章节条”“进度条”（“把时间线加上”“加个进度条”“上面那条怎么没了”），指的都是**章节导航条**——成片画面顶上按章节分段、带短标签的那条进度条，'
+            '不是达芬奇里的时间线。只有明说“达芬奇时间线”“审核线”“主线”“轨道”时才是达芬奇里的线；真拿不准用一句话问清再做。'
+            f'章节导航条的做法（细则 {PROGRAM}/chapters/SKILL.md）：①python3 "{SCRIPT}" nav-draft "<项目文件夹>" --chapter "短标签@从哪开始" --chapter …（每章一个，短标签两到五个字，'
+            '“从哪开始”写秒数或口播里的一句原话）写出 导航/project.json，章节名马上显示在审片栏全文的小标题上，用户能直接改；'
+            f'②python3 "{nav}" validate、再 render 出条（先 python3 "{SCRIPT}" nav-target "<项目文件夹>" 看画布、条高、帧率、覆盖区间）；'
+            f'③python3 "{SCRIPT}" nav "<项目文件夹>" <导航条文件> 放进成片；④已有审核线的建新一版审核线（review）把导航条带上。'
+            '用户让“加上”就从①做到④；用户在审片栏点的“添加章节导航条”只做①，等用户点“确认文字，出导航条”再做②③④。')
 
 
 HELPERS_NOTE = '另外带了 hyperframes、hyperframes-cli 两个技能，只当 HyperFrames 网页写法的参考：和 ThinkCut 的说明、模板冲突时照 ThinkCut 的；不跑 npx、hyperframes init／add／usage／events 这类联网或改模板的命令。'
@@ -460,7 +532,7 @@ HELPERS_NOTE = '另外带了 hyperframes、hyperframes-cli 两个技能，只当
 
 def prompt(job, eid, brief):
     tmp = job.dir / '审片工作台' / 'tmp'; tmp.mkdir(parents=True, exist_ok=True)
-    return RULES.format(name=ENGINES[eid].name, skill=SKILL, script=SCRIPT, jobdir=job.dir, cwd=workdir(job), tmp=tmp, helpers=HELPERS_NOTE, lang=LANG, tools=tools_note(tmp)) + '\n清单：\n' + brief
+    return RULES.format(name=ENGINES[eid].name, skill=SKILL, script=SCRIPT, jobdir=job.dir, cwd=workdir(job), tmp=tmp, helpers=HELPERS_NOTE, lang=LANG, tools=tools_note(tmp), nav=nav_note()) + '\n清单：\n' + brief
 
 
 # ---------- 后台处理（审片台服务里一个项目一个） ----------
@@ -471,6 +543,7 @@ class Runner:
     def __init__(self, job, brief, pick, pending, unsend, alive=lambda: None, blocked=lambda: False):
         self.job, self.brief, self.pick, self.pending, self.unsend, self.alive, self.blocked = job, brief, pick, pending, unsend, alive, blocked
         self.lock = threading.Lock(); self.proc = None; self.thread = None; self.stopping = False; self.waiting = None
+        self.tidy = None; self.log = None             # tidy：每轮做完收一次时间线（workbench.Tidy，审片台服务给）；log：这一轮的原始记录
 
     def busy(self):
         return bool(self.thread and self.thread.is_alive())
@@ -500,11 +573,7 @@ class Runner:
             import sys
             sys.path.insert(0, str(PROGRAM / 'bin')); import thinkcut_broker
             thinkcut_broker.stop_all(broker_dir(self.job))
-        if p and p.poll() is None:
-            with contextlib.suppress(Exception): os.killpg(p.pid, signal.SIGTERM)
-            try: p.wait(5)
-            except subprocess.TimeoutExpired:
-                with contextlib.suppress(Exception): os.killpg(p.pid, signal.SIGKILL)
+        kill(p)
         if self.thread: self.thread.join(10)
         return {'stopped': True}
 
@@ -536,17 +605,29 @@ class Runner:
         self._record(lambda d: d.update(run=run, engine_last=eid, sessions=sess))
         self._step('step', f"{a.name} 接手：{'、'.join(items)}" + ('（接着上次的会话）' if session else '（新开会话）'))
         text = prompt(self.job, eid, self.brief(got))
+        before = self._tidy_before()
         state, err, final, said = self._exec(a, exe, text, session, eid)
         if state == '出错' and session and not said:          # 接不上上次的会话（被删了、过期了）：新开一条再试一次
             self._step('step', '上次的会话接不上，新开一条重试')
             self._record(lambda d: d.setdefault('sessions', {}).pop(eid, None))
             state, err, final, said = self._exec(a, exe, text, None, eid)
+        msg = self._tidy_after(before)
+        if msg: self._step('step', msg)
         left = [i for i in items if i in self.pending()]
         if state != '完成' or left:
             for c in cols: self._safe_unsend(c)
         def f(d):
             r = d.setdefault('run', {}); r.update(state=state, ended=now(), summary=first_line(final, 300) if final else '', error=err, left=left)
         self._record(f); self.alive()
+
+    def _tidy_before(self):
+        with contextlib.suppress(Exception):
+            return self.tidy.before() if self.tidy else None
+
+    def _tidy_after(self, before):
+        with contextlib.suppress(Exception):
+            return self.tidy.after(before, self.log) if self.tidy else ''
+        return ''
 
     def _safe_unsend(self, c):
         with contextlib.suppress(Exception): self.unsend(c)
@@ -556,6 +637,7 @@ class Runner:
                               system=LANG if a.id == 'claude' else '')      # Claude：语言规矩也放进系统提示，管住过程中说的话（Codex 的在上面的规矩里）
         if new: self._record(lambda d: d.setdefault('sessions', {}).__setitem__(eid, {'id': new, 'at': now()}))
         log = self.job.dir / '审片工作台' / 'AI记录' / f'{time.strftime("%Y%m%d-%H%M%S")}-{eid}.jsonl'
+        self.log = log
         got = {'final': '', 'said': False}
 
         def on(kind, val):
@@ -571,39 +653,129 @@ class Runner:
         return '完成', '', final, said
 
 
-def run_once(a, argv, cwd, env, log, on, keep=lambda p: None):
+class Live:
+    """live 时（插话，2026-11-30）往 AI 的标准输入里送话。sent：送进去还没被它读到的；它读到一条回显一条（heard），
+    一轮做完（turn_end）时都读到了就关上标准输入让它结束；还有没读到的就等它另起的那一轮。"""
+
+    def __init__(self, adapter, first):
+        self.a, self.first, self.p, self.lock, self.sent, self.closed = adapter, first, None, threading.Lock(), [], False
+
+    def start(self, p):
+        self.p = p
+        if not self.say(self.first): self.close()
+
+    def say(self, text):
+        """送一句进去。送不进去（已经关了、进程没了）返回 False。"""
+        with self.lock:
+            if self.closed or not self.p or self.p.poll() is not None: return False
+            try: self.p.stdin.write(self.a.user_line(text).encode('utf-8')); self.p.stdin.flush()
+            except (OSError, ValueError): return False
+            self.sent.append(text.strip()); return True
+
+    def heard(self, text):
+        with self.lock:
+            t = text.strip()
+            if t in self.sent: self.sent.remove(t)
+            elif self.sent and not t: self.sent.pop(0)
+
+    def turn_end(self):
+        with self.lock:
+            if not self.sent: self.close(locked=True)
+
+    def close(self, locked=False):
+        if not locked:
+            with self.lock: return self.close(locked=True)
+        if self.closed: return
+        self.closed = True
+        with contextlib.suppress(Exception): self.p and self.p.stdin and self.p.stdin.close()
+
+
+def run_once(a, argv, cwd, env, log, on, keep=lambda p: None, live=None):
     """跑一次 AI 命令行（提交 AI 和对话框共用，2026-11-27）：逐条读它吐的 JSON 事件，翻成 (种类, 内容) 交给 on；原始输出记进 log（排查用）。
-    keep(进程)：把进程交给调用方（“停止”要用）。返回 (返回码, 出错原话, 最后几行不是 JSON 的输出)；起不来时返回码是 None。"""
+    keep(进程)：把进程交给调用方（“停止”要用）。live：Live（话从标准输入送，能插话）。返回 (返回码, 出错原话, 最后几行不是 JSON 的输出)；起不来时返回码是 None。
+    读输出不死等（2026-11-30 用户：点停止后对话卡在“回复中”）：AI 自己结束了、它起的命令还占着输出通道时，等 2 秒就不读了。"""
     Path(log).parent.mkdir(parents=True, exist_ok=True)
     err = ''; tail = []
     try:
         p = subprocess.Popen(argv, cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace', start_new_session=True, bufsize=1)
+                             stdin=subprocess.PIPE if live else subprocess.DEVNULL, start_new_session=True, bufsize=0)
     except OSError as e:
         return None, str(e), []
     keep(p)
+    if live: live.start(p)
+    fd = p.stdout.fileno(); buf = b''; dead = None
+
+    def handle(raw):
+        nonlocal err, tail
+        line = raw.decode('utf-8', 'replace'); lf.write(line + '\n'); line = line.strip()
+        if not line: return
+        try: ev = json.loads(line)
+        except ValueError:
+            tail = (tail + [line])[-5:]; return
+        if not isinstance(ev, dict): return
+        for kind, val in a.parse(ev):
+            if kind == 'error': err = val
+            elif kind == 'heard':
+                if live: live.heard(val)
+                on(kind, val)
+            elif kind == 'turn_end':
+                if live: live.turn_end()
+            else: on(kind, val)
     with open(log, 'w', encoding='utf-8') as lf:
-        for line in p.stdout:
-            lf.write(line); line = line.strip()
-            if not line: continue
-            try: ev = json.loads(line)
-            except ValueError:
-                tail = (tail + [line])[-5:]; continue
-            if not isinstance(ev, dict): continue
-            for kind, val in a.parse(ev):
-                if kind == 'error': err = val
-                else: on(kind, val)
+        while True:
+            r, _, _ = select.select([fd], [], [], 0.5)
+            if r:
+                chunk = os.read(fd, 65536)
+                if not chunk: break
+                buf += chunk
+                while b'\n' in buf:
+                    raw, buf = buf.split(b'\n', 1); handle(raw)
+                continue
+            if p.poll() is not None:
+                dead = dead or time.time()
+                if time.time() - dead > 2: break
+        if buf.strip(): handle(buf)
+    if live: live.close()
     code = p.wait(); p.stdout.close()
     return code, err, tail
 
 
+def descendants(pid):
+    """一个进程下面的所有子孙进程（AI 跑命令时会另开进程组，只按进程组杀杀不干净）。"""
+    try: out = subprocess.run(['ps', '-axo', 'pid=,ppid='], capture_output=True, text=True, timeout=5).stdout
+    except Exception: return []
+    kids = {}
+    for ln in out.splitlines():
+        with contextlib.suppress(ValueError):
+            c, pp = map(int, ln.split()); kids.setdefault(pp, []).append(c)
+    seen, todo = [], [pid]
+    while todo:
+        for c in kids.get(todo.pop(), []):
+            if c not in seen: seen.append(c); todo.append(c)
+    return seen
+
+
 def kill(p):
-    """结束 AI 进程（连同它起的子进程）。"""
-    if p and p.poll() is None:
-        with contextlib.suppress(Exception): os.killpg(p.pid, signal.SIGTERM)
-        try: p.wait(5)
-        except subprocess.TimeoutExpired:
-            with contextlib.suppress(Exception): os.killpg(p.pid, signal.SIGKILL)
+    """结束 AI 进程，连同它起的所有子孙进程（2026-11-30：Claude 跑命令放在另一个进程组里，以前只杀 AI 自己那组，
+    命令还占着输出通道，对话一直显示“回复中”）。不碰本服务自己的进程组。"""
+    if not p or p.poll() is not None: return
+    mine = os.getpgrp(); procs = [p.pid, *descendants(p.pid)]
+    groups = set()
+    for x in procs:
+        with contextlib.suppress(Exception):
+            g = os.getpgid(x)
+            if g != mine: groups.add(g)
+
+    def hit(sig):
+        for g in groups:
+            with contextlib.suppress(Exception): os.killpg(g, sig)
+        for x in procs:
+            with contextlib.suppress(Exception): os.kill(x, sig)
+    hit(signal.SIGTERM)
+    try: p.wait(5)
+    except subprocess.TimeoutExpired: pass
+    hit(signal.SIGKILL)
+    with contextlib.suppress(Exception): p.wait(2)
 
 
 def page_info(job, waiter=False, runner=None):

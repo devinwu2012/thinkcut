@@ -440,6 +440,19 @@ def replace_old_name(text, old, new):
     return ''.join(out) + text[i:]
 
 
+def _in_library_list(d):
+    """这个项目登记在达芬奇的库列表（dblist.conf，一行“库名:路径::::DISK”）里没有：库名是项目名，或路径在项目文件夹里。读不了列表按“登记了”算（保守）。"""
+    import resolve_library
+    lst = resolve_library.PREFS / 'dblist.conf'; d = Path(d).resolve()
+    if not lst.exists(): return False
+    try: lines = lst.read_text(encoding='utf-8').splitlines()
+    except (OSError, UnicodeDecodeError): return True
+    for line in lines:
+        part = line.split(':')
+        if len(part) > 1 and (part[0] == d.name or part[1] == str(d) or part[1].startswith(str(d) + '/')): return True
+    return False
+
+
 def rename(directory, new_name, user_ok=False, library=True):
     """改项目编号/名称，一次做完：文件夹名、项目.json 的 name、项目说明里的旧名、其它文案标题行里的旧名、口播文案文件名、达芬奇库列表（删旧登记、登记新路径）。
     文件夹改名之后任何一步出错，都恢复原样再报错（2026-11-20 审查）。
@@ -454,7 +467,8 @@ def rename(directory, new_name, user_ok=False, library=True):
     if n and n in used_numbers(d.parent, skip=old):
         raise RuntimeError(f'编号 {n} 已被另一个项目占用；下一个没被占用的是 {free_name(new_name, d.parent, skip=old)[0][:6]}。')
     if library and resolve_library.resolve_running():
-        raise RuntimeError('达芬奇开着：它退出时会覆盖库列表。先保存并退出达芬奇，再改名。')
+        if _in_library_list(d): raise RuntimeError('达芬奇开着：它退出时会覆盖库列表。先保存并退出达芬奇，再改名。')
+        library = False      # 没登记过达芬奇库的项目（首页新建、还没开项）：不碰库列表，达芬奇开着也能改（2026-11-29 QA走查：文稿定稿后 AI 按标题改名被拦，达芬奇平时都开着）
     lst = resolve_library.PREFS / 'dblist.conf'
     for line in lst.read_text(encoding='utf-8').splitlines() if library and lst.exists() else []:
         part = line.split(':')

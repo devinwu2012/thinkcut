@@ -561,7 +561,7 @@ def _where(n, bl):
     return min(hit, key=lambda k: abs(k - near)) if hit else (near if 1 <= near <= len(bl) else None)
 
 
-def listing(job, only=None, all_notes=False):
+def listing(job, only=None, all_notes=False, background=False):
     """给 AI：这一栏用户交来的意见（带所在段、前后段、全文字数）、对话、定稿。only：只列这次发来的。"""
     try: cur = read(job)
     except Oops as e: say(f'文案栏：{e}'); return
@@ -595,8 +595,10 @@ def listing(job, only=None, all_notes=False):
         if lite(job):
             pd = board.project_dir(job)
             say('【先开项，不要开始制作】（2026-11-24 用户定：“定稿之后……按照咱们最定好的这个封面文字，还有那个标题来开项。开完项之后呢，我们再存资料……我一点开工就直接开工”）'
-                f'现在只做开项：① 项目名和定稿的标题不一样就按 thinkcut-project 的规矩改成“6 位编号＋空格＋标题”（project.py rename；改名会挪项目文件夹：先 workbench {job.dir} --stop，改完用新的项目文件夹、原来的端口重新 workbench 再 --wait，页面会自己连上）；'
-                f'② 把定稿的标题、封面文字登记进 项目.json（{pd / "项目.json" if pd else "项目.json"}）。'
+                ''                + ('现在只做开项：① 项目改名这一步不用你做：你回完话以后，审片台自己把项目名改成“6 位编号＋空格＋定稿的标题”并换到新文件夹（你是在审片台后台干活的：'
+                   '不要跑 project.py rename，也不要 workbench --stop——那会把你自己和这次处理一起停掉，改完名你也写不了新文件夹）；' if background else
+                   f'现在只做开项：① 项目名和定稿的标题不一样就按 thinkcut-project 的规矩改成“6 位编号＋空格＋标题”（project.py rename；改名会挪项目文件夹：先 workbench {job.dir} --stop，改完用新的项目文件夹、原来的端口重新 workbench 再 --wait，页面会自己连上）；')
+                + f'② 把定稿的标题、封面文字登记进 项目.json（{pd / "项目.json" if pd else "项目.json"}）。'
                 '做完回一句，告诉用户项目开好了、素材放哪：把 B-roll、口播录像这些放进项目的 01_原始素材，或在文稿栏定稿下面“素材在哪”里写路径，备好了点“开始制作”。**用户点“开始制作”之前不要剪、不要初剪。**')
             say(f'回话：workbench <项目文件夹> --reply 定稿 --note "项目开好了（项目名 …）。素材放进 01_原始素材，或在这里写路径；备好了点“开始制作”"（这句话显示在页面上）')
         else:

@@ -50,6 +50,7 @@ def ev(x): print(json.dumps(x, ensure_ascii=False), flush=True)
 f = os.environ.get('FAKE_PLAN', '')
 plan = json.load(open(f, encoding='utf-8')) if f and os.path.exists(f) else {}
 prompt = a[a.index('-p') + 1] if '-p' in a else (a[-1] if a else '')
+if '--input-format' in a: prompt = json.loads(sys.stdin.readline() or '{}').get('message', {}).get('content', [{}])[0].get('text', '')      # 对话：话从标准输入来（2026-11-30 插话）
 m = re.search(r'python3 "([^"]+)" workbench "([^"]+)"', prompt)
 sid = a[a.index('--session-id') + 1] if '--session-id' in a else (a[a.index('--resume') + 1] if '--resume' in a else 's1')
 ev({'type': 'system', 'subtype': 'init', 'session_id': sid})

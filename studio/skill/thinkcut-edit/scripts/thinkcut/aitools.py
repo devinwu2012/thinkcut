@@ -279,7 +279,7 @@ def report():
             row['actions_off'] = [{'match': pat.pattern, 'why': w} for pat, w in P.ACTION_OFF]
             row['notes'] = ['经 ThinkCut 护栏启动：上面这些工具不给，能用的工具里删除、渲染导出这类动作也拒',
                             '写操作先拿达芬奇写入锁（和审片台代办同一把），别处在写时拒',
-                            '每改一次时间线达芬奇 MCP 会多存一条 “_archived” 备份时间线（关不掉）：同一次处理并成一条，交付时挪进“历史版本”',
+                            '每改一次时间线达芬奇 MCP 会多存一条 “_archived” 备份时间线（关不掉）：同一次处理并成一条，下次交付或建审核线时程序导出备份文件后删掉（达芬奇里只留主线和审核线）',
                             '它不在系统沙盒里，带着你这台 Mac 的权限']
         mcp.append({**row,
                     'claude_cfg': n in claude_mcp, 'codex_cfg': n in codex_mcp})

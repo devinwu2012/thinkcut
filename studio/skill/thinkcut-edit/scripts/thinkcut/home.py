@@ -559,7 +559,8 @@ def make_handler(root, ports=None):
             try: return fn(q)
             except chat.Oops as e: raise Oops(str(e)) from None
         return g
-    STRICT.update({'/api/chat/send': chat_call(lambda q: talk.send(q.get('text'), q.get('files'))), '/api/chat/stop': chat_call(lambda q: talk.stop()),
+    STRICT.update({'/api/chat/send': chat_call(lambda q: talk.send(q.get('text'), q.get('files'), q.get('images'), str(q.get('mode') or 'send'))), '/api/chat/stop': chat_call(lambda q: talk.stop()),
+                   '/api/chat/unqueue': chat_call(lambda q: talk.unqueue(str(q.get('id') or ''))), '/api/chat/next': chat_call(lambda q: talk.next()),
                    '/api/chat/clear': chat_call(lambda q: talk.clear()), '/api/chat/open': chat_call(chat_open)})
 
     class H(BaseHTTPRequestHandler):
@@ -617,6 +618,9 @@ def make_handler(root, ports=None):
                 except Exception as e: return self.send({'ok': False, 'id': q.get('id'), 'error': f'读取该项目出错：{e}'})
             if p == '/api/ai': return self.send({'ok': True, **ai_info()})
             if p == '/api/chat': return self.send(talk.state())
+            if p == '/api/chat/image':             # 对话里贴的图（缩略图）：只认带首页 cookie 的、对话附件里程序起的名字
+                got = talk.image_bytes(q.get('f', '')) if self.cookie() == TOKEN else None
+                return self.send(got[0], got[1]) if got else self.send({'ok': False, 'error': '没有这张图'}, code=404)
             if p == '/settings': return self.send(settings.page(SESSION), 'text/html; charset=utf-8', cookie=True)
             if p == '/api/settings': return self.send(settings.info())
             if p == '/api/settings/tools': return self.send(settings.tools_info())
@@ -645,6 +649,19 @@ def make_handler(root, ports=None):
                 ears['t'] = time.time(); return self.send({'ok': True, 'root': str(root), 'ports': sorted(started)})
             self.send({'ok': False, 'error': '没有这个地址'}, code=404)
 
+        def chat_image(self):
+            """对话里贴的图：存进首页对话的 对话附件（只收图片、限大小），只收首页页面带口令的。"""
+            from urllib.parse import parse_qs, urlsplit
+            if not self.from_page():
+                self.close_connection = True; return self.send({'ok': False, 'error': '贴图只能在首页页面上贴（这个请求不是页面发的）'}, code=403)
+            name = (parse_qs(urlsplit(self.path).query).get('name') or [''])[0]
+            try: n = int(self.headers.get('Content-Length') or -1)
+            except ValueError: n = -1
+            try: rec = talk.save_image(name, self.rfile, n)
+            except chat.Oops as e:
+                self.close_connection = True; return self.send({'ok': False, 'error': str(e)})
+            self.send({'ok': True, 'image': rec})
+
         def chat_upload(self):
             """对话侧栏拖进来的文件：放进对话接到的那个项目的 01_原始素材（和审片台备料同一套：同名不覆盖、边收边写、半截不留）。只收首页页面带口令的。"""
             from urllib.parse import parse_qs, urlsplit
@@ -660,6 +677,7 @@ def make_handler(root, ports=None):
 
         def _post(self):
             if self.path.split('?')[0] == '/api/chat/upload': return self.chat_upload()
+            if self.path.split('?')[0] == '/api/chat/image': return self.chat_image()
             try: raw = self.rfile.read(int(self.headers.get('Content-Length') or 0))
             except ValueError: return self.send({'ok': False, 'error': '格式不对'}, code=400)
             fn = STRICT.get(self.path.split('?')[0])

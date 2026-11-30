@@ -222,11 +222,11 @@ with tempfile.TemporaryDirectory() as t:
         dc.photo_oval([(ImageDraw.Draw(Image.new("RGB", (400, 600))), (200, 40, 40))], cb_, 1.0, rect, qc=qq); return [x for x in qq["warnings"] if "裁掉" in x]
     check(len(crop_warn((300, 200))) == 1 and "%" in crop_warn((300, 200))[0], "实拍留色 主体被裁掉一大半时警告")
     check(crop_warn((410, 200)) == [] and crop_warn(dc.box_centre(one, b)) == [], "实拍留色 主体完整在画面里不误报")
-    T = ["--line1", "千万精装房", "--line2", "收房前必查", "--sub", "10个隐患", "--style", "photo"]
+    T = ["--line1", "百万精装房", "--line2", "收房前必查", "--sub", "10个隐患", "--style", "photo"]
     pc = lambda *ls: [v for l in ls for v in ("--cell", l, "--cell-scene", "x", "--cell-subject", "y")]
     tall = lambda: fake(400, 900, (150, 300, 250, 650))
     pjobs = {"single": ([*T, "--circle", "收房前", "--scene", "x", "--subject", "y"], {"bg_photo.png": one}, 1),
-             "number": (["--line1", "千万精装房", "--line2", "收房前必查", "--sub", "CEO住两年才发现", "--number", "10", "--unit", "个隐患", "--style", "photo", "--scene", "x", "--subject", "y"], {"bg_photo.png": one}, 1),
+             "number": (["--line1", "百万精装房", "--line2", "收房前必查", "--sub", "住了两年才发现", "--number", "10", "--unit", "个隐患", "--style", "photo", "--scene", "x", "--subject", "y"], {"bg_photo.png": one}, 1),
              "zoom": ([*T, "--circle", "收房前", "--scene", "x", "--subject", "y"], {"bg_photo.png": one}, 1),
              "full": ([*T, "--circle", "收房前", "--scene", "x", "--subject", "y"], {"bg_photo_portrait.png": fake(400, 600, (200, 330, 300, 520)), "bg_photo_landscape.png": one}, 1),
              "grid": ([*T, "--circle", "收房前", *pc("电视墙|不承重", "变压器|漏电", "基材|不环保", "淋浴房|关不严")], {"sheet": ([one] * 4, 2, 2)}, 4),
@@ -305,7 +305,7 @@ with tempfile.TemporaryDirectory() as t:
             pitch_ok = len(bs) == 3 and all(abs(bs[i + 1][0] - bs[i][0] - round(S_ * 1.3)) <= 4 for i in range(2))
             check(gaps_ok and pitch_ok and abs(bs[0][0] - M) <= 3, f"三行主标题 单主角 {q['ratio']} 三行墨迹都在画面里、互不重叠、行距 1.3 倍、上边距 {M}（{bs}）")
             check(q["red_on_other_text"] == 0 and (q["title_px"] == 104 or q["ratio"] == "16:9"), f"三行主标题 单主角 {q['ratio']} 圈在第三行、红线不压别的字、字号是两行的 0.9 倍（{q['title_px']}px）")
-    for name, args, cl in (("l3grid_c3", T3, "不接了"), ("l3grid_c2", ["--line1", "千万精装房", "--line2", "收房前必查", "--line3", "10个隐患", "--sub", "CEO住两年才发现"], "收房前")):
+    for name, args, cl in (("l3grid_c3", T3, "不接了"), ("l3grid_c2", ["--line1", "百万精装房", "--line2", "收房前必查", "--line3", "10个隐患", "--sub", "住了两年才发现"], "收房前")):
         g3 = Path(t) / name
         r = run(g3, "init", "--layout", "grid", *args, "--circle", cl, *cells("一|甲", "二|乙", "三|丙", "四|丁"))
         shutil.copy(root / "samples/水电四宫格/bg_grid.png", g3 / "_制作文件/bg_grid.png")

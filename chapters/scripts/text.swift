@@ -22,17 +22,23 @@ for row in spec["rows"] as! [[String: Any]] {
     color("background", alpha: CGFloat((style["background_alpha"] as? NSNumber)?.doubleValue ?? 1)).setFill(); NSRect(x: 0, y: 0, width: width, height: height).fill()
     var previousBottom: CGFloat = 0
     let bar = row["bar"] as? [String: Any]
-    if let bar = bar {      // 短标签样式：分段底线 + 每段下面的短标签，正在讲的那段白色加粗
+    if let bar = bar {      // 短标签样式：每段上面左对齐一个短标签（播完和正在讲的白，正在讲的加粗，没播的灰），下面一条分段进度条
         let by = CGFloat(bar["y"] as! Int), bh = CGFloat(bar["h"] as! Int)
-        for seg in bar["segments"] as! [[String: Any]] {
-            color((seg["current"] as! Bool) ? "track_current" : "track").setFill()
-            NSRect(x: CGFloat(seg["x"] as! Int), y: CGFloat(height) - by - bh, width: CGFloat(seg["w"] as! Int), height: bh).fill()
+        for seg in bar["segments"] as! [[String: Any]] {      // 2026-11-30 新样式：圆头细条；播完的章整段蓝，正在播的章左头一个红圆头（进度由 ffmpeg 接着画）
+            let sx = CGFloat(seg["x"] as! Int), sw = CGFloat(seg["w"] as! Int), state = seg["state"] as! String
+            if sw <= 0 { continue }
+            color(state == "past" ? "progress" : "track").setFill()
+            NSBezierPath(roundedRect: NSRect(x: sx, y: CGFloat(height) - by - bh, width: sw, height: bh), xRadius: bh / 2, yRadius: bh / 2).fill()
+            if state == "current" {
+                color("caret").setFill()
+                NSBezierPath(ovalIn: NSRect(x: sx, y: CGFloat(height) - by - bh, width: bh, height: bh)).fill()
+            }
         }
         for item in row["labels"] as! [[String: Any]] {
-            let text = item["text"] as! String, on = item["current"] as! Bool
+            let text = item["text"] as! String, state = item["state"] as! String, on = state == "current"
             if text.isEmpty { continue }
             guard let font = NSFont(name: style[on ? "font_title" : "font_question"] as! String, size: CGFloat(bar["font"] as! Int)) else { fail("找不到字体") }
-            var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color(on ? "foreground" : "label_dim")]
+            var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color(state == "future" ? "label_dim" : "foreground")]
             let sh = bar["shadow"] as! [String: Any], shadowAlpha = (sh["alpha"] as! NSNumber).doubleValue
             if shadowAlpha > 0 {      // 半透明／透明底：字下面垫一层暗影，亮画面上也看得清
                 let shadow = NSShadow()
@@ -43,16 +49,16 @@ for row in spec["rows"] as! [[String: Any]] {
             }
             let str = NSAttributedString(string: text, attributes: attrs)
             let size = str.size(), top = CGFloat(bar["label_top"] as! Int), line = CGFloat(bar["line"] as! Int)      // line 由 Python 按 validate 同一个系数算好
-            let boxW = CGFloat(item["w"] as! Int), cx = CGFloat(item["cx"] as! Int)
+            let boxW = CGFloat(item["w"] as! Int), lx = CGFloat(item["x"] as! Int)      // 标签左对齐在这一段的起点
             var squeeze: CGFloat = 1      // 放不下就横向压窄（字高不变）；压到下限还放不下才报错
             if size.width > boxW { squeeze = (boxW - CGFloat(bar["pad"] as! Int)) / size.width }
             if squeeze < CGFloat((bar["squeeze_min"] as! NSNumber).doubleValue) - 0.000001 { fail("短标签超宽（压窄到下限也放不下），请换短一点的词：\(text)") }
             if size.height > line || top + line > CGFloat(height) { fail("导航高度不足，短标签放不下") }
             NSGraphicsContext.saveGraphicsState()
             if squeeze < 1 {
-                let t = NSAffineTransform(); t.translateX(by: cx, yBy: 0); t.scaleX(by: squeeze, yBy: 1); t.translateX(by: -cx, yBy: 0); t.concat()
+                let t = NSAffineTransform(); t.translateX(by: lx, yBy: 0); t.scaleX(by: squeeze, yBy: 1); t.translateX(by: -lx, yBy: 0); t.concat()
             }
-            str.draw(at: NSPoint(x: cx - size.width / 2, y: CGFloat(height) - top - size.height))
+            str.draw(at: NSPoint(x: lx, y: CGFloat(height) - top - size.height))
             NSGraphicsContext.restoreGraphicsState()
         }
     }

@@ -20,6 +20,15 @@
 - AI 要用户选：回复最后一行写“选项：A …｜B …”，页面上变成按钮，点了就当用户回了那句。
 - 拖文件进来：项目里直接放进 01_原始素材（materials.receive：同名不覆盖、大文件边收边写、半截不留，和文稿栏“素材”同一套、同一份 备料.json），
   再把放在哪告诉 AI；首页对话不收文件（放素材是项目里的事）。用户说了文件在哪：AI 用 workbench <项目> --add-material 路径（同一套规矩）。
+- 2026-11-30 用户：“对话栏里它不能添加截图，不能排队命令……还有插话，这都得加进去。”“插话指的就是那个可以把消息立刻发送给他。”
+  · 贴图（截图、图片）：⌘V、拖进来、点按钮都行。存进这段对话旁边的 对话附件/（项目：<审片台数据>/审片工作台/对话附件；首页：首页对话/对话附件），
+    文件名程序起（日期-时间-随机），只收 PNG/JPEG/GIF/WebP（看文件头，不看扩展名）、一张不超过 20 MB、一句最多 8 张；页面取缩略图也只认这个文件夹里程序起的名字。
+    发给 AI：Claude 在话里写完整路径让它用 Read 看；Codex 另加 --image。不发到任何外部服务（AI 自己的会员服务除外，和平时一样）。
+  · 排队：AI 在回复（或在处理“提交 AI”）时，点“排队”这句话进队列（记在对话.json 的 queue，页面上能删）；这一句正常做完自动发下一条。
+    点了“停止”或出错时不自动发，留着让用户点“发下一条”或删掉。
+  · 插话：AI 在回复时，点“插话”现在就把这句送进去。Claude Code 真插进正在跑的这一轮（--input-format stream-json，它跑完手上这个工具就看到）；
+    Codex 没法往正在跑的一轮里送话：停下这一轮、接着同一条会话把这句话发给它（做过的事它都记得），页面上写明是“停下重跑”。
+  · 停止不卡（2026-11-30 用户：“停止它现在这个对话就卡死在这儿了”）：连 AI 起的命令一起结束（engine.kill），最多等几秒就把这一句标成“已停止”。
 """
 import contextlib
 import json
@@ -34,6 +43,11 @@ from pathlib import Path
 from . import engine, slash
 
 FILE = '对话.json'
+ATTACH = '对话附件'              # 贴的图片放这段对话旁边的这个文件夹
+IMG_MAX = 20 * 1024 * 1024       # 一张图最大 20 MB
+IMG_EACH = 8                     # 一句最多带几张
+IMG_NAME = re.compile(r'^\d{6}-\d{6}-[0-9a-f]{6}\.(?:png|jpg|gif|webp)$')
+QUEUE_MAX = 20
 KEEP = 300                       # 记录最多留多少条
 STEPS = 30                       # 每条回复的过程要点最多留几条
 OPT = re.compile(r'^\s*(?:选项|请选)[:：]\s*(.+?)\s*$')
@@ -43,11 +57,12 @@ FOCUS = re.compile(r'^\s*(?:转到|接到)项目[:：]\s*(.+?)\s*$')
 GATES = [
     ('export', re.compile(r'导出(?:整片|成片|视频|片子|4\s*K|吧|一下|出来|了吧)|(?:出|导)成片|渲染成片|^\s*导出\s*$'),
      '导出整片要你在页面上亲手点：到审片栏看完，点“这一栏定了”，AI 才会导出。对话里说“导出”不算。', '审核线', '去审片栏'),
-    ('publish', re.compile(r'发布|发到(?:各|平台|抖音|[Bb]站|小红书|视频号|快手|油管|YouTube)|上传到?(?:蚁小二|平台|各平台|抖音|[Bb]站|小红书|视频号)|存(?:到|进)?(?:蚁小二)?草稿'),
+    ('publish', re.compile(r'发布(?!栏|文案|标题|简介|标签|说明|时间|记录|设置|页|前|之前|以前|后|之后|以后|过|的(?:标题|简介|标签|文案|文字|时间))|发到(?:各|平台|抖音|[Bb]站|小红书|视频号|快手|油管|YouTube)|上传到?(?:蚁小二|平台|各平台|抖音|[Bb]站|小红书|视频号)|存(?:到|进)?(?:蚁小二)?草稿'),
      '上传、发布要你在页面上亲手点：到发布栏看好标题简介，点“存到蚁小二草稿”；正式发布在蚁小二客户端里点。对话里说了不算。', '上传文案', '去发布栏'),
-    ('settle', re.compile(r'定稿|这一栏定了|替我(?:确认|点)|帮我(?:确认|点(?:可以|定))'),
+    ('settle', re.compile(r'定稿(?!后|之后|以后|前|之前|以前|过|了?的|时)|这一栏定了|替我(?:确认|点)|帮我(?:确认|点(?:可以|定))'),
      '定稿、确认要你在页面上亲手点（每一栏的“定稿”“这一栏定了”“可以”）。对话里说了不算，AI 也不能替你点。', '', '我知道了'),
 ]
+# 2026-11-29 QA走查：“把发布文案做完”“把定稿后的标题改一下”是让 AI 干活，不是让它替你发布、定稿——“发布”“定稿”后面跟着 文案、栏、标题、之后 这些的不拦
 ASK = re.compile(r'[?？吗呢么]|怎么|如何|哪|什么|能不能|可不可以|是不是|多少|为啥|为什么|没有')
 
 
@@ -79,6 +94,15 @@ class Oops(Exception):
     pass
 
 
+def sniff(head):
+    """看文件头认图片种类（不信扩展名）：png / jpg / gif / webp，别的返回空。"""
+    if head.startswith(b'\x89PNG\r\n\x1a\n'): return 'png'
+    if head.startswith(b'\xff\xd8\xff'): return 'jpg'
+    if head[:6] in (b'GIF87a', b'GIF89a'): return 'gif'
+    if head[:4] == b'RIFF' and head[8:12] == b'WEBP': return 'webp'
+    return ''
+
+
 class Chat:
     """一段对话（一个项目一个；首页一个）。页面每半秒来拿一次 state()，说话 send()、停 stop()、清空 clear()。"""
 
@@ -86,6 +110,8 @@ class Chat:
         self.kind, self.file, self.job, self.roots, self.runner, self.alive, self.open_job, self.current = kind, Path(file), job, roots, runner, alive, open_job, current
         self._workdir, self._writable, self.broker, self.sessions = workdir, writable, Path(broker), sessions
         self.lock = threading.RLock(); self.thread = None; self.proc = None; self.stopping = False
+        self.live = None; self.restart = None; self.cur = None; self.waiter = None; self.cur_mid = None
+        self.tidy = None; self.last_log = None        # tidy：项目对话每轮做完收一次时间线（workbench.Tidy，审片台服务给）
 
     # ---------- 记录 ----------
     def load(self):
@@ -102,9 +128,13 @@ class Chat:
         with self.lock:
             d = self.load(); out = fn(d); self.save(d); return out
 
-    def add(self, **m):
+    def add(self, before=None, **m):
+        """加一条记录。before：插在这条前面（插话放在它插进去的那条回复前面，读起来顺）。"""
         m = {'id': uuid.uuid4().hex[:10], 'at': now(), **m}
-        self.edit(lambda d: d['messages'].append(m)); return m
+        def f(d):
+            i = next((k for k, x in enumerate(d['messages']) if before and x['id'] == before), None)
+            d['messages'].append(m) if i is None else d['messages'].insert(i, m)
+        self.edit(f); return m
 
     def update(self, mid, fn):
         def f(d):
@@ -130,7 +160,10 @@ class Chat:
         d = self.load(); eid = engine.chosen(); st = engine.engine_status(eid)
         f = self.focus(); other = bool(self.runner and self.runner.busy())
         pd = self.material_project() if self.kind == 'project' else None
-        return {'ok': True, 'kind': self.kind, 'busy': self.busy(), 'other': other, 'messages': d['messages'][-120:], 'project': Path(pd).name if pd else '',
+        busy = self.busy(); cur = engine.ENGINES.get((self.cur if busy else None) or eid)      # 正在跑的那个 AI；空着时看现在选的
+        return {'ok': True, 'kind': self.kind, 'busy': busy, 'other': other, 'messages': d['messages'][-120:], 'project': Path(pd).name if pd else '',
+                'queue': d.get('queue') or [], 'held': bool(d.get('queue')) and not busy and not other,
+                'inter': 'live' if cur and cur.live_input else 'restart',
                 'commands': slash.commands(eid),
                 'focus': {'path': str(f), 'name': f.name} if f else None,
                 'engine': {'id': eid, 'name': st['name'], 'state': '处理中' if self.busy() or other else st['state'], 'why': st['why'], 'online': st['logged_in']}}
@@ -147,6 +180,47 @@ class Chat:
             out.append({'name': str(x.get('name') or full.name), 'path': str(full.relative_to(base.resolve())), 'size': int(x.get('size') or 0)})
         return out
 
+    # ---------- 贴的图片 ----------
+    def attach_dir(self): return self.file.parent / ATTACH
+
+    def save_image(self, name, stream, n):
+        """页面传来的一张图（请求体就是图片）：认文件头、限大小，存成程序起的名字。返回 {file, name, size}。"""
+        if n is None or n <= 0: raise Oops('没收到图片')
+        if n > IMG_MAX: raise Oops(f'图片太大了（{n / 1024 / 1024:.1f} MB，最多 20 MB）：截小一点再贴')
+        data = stream.read(n)
+        if len(data) != n: raise Oops('图片没传完整：再贴一次')
+        ext = sniff(data[:16])
+        if not ext: raise Oops('只能贴图片（PNG、JPEG、GIF、WebP）；别的文件请拖进来当素材')
+        d = self.attach_dir(); d.mkdir(parents=True, exist_ok=True)
+        fn = f'{time.strftime("%y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}.{ext}'
+        tmp = d / (fn + '.part'); tmp.write_bytes(data); os.replace(tmp, d / fn)
+        return {'file': fn, 'name': Path(str(name or '')).name[:120] or f'图片.{ext}', 'size': n}
+
+    def image_path(self, fn):
+        """页面要看的图：只认 对话附件 里程序起的名字（不收路径、不收 ..），没有就 None。"""
+        fn = str(fn or '')
+        if not IMG_NAME.fullmatch(fn): return None
+        d = self.attach_dir().resolve(); p = (d / fn).resolve()
+        return p if p.parent == d and p.is_file() else None
+
+    def check_images(self, images):
+        out = []
+        for x in images or []:
+            if not isinstance(x, dict): continue
+            p = self.image_path(x.get('file'))
+            if not p: raise Oops('有张图片找不到了：去掉重新贴')
+            out.append({'file': p.name, 'name': Path(str(x.get('name') or p.name)).name[:120], 'size': p.stat().st_size})
+        if len(out) > IMG_EACH: raise Oops(f'一句最多带 {IMG_EACH} 张图')
+        return out
+
+    def image_bytes(self, fn):
+        """页面取缩略图：(内容, 类型) 或 None。"""
+        p = self.image_path(fn)
+        if not p: return None
+        return p.read_bytes(), {'png': 'image/png', 'jpg': 'image/jpeg', 'gif': 'image/gif', 'webp': 'image/webp'}[p.suffix[1:]]
+
+    def image_paths(self, images): return [str(self.attach_dir().resolve() / x['file']) for x in images or []]
+
     def material_project(self):
         """拖进来的文件放哪个项目：只有项目对话能放（放进这个项目）；首页对话不管某个项目里的事。"""
         if self.kind == 'project':
@@ -158,16 +232,25 @@ class Chat:
         if self.kind == 'project': return self.job
         raise Oops('首页的对话只管首页（开项、找项目、存档这些）：放素材请进那个项目，在项目里的对话框拖进来')
 
-    def send(self, text, files=None):
-        text = str(text or '').strip(); files = self.check_files(files)
-        if not text and not files: raise Oops('先写一句话')
+    def send(self, text, files=None, images=None, mode='send'):
+        """mode：send 普通发；queue 排队（AI 在忙就进队列，不忙就直接发）；inter 插话（AI 在回复就现在送进去，不忙就直接发）。"""
+        text = str(text or '').strip(); files = self.check_files(files); images = self.check_images(images)
+        if not text and not files and not images: raise Oops('先写一句话')
         if len(text) > 8000: raise Oops('一次说的太长了（超过 8000 字）：分几次说，或者把长文放进文件里告诉 AI 在哪')
         c = slash.classify(text, engine.chosen()) if text else {'kind': 'text'}
         if c['kind'] == 'app': return self.app_command(c, text)          # /stop、/clear 这些 ThinkCut 自己做（AI 正在回复时也能用）
         with self.lock:
-            if self.busy(): raise Oops('AI 还在回上一句：等它说完，或者先点“停止”')
-            if self.runner and self.runner.busy(): raise Oops('AI 正在处理你在栏目里提交的意见（同一条会话）：等它做完再说，或先在右下角点“停止”')
-            me = self.add(role='me', text=text, **({'files': files} if files else {}))
+            other = bool(self.runner and self.runner.busy())
+            if mode == 'queue' and (self.busy() or other): return self.enqueue(text, files, images)
+            if mode == 'inter' and self.busy(): return self.interject(text, images, c)
+            if mode == 'inter' and other: return self.enqueue(text, files, images, first=True)
+            if self.busy(): raise Oops('AI 还在回上一句：点“排队”等它做完再发，点“插话”现在就送进去，或者先点“停止”')
+            if other: raise Oops('AI 正在处理你在栏目里提交的意见（同一条会话）：点“排队”等它做完再发，或先在右下角点“停止”')
+            return self._start(text, files, images, c)
+
+    def _start(self, text, files, images, c, extra=None):
+        with self.lock:
+            me = self.add(role='me', text=text, **({'files': files} if files else {}), **({'images': images} if images else {}), **(extra or {}))
             if c['kind'] == 'deny':
                 self.add(role='note', text=c['say'], slash=True, actions=[{'label': '看能用的命令', 'send': '/help'}]); return {'denied': True, 'id': me['id']}
             g = gate(text) if text else []
@@ -180,9 +263,71 @@ class Chat:
                 return {'id': me['id'], 'offline': True}
             self.stopping = False
             if c.get('note'): self.add(role='note', text=c['note'], slash=True)
-            ai = self.add(role='ai', text='', live='', steps=[], state='回复中', engine=eid, name=st['name'])
-            self.thread = threading.Thread(target=self._run, args=(ai['id'], c.get('send') or text, files, eid), daemon=True); self.thread.start()
+            ai = self.add(role='ai', text='', live='', steps=[], state='回复中', engine=eid, name=st['name'], ask=me['id'])
+            self.cur = eid; self.restart = None
+            self.thread = threading.Thread(target=self._run, args=(ai['id'], c.get('send') or text, files, eid, images), daemon=True); self.thread.start()
         return {'id': me['id'], 'reply': ai['id']}
+
+    # ---------- 排队 ----------
+    def enqueue(self, text, files, images, first=False):
+        def f(d):
+            q = d.setdefault('queue', [])
+            if len(q) >= QUEUE_MAX: raise Oops(f'排队的已经有 {QUEUE_MAX} 条了：先删掉几条，或等前面的做完')
+            item = {'id': uuid.uuid4().hex[:10], 'at': now(), 'text': text, **({'files': files} if files else {}), **({'images': images} if images else {})}
+            q.insert(0, item) if first else q.append(item); return item
+        item = self.edit(f)
+        if self.runner and self.runner.busy() and not self.busy(): self._wait_then_next(lambda: self.runner.busy())
+        return {'queued': item['id']}
+
+    def unqueue(self, qid):
+        def f(d):
+            q = d.get('queue') or []; n = len(q); d['queue'] = [x for x in q if x.get('id') != qid]; return n - len(d['queue'])
+        return {'removed': self.edit(f)}
+
+    def next(self):
+        """发队列里的第一条（自动接着发，或停了以后用户点“发下一条”）。没有就什么也不做。"""
+        with self.lock:
+            if self.busy() or (self.runner and self.runner.busy()): raise Oops('AI 还在忙：做完会自动发下一条')
+            def f(d):
+                q = d.get('queue') or []
+                return q.pop(0) if q else None
+            item = self.edit(f)
+            if not item: return {'sent': None}
+            try:
+                text = item.get('text') or ''; files = self.check_files(item.get('files')); images = self.check_images(item.get('images'))
+            except Oops as e:
+                self.add(role='note', text=f'排队的一条没发出去：{e}'); return {'sent': None}
+            c = slash.classify(text, engine.chosen()) if text else {'kind': 'text'}
+            if c['kind'] == 'app': return self.app_command(c, text)
+            r = self._start(text, files, images, c, extra={'queued': True}); return {'sent': item['id'], **r}
+
+    def _wait_then_next(self, still_busy):
+        if self.waiter and self.waiter.is_alive(): return
+        def w():
+            while still_busy(): time.sleep(0.3)
+            with contextlib.suppress(Oops): self.next()
+        self.waiter = threading.Thread(target=w, daemon=True); self.waiter.start()
+
+    # ---------- 插话 ----------
+    def interject(self, text, images, c):
+        """AI 正在回复时把这句话现在送进去：能真插的（Claude）送进正在跑的这一轮；不能的（Codex）停下这一轮、带着这句话接着同一条会话跑。"""
+        g = gate(text) if text else []
+        if g:                                    # 插话里说“导出吧”这些也一样不交给 AI
+            self.add(role='me', text=text, inter='拦下'); act = [{'label': label, 'col': col} for _, _, col, label in g if col]
+            self.add(role='note', text='\n\n'.join(x[1] for x in g), gate=g[0][0], actions=act); return {'gate': g[0][0]}
+        base = c.get('send') or text or '（没写字，只贴了图）'
+        msg = engine.with_images(base, self.image_paths(images)) if images else base
+        lv = self.live; mid = self.cur_mid
+        if lv and lv.say('（用户在你干活时插了一句话，先看这句，再决定手上的事怎么接着做：）\n' + msg):
+            me = self.add(role='me', text=text, inter='插入', before=mid, **({'images': images} if images else {}))
+            if mid: self._step(mid, f'你插了一句：{engine.first_line(text or "（图片）", 60)}（已送进去，它做完手上这一步就看到）', kind='inter')
+            return {'id': me['id'], 'inter': 'live'}
+        if lv:                                   # 这一轮刚好做完、送不进去了：排到下一条最先发
+            r = self.enqueue(text, [], images, first=True); return {**r, 'inter': 'late'}
+        me = self.add(role='me', text=text, inter='重跑', **({'images': images} if images else {}))
+        self.restart = {'text': base, 'images': images}
+        engine.kill(self.proc)
+        return {'id': me['id'], 'inter': 'restart'}
 
     def app_command(self, c, text):
         """ThinkCut 自己做的斜杠命令：/stop /clear /model /help /settings。"""
@@ -224,7 +369,12 @@ class Chat:
             sys.path.insert(0, str(engine.PROGRAM / 'bin')); import thinkcut_broker
             thinkcut_broker.stop_all(self.broker)
         engine.kill(p)
-        if self.thread: self.thread.join(10)
+        t = self.thread
+        if t: t.join(8)
+        if t and t.is_alive():                   # 还没收住（极少见）：这一句先标成已停止，不让页面卡在“回复中”；后台那条线程收尾时不再改它
+            mid = self.cur_mid
+            if mid: self.update(mid, lambda m: m.update(state='已停止', live='', ended=now()) if m.get('state') == '回复中' else None)
+            self.thread = None
         return {'stopped': True}
 
     def clear(self):
@@ -251,7 +401,9 @@ class Chat:
 6. 一条命令只做一件事：不要用 cd、&&、;、| 把几条拼在一起（工作目录已经是对的；拼起来的命令会被权限规则拒绝），路径写完整。
 7. 用中文大白话、简短，先说结果；运行命令时附的 description 也用中文（会显示在过程要点里）。临时文件放 {tmp}。
 8. {engine.LANG}
-9. {engine.tools_note(tmp)}"""
+9. {engine.tools_note(tmp)}
+10. {engine.nav_note()}
+11. 用户问进度（“到哪一步了”“还差什么”“现在什么情况”）：先现查再答，不凭前面对话的记忆——项目里：python3 "{edit}" workbench "<项目的审片台数据文件夹>" --list 看各栏待办，ls 看 01_原始素材 里现在有什么，有剪辑工程（job.json）的再 python3 "{edit}" status；首页：看各项目的 项目.json 和文件夹。然后按“做完的／等你的／下一步”三块说（2026-11-29 QA走查：素材已经放进来了，AI 凭记忆答“还没放”）。"""
         if self.kind == 'project':
             from . import board
             pd = board.project_dir(self.job) or self.job.dir
@@ -276,29 +428,46 @@ class Chat:
             lines += [f'  {pd}/{x["path"]}（{x["size"] / 1024 / 1024:.1f} MB）' for x in files]
         return system, '\n'.join(lines)
 
-    def _run(self, mid, text, files, eid, cont=False):
+    def _run(self, mid, text, files, eid, images=None, cont=False):
+        me = threading.current_thread(); state = ''
         try:
-            self._turn(mid, text, files, eid, cont)
+            while True:
+                self.cur_mid = mid
+                state = self._turn(mid, text, files, eid, cont, images)
+                r = self.restart
+                if not r or self.stopping: break
+                self.restart = None              # 插话（停下重跑）：接着同一条会话，把这句话发过去
+                st = engine.engine_status(eid)
+                mid = self.add(role='ai', text='', live='', steps=[], state='回复中', engine=eid, name=st['name'], inter=True)['id']
+                text = '（用户在你干活时插了一句话，刚才那一轮被停下了；你已经做过的事都在会话里。先看这句，再决定刚才的事怎么接着做：）\n' + r['text']
+                files, images, cont = None, r['images'], True
         except Exception as e:          # 出了没料到的错：这一条写出错，不卡在“回复中”
-            self.update(mid, lambda m: m.update(state='出错', text=m.get('text') or '', error=f'对话出错：{type(e).__name__}：{e}', live=''))
+            state = '出错'; why = f'对话出错：{type(e).__name__}：{e}'
+            self.update(mid, lambda m: m.update(state='出错', text=m.get('text') or '', error=why, live=''))
         finally:
+            self.live = None
             self.alive()
+            if state == '完成' and self.thread is me and (self.load().get('queue')):      # 这一句好好做完了：接着发排队的下一条
+                self._wait_then_next(lambda: me.is_alive() or (self.runner and self.runner.busy()))
 
-    def _turn(self, mid, text, files, eid, cont):
+    def _turn(self, mid, text, files, eid, cont, images=None):
         a = engine.ENGINES[eid]; exe = a.find()
         sess = self.sessions.get(eid); session = sess
         self.update(mid, lambda m: m.update(resumed=bool(session)))
         p = self.prompt(eid, text, files, cont)
-        state, err, final = self._exec(a, exe, p, session, eid, mid)
+        imgs = self.image_paths(images)
+        before = self._tidy_before()
+        state, err, final = self._exec(a, exe, p, session, eid, mid, imgs)
         if state == '出错' and session and not (self.load_msg(mid) or {}).get('said'):          # 接不上上次的会话：新开一条再试一次
             self.sessions.drop(eid); self._step(mid, '上次的会话接不上，新开一条重试')
-            state, err, final = self._exec(a, exe, p, None, eid, mid)
+            state, err, final = self._exec(a, exe, p, None, eid, mid, imgs)
         body, opts, focus = parse_tail(final)
         new_focus = None
         if focus and self.kind == 'home' and state == '完成':
             new_focus = self.set_focus(focus)
             if isinstance(new_focus, str): self._step(mid, new_focus); new_focus = None
         def done(m):
+            if m.get('state') != '回复中': return            # 停止时已经标过了（见 stop）
             m['state'] = state; m['live'] = ''; m['ended'] = now()
             if body: m['text'] = body
             elif state == '完成' and not m.get('text'): m['text'] = '（做完了，没多说什么）'
@@ -306,10 +475,24 @@ class Chat:
             if err: m['error'] = err
             if err and state == '出错': m['actions'] = [{'label': '打开设置', 'go': 'settings'}]
         self.update(mid, done)
+        tidied = self._tidy_after(before)               # 先把这一条标成做完，再收时间线（导出 DRT 要几秒）
+        if tidied: self.add(role='note', text=tidied, tidy=True)
+        if state == '被插话打断': return state
         if new_focus:                       # 转到项目（2026-11-27 用户：首页对话专管首页，项目的事在项目自己的对话里，不混）
             carried = self.handoff(new_focus, text) if not cont else False
             self.add(role='note', text=f'项目「{new_focus.name}」里面的事转到它自己的对话了' + ('（你刚才这句话已经带过去）' if carried else '') + '：点“进入项目”，在那边接着说。',
                      actions=[{'label': '进入项目', 'open': str(new_focus), 'chat': 1}])
+        return state
+
+    def _tidy_before(self):
+        """这一轮开始前记一份达芬奇里的时间线（项目对话才有 tidy，见 workbench.Tidy；出错就当没记）。"""
+        try: return self.tidy.before() if self.tidy else None
+        except Exception: return None
+
+    def _tidy_after(self, before):
+        """这一轮做完收一次时间线，返回给用户看的一句话（没动就空串）。"""
+        try: return self.tidy.after(before, self.last_log) if self.tidy else ''
+        except Exception: return ''
 
     def load_msg(self, mid):
         return next((m for m in self.load()['messages'] if m['id'] == mid), None)
@@ -345,11 +528,14 @@ class Chat:
             m['steps'] = st[-STEPS:]; m['said'] = True
         self.update(mid, f); self.alive()
 
-    def _exec(self, a, exe, text, session, eid, mid):
+    def _exec(self, a, exe, text, session, eid, mid, images=()):
         system, msg = text
-        argv, new = a.command(exe, msg, self.workdir(), session, self.writable(), engine.model_of(eid), stream=True, system=system)
+        live = a.live_input
+        argv, new = a.command(exe, msg, self.workdir(), session, self.writable(), engine.model_of(eid), stream=True, system=system, images=() if live else images, live=live)
+        lv = engine.Live(a, engine.with_images(msg, images) if images else msg) if live else None
         if new: self.sessions.put(eid, new)
         log = self.file.parent / 'AI记录' / f'{time.strftime("%Y%m%d-%H%M%S")}-对话-{eid}.jsonl'
+        self.last_log = log
         got = {'final': '', 't': 0.0, 'live': '', 'compact': ''}
 
         def flush(force=False):
@@ -372,15 +558,19 @@ class Chat:
                 self.update(mid, f)
             elif kind == 'step' and val:
                 self._step(mid, val)
+            elif kind == 'heard' and val.startswith('（用户在你干活时插了一句话'):
+                self._step(mid, 'AI 看到了你插的话', kind='inter')
             elif kind == 'final': got['final'] = val
         self.workdir().mkdir(parents=True, exist_ok=True); self.broker.mkdir(parents=True, exist_ok=True)
         def keep(p):
             self.proc = p
             if self.stopping: engine.kill(p)          # 起来之前用户已经点了停止
-        self.proc = None
-        code, err, tail = engine.run_once(a, argv, self.workdir(), a.env(exe, self.job, self.broker), log, on, keep)
+        self.proc = None; self.live = lv
+        code, err, tail = engine.run_once(a, argv, self.workdir(), a.env(exe, self.job, self.broker), log, on, keep, live=lv)
+        self.live = None
         if code is None: return '出错', engine.humane(eid, err), ''
         if self.stopping: return '已停止', '', got['final']
+        if self.restart: return '被插话打断', '', got['final']
         if code != 0 or err: return '出错', engine.humane(eid, err or '\n'.join(tail), code), got['final']
         return '完成', '', got['final']
 

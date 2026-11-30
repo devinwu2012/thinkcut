@@ -279,14 +279,14 @@ class DVTests(unittest.TestCase):
             sent = 0
             def space(s): s.sent += 1
         k, keep = K(), W.KEYS; W.KEYS = k; self.addCleanup(setattr, W, 'KEYS', keep)
-        px = W.DVProxy(self.job); px.p, px.conn = Alive(), Conn(); px.LIMIT = dict.fromkeys(px.LIMIT, 0)
+        px = W.DVProxy(self.job); px.p, px.conn = Alive(), Conn(); px.LIMIT = dict.fromkeys(px.LIMIT, 0); px.PROBE = px.SETTLE = 0
         self.assertIsNone(px.played())
         with self.assertRaisesRegex(W.Oops, '正在播放'): px.status()                 # 达芬奇不回话
         self.assertTrue(px.busy)
         px.stuck_since -= 2.5; self.assertAlmostEqual(px.played(), 2.5, delta=0.2)    # 播了多少秒：从卡住那次询问发出算（页面按它往前推高亮，2026-11-27 261114）
-        with self.assertRaisesRegex(W.Oops, '正在播放'): px.goto(3)                   # 还卡着：不再往子进程塞
-        self.assertEqual(len(px.conn.sent), 1)
-        self.assertEqual(px.toggle_play(), {'ok': True}); self.assertEqual((k.sent, len(px.conn.sent)), (1, 1))   # 暂停：直接发空格
+        with self.assertRaisesRegex(W.Oops, '正在播放'): px.goto(3)                   # 还卡着点字：发一次空格暂停（2026-11-29）；达芬奇没停下来就报错，不往子进程塞
+        self.assertEqual((k.sent, len(px.conn.sent)), (1, 1))
+        self.assertEqual(px.toggle_play(), {'ok': True}); self.assertEqual((k.sent, len(px.conn.sent)), (2, 1))   # 暂停：直接发空格
         self.assertIsNone(resolve._held)
         px.conn.reply = [('ok', {'t': 9.0}), ('ok', {'t': 9.0, 'timeline': 'v'})]   # 达芬奇停了：卡着的那次回来，再问就正常
         self.assertEqual(px.status(), {'t': 9.0, 'timeline': 'v'}); self.assertFalse(px.busy); self.assertIsNone(px.played())
@@ -306,6 +306,101 @@ class DVTests(unittest.TestCase):
             self.assertEqual((len(self.p.stills), self.p.tl.tc), (n, tc))                            # 拿不到锁就不截、不跳
             self.assertEqual(self.dv.status()['timeline'], 'v1_卡点审核')                            # 读播放头不加锁，照常
         self.dv.goto(5); self.assertIsNone(resolve._held)
+
+
+class TLine:
+    def __init__(s, name): s.name = name
+    def GetName(s): return s.name
+    def GetSetting(s, k): return '29.97'
+    def Export(s, path, kind): Path(path).write_text('drt:' + s.name); return True
+
+
+class TidyProj:
+    """替身工程：有一串时间线、能导出删除；媒体池当前文件夹。"""
+    def __init__(s, names, cur): s.tls = [TLine(n) for n in names]; s.cur = next(t for t in s.tls if t.name == cur); s.rendering = False; s.saved = 0; s.folder = 'Archive'
+    def GetName(s): return '测试工程'
+    def GetTimelineCount(s): return len(s.tls)
+    def GetTimelineByIndex(s, i): return s.tls[i - 1]
+    def GetCurrentTimeline(s): return s.cur
+    def SetCurrentTimeline(s, t): s.cur = t; return True
+    def IsRenderingInProgress(s): return s.rendering
+    def GetMediaPool(s): return s
+    def DeleteTimelines(s, ts): s.tls = [t for t in s.tls if t not in ts]; return True
+    def GetCurrentFolder(s): return TLine(s.folder)
+    def GetRootFolder(s): return 'Master'
+    def SetCurrentFolder(s, f): s.folder = f; return True
+    def GetProjectManager(s): return s
+    def GetCurrentProject(s): return s
+    def SaveProject(s): s.saved += 1; return True
+    def names(s): return [t.name for t in s.tls]
+    EXPORT_DRT = 'drt'
+
+
+class TidyTests(unittest.TestCase):
+    """后台 AI 每做完一轮，审片台服务收一次时间线（2026-11-30 261114）：渲染中、别人占着达芬奇、在播放、开着别的工程都不动，留到下次。"""
+    MAIN = 'v4_主线_1127-1211_e67a'
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()); root = self.tmp / '项目'; d = root / '02_制作' / '自动剪辑'; aroll = root / '02_制作' / '剪口播'
+        wj(root / '项目.json', {'name': '测试'}); film(d); j = rj(d / 'job.json'); j.update(review_timeline=None, main_timeline=self.MAIN, aroll=str(aroll)); wj(d / 'job.json', j)
+        wj(aroll / '修音' / 'job.json', {'main_timeline': self.MAIN, 'review_timeline': 'v4_口播修音'})       # 剪口播阶段的修音线（名字不带“_修音”结尾）
+        self.job = Job(d); self.old = root / '02_制作' / '旧时间线'
+        self.p = TidyProj([self.MAIN, self.MAIN + '_archived_v02', self.MAIN + '_archived_v03', 'v4_口播修音', '我自己的线'], self.MAIN + '_archived_v02')
+        self.conn = resolve.connect; resolve.connect = lambda: self.p; self.dv = W.DV(self.job)
+        self.lockf = self.tmp / 'resolve-write.lock'; self.env = os.environ.get('THINKCUT_RESOLVE_LOCK'); os.environ['THINKCUT_RESOLVE_LOCK'] = str(self.lockf)
+
+    def tearDown(self):
+        resolve.connect = self.conn; shutil.rmtree(self.tmp, ignore_errors=True)
+        if self.env is None: os.environ.pop('THINKCUT_RESOLVE_LOCK', None)
+        else: os.environ['THINKCUT_RESOLVE_LOCK'] = self.env
+
+    def test_tidy_keeps_main_polish_and_user_lines(self):
+        before = self.dv.names(); self.assertEqual(len(before), 5)
+        out = self.dv.tidy(before, True)
+        self.assertEqual(self.p.names(), [self.MAIN, 'v4_口播修音', '我自己的线'])                     # 修音线现在是“审核线”，留着；用户的线不动
+        self.assertEqual(self.p.cur.name, 'v4_口播修音'); self.assertEqual(self.p.saved, 1); self.assertEqual(self.p.folder, 'Master')
+        self.assertEqual(len(list(self.old.glob('*.drt'))), 2); self.assertIsNone(resolve._held)           # DRT 在项目的 02_制作/旧时间线/，锁用完就放
+        text = W.tidy_text(out)
+        self.assertIn('收掉了 2 条 AI 改动留下的备份时间线，DRT 在 02_制作/旧时间线/', text); self.assertIn(f'原来停在「{self.MAIN}_archived_v02」上，已切回「v4_口播修音」', text)
+        self.assertEqual(W.tidy_text(self.dv.tidy(self.dv.names(), True)), ''); self.assertEqual(self.p.saved, 1)   # 没东西可收：不说话、不保存
+
+    def test_review_line_replaces_polish_line(self):
+        j = rj(self.job.dir / 'job.json'); j['review_timeline'] = '审核线_v1'; wj(self.job.dir / 'job.json', j); self.job = Job(self.job.dir); self.dv = W.DV(self.job)
+        self.p.tls.append(TLine('审核线_v1')); self.dv.tidy(None, False)
+        self.assertEqual(self.p.names(), [self.MAIN, '我自己的线', '审核线_v1']); self.assertEqual(self.p.cur.name, '审核线_v1')   # 有了审核线，修音线也收（它的修音口播文件还在剪口播工程里）
+
+    def test_busy_resolve_left_alone(self):
+        n = self.p.names()
+        self.p.rendering = True
+        with self.assertRaisesRegex(W.Oops, '渲染'): self.dv.tidy(None, True)
+        self.p.rendering = False
+        with open(self.lockf, 'a+') as f:                                                               # 别的步骤（重建审核线）占着达芬奇
+            fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncate(); f.write(json.dumps({'命令': 'review 重建审核线', '进程号': os.getpid()}, ensure_ascii=False)); f.flush()
+            with self.assertRaisesRegex(SystemExit, 'review 重建审核线'): self.dv.tidy(None, True)
+        self.p.GetName = lambda: '别的工程'
+        with self.assertRaises(W.Wrong): self.dv.tidy(None, True)
+        self.assertEqual((self.p.names(), self.p.saved), (n, 0))
+        calls = []                                                                                       # 服务那层：出错一律不说话，下一轮再收
+        t = W.Tidy(self.job, self.dv, lambda fn, *a: (calls.append(fn.__name__), fn(*a))[1])
+        self.assertEqual(t.after(None), ''); self.assertEqual(calls, ['tidy'])
+
+    def test_proxy_skips_while_playing(self):
+        class Conn:
+            def __init__(s): s.sent = []
+            def send(s, x): s.sent.append(x)
+            def poll(s, t=0): return False
+        class Alive:
+            def is_alive(s): return True
+        px = W.DVProxy(self.job); px.p, px.conn = Alive(), Conn(); px.LIMIT = dict.fromkeys(px.LIMIT, 0)
+        with self.assertRaisesRegex(W.Oops, '正在播放'): px.tidy([], True)                               # 探一下（names）不回话：在播放，不收
+        self.assertEqual([x[0] for x in px.conn.sent], ['names'])
+        with self.assertRaisesRegex(W.Oops, '正在播放'): px.tidy([], True)                               # 还卡着：连探都不探
+        self.assertEqual(len(px.conn.sent), 1)
+
+    def test_used_mcp(self):
+        log = self.tmp / 'a.jsonl'; log.write_text('{"name": "mcp__davinci-resolve__timeline"}', encoding='utf-8')
+        self.assertTrue(W.used_davinci_mcp(log)); log.write_text('{"name": "Bash"}', encoding='utf-8')
+        self.assertFalse(W.used_davinci_mcp(log)); self.assertFalse(W.used_davinci_mcp(None)); self.assertFalse(W.used_davinci_mcp(self.tmp / '没有'))
 
 
 class LifecycleTests(unittest.TestCase):

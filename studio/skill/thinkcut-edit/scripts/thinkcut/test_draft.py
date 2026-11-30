@@ -97,6 +97,18 @@ class ExportGateTests(Base):
         resolve.project = stop
         with self.assertRaises(Reached): quiet(resolve.export, self.job, seconds=5)
 
+    def test_render_marks_are_restored(self):
+        # 2026-11-28 261114：脚本渲一段会把时间线入点、出点设上不清，用户按空格播放停在出点、跳回入点，审片栏和达芬奇对不上
+        class TL:
+            def __init__(s, m): s.m = m; s.calls = []
+            def ClearMarkInOut(s, k): s.calls.append(('clear', k)); s.m = {}; return True
+            def SetMarkInOut(s, i, o, k): s.calls.append(('set', i, o, k)); s.m[k] = {'in': i, 'out': o}; return True
+        t = TL({'video': {'in': 1, 'out': 9}}); t.m = {'video': {'in': 5, 'out': 5}}            # 渲完达芬奇留下的
+        resolve.restore_marks(t, {'video': {'in': 1, 'out': 9}, 'audio': {}})
+        self.assertEqual(t.m, {'video': {'in': 1, 'out': 9}})
+        t2 = TL({'video': {'out': 4495}}); resolve.restore_marks(t2, {'video': {}, 'audio': {}}); self.assertEqual(t2.m, {})   # 原来没有：清掉
+        self.assertIn('restore_marks(tl, marks)', Path(resolve.__file__).read_text(encoding='utf-8'))
+
     def test_export_record_says_where_the_confirmation_came_from(self):
         self.req('/api/settle', {'column': '审核线', 'on': True})
         src = Path(resolve.__file__).read_text(encoding='utf-8')

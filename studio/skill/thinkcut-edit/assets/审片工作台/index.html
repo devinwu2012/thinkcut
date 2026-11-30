@@ -91,6 +91,8 @@ button:disabled{cursor:default}button:disabled:not(.btn){opacity:.45}
 #aiact ol{list-style:none;margin:0;padding:0 16px;max-height:190px;overflow:auto}#aiact li{display:flex;gap:8px;padding:2px 0;color:var(--t3)}#aiact li i{font-style:normal;color:var(--t4);flex:none;font-size:var(--fs-11);padding-top:1px}
 #aiact li.say{color:var(--t1)}#aiact .af{padding:8px 12px 12px 16px;display:flex;gap:8px;align-items:center}#aiact .af .w{flex:1;font-size:var(--fs-12);color:var(--t3)}#aiact .af .w.bad{color:var(--s-err-t)}
 #aiact.min ol,#aiact.min .af .w{display:none}
+/* 小卡开着时，各栏滚动区、右边意见栏末尾多留出它的高度：最底下的按钮（采纳、回复）能滚到小卡上面，不被盖住（2026-11-29 QA走查） */
+.pane-scroll::after,.ops::after{content:"";display:block;flex:none;height:var(--aiact-h,0px)}
 .st.st-wait-ai{color:var(--s-ai-t);background:var(--s-ai-bg)}.st.st-wait-ai::before{background:none;box-shadow:inset 0 0 0 1.5px var(--s-ai)}
 /* —— 外框：左边栏目，右边内容 —— */
 .shell{flex:1;display:flex;min-height:0}
@@ -142,6 +144,9 @@ body.col-drag{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .mainbtn{min-width:136px;padding:0 16px}
 .mainbtn:disabled{background:var(--fill-h);box-shadow:none}.mainbtn.done{background:var(--s-ok-bg);color:var(--s-ok-t);box-shadow:none;cursor:default}
 .ch-err{margin:0;padding:6px 20px;background:var(--s-err-bg);color:var(--s-err-t);font-size:var(--fs-13);border-bottom:var(--hairline)}.ch-err[hidden]{display:none}
+/* 审片栏：达芬奇开错了、审核线要重建时的提示条（一行一件事，右边一个按钮；2026-11-29 QA走查） */
+.rv-bar{margin:0;padding:0 20px;background:var(--s-todo-bg);color:var(--s-todo-t);font-size:var(--fs-13);border-bottom:var(--hairline)}.rv-bar[hidden]{display:none}
+.rv-bar p{display:flex;align-items:center;gap:var(--sp-3);margin:0;padding:6px 0}.rv-bar p span{flex:1;min-width:0}.rv-bar .btn{flex:none}
 /* 分段控件（macOS）：底 --seg、圆角 8、内边 2；选中格白块＋细边、圆角 6、中粗；悬停只加淡底 */
 .seg{display:flex;gap:2px;background:var(--seg);border-radius:var(--r-m);padding:2px;font-size:var(--fs-12)}
 .seg button{border:0;background:none;border-radius:var(--r-s);height:20px;padding:0 8px;cursor:pointer;color:var(--t2);transition:background-color var(--dur-1) var(--ease)}.seg button:hover:not(.on){background:var(--fill)}
@@ -229,7 +234,7 @@ section h2{font-size:var(--fs-15);line-height:var(--lh-15);font-weight:var(--fw-
 section h2 button{display:inline-flex;align-items:center;gap:4px;height:20px;border:0;background:none;color:var(--t3);font-weight:var(--fw-r);font-size:var(--fs-12);cursor:pointer;padding:0 6px;border-radius:var(--r-s);transition:background-color var(--dur-1) var(--ease)}section h2 button:hover{background:var(--fill);color:var(--blue-t)}
 .say-text{font-size:var(--read);line-height:2;cursor:text;display:block}.say-text::selection,.say-text *::selection{background:var(--sel)}
 .pb{display:inline-block;width:.35em}
-::highlight(playing){background-color:var(--sel)}
+::highlight(playing){background-color:var(--sel);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}
 ::highlight(touched){text-decoration:underline wavy var(--s-ai);text-decoration-thickness:1px;text-underline-offset:5px}::highlight(touchedOn){background-color:var(--s-ai-bg);text-decoration:underline wavy var(--s-ai);text-underline-offset:5px}
 .tchb{position:absolute;bottom:0;height:3px;background:var(--s-ai);border-radius:var(--r-pill);cursor:pointer;opacity:.6}.tchb.on{opacity:1;height:5px}
 .touched{margin:8px 0 0;font-size:var(--fs-12);color:var(--s-ai-t);display:flex;flex-wrap:wrap;gap:4px;align-items:center}.touched .tch{border:0;background:var(--s-ai-bg);color:var(--s-ai-t);border-radius:var(--r-s);padding:0 6px;line-height:20px;cursor:pointer;font-size:var(--fs-12);font-variant-numeric:tabular-nums;transition:box-shadow var(--dur-1) var(--ease)}.touched .tch:hover{box-shadow:inset 0 0 0 1px var(--s-ai)}
@@ -551,11 +556,11 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[tabindex]:focus-visi
 <div class="pane-scroll"><div class="items" data-items="口播试听"></div></div></div>
 <div class="pane" data-col="动画"><div class="colhead"><div class="ch-name"><h2>动画</h2><span class="ch-sum" data-sum="动画"></span></div><div class="ch-main" data-main="动画"></div></div><p class="ch-err" data-err="动画" hidden></p>
 <div class="pane-scroll"><div class="items" data-items="动画"></div></div></div>
-<div class="pane" data-col="审核线"><div class="colhead"><div class="ch-name"><h2>审片</h2><span class="ch-sum" data-sum="审核线" id="summary">正在读取…</span></div>
+<div class="pane" data-col="审核线"><div class="colhead"><div class="ch-name"><h2>审片</h2><span class="ch-sum" data-sum="审核线" id="summary">正在读取…</span><span id="dvline" class="chip" hidden></span></div>
 <div class="ch-tools"><div id="filter" class="seg"><button data-f="cur" class="on" title="只看这一轮的意见">这一轮</button><button data-f="all" title="以前轮次的意见也标在全文上">全部轮次</button></div>
 <button id="play" class="btn" title="让达芬奇播放／暂停（页面上按空格也行，正在写字时不算）">▶ 播放／暂停（空格）</button>
-<button id="navbtn" class="btn" title="按你改的章节标题，把导航条画在达芬奇当前这一帧上看看">导航条预览</button><button id="flag" class="btn go" title="截下达芬奇当前这一帧，并选中正在说的那一小句">这一帧有问题</button></div><div class="ch-main" data-main="审核线"></div></div>
-<p class="ch-err" data-err="审核线" hidden></p><p class="ch-err" data-dverr="审核线" hidden></p><div id="phline" class="ph-line" hidden></div>
+<button id="navbtn" class="btn" title="按你改的章节标题，把导航条画在达芬奇当前这一帧上看看">导航条预览</button><span id="navst" class="chip" hidden></span><button id="navadd" class="btn" hidden></button><button id="flag" class="btn go" title="截下达芬奇当前这一帧，并选中正在说的那一小句">这一帧有问题</button></div><div class="ch-main" data-main="审核线"></div></div>
+<p class="ch-err" data-err="审核线" hidden></p><p class="ch-err" data-dverr="审核线" hidden></p><div id="rvbar" class="rv-bar" hidden></div><div id="phline" class="ph-line" hidden></div>
 <div id="strip" class="strip" hidden></div>
 <div class="rv-body"><main class="document" id="doc"><div id="page"><div id="content"></div><div id="hs" class="hd s" hidden></div><div id="he" class="hd e" hidden></div></div></main><aside id="ops" class="ops"></aside></div></div>
 <div class="pane" data-col="封面"><div class="colhead"><div class="ch-name"><h2>封面</h2><span class="ch-sum" data-sum="封面"></span></div>
@@ -731,7 +736,7 @@ addEventListener('pointerup',async()=>{if(!drag)return;drag=null;document.body.c
   const b=rangeBody(m._s,m._e);if(!m.frame)m.t=b.t;m.t_end=b.t_end;draw();const r=await post('/api/range',{id:m.id,...b});r.ok?say('范围已保存'):say('范围没保存上：'+r.error,1)});
 // —— 全片时间条：章节分界、动画／实拍镜头、每条意见（颜色＝状态）、播放头；点哪里达芬奇跳哪里 ——
 const fullDur=()=>D.dur||(D.script||[]).at(-1)?.t1||0;
-function strip(){phLine();const s=$('strip'),dur=fullDur();if(!D||D.lite||!dur){s.hidden=true;return}s.hidden=false;const pc=t=>Math.max(0,Math.min(100,t/dur*100));
+function strip(){phLine();rvBar();const s=$('strip'),dur=fullDur();if(!D||D.lite||!dur){s.hidden=true;return}s.hidden=false;const pc=t=>Math.max(0,Math.min(100,t/dur*100));
   const SK={'动画':'anim','实拍':'live','图片':'pic','占位图':'ph'},kinds=[...new Set((D.shots||[]).map(x=>x.kind))];
   s.innerHTML=`<div class="tl" id="tl"><div class="tl-track">${(D.shots||[]).map(x=>`<i class="sh sh-${SK[x.kind]||'pic'}" style="left:${pc(x.a)}%;width:${Math.max(.25,pc(x.b)-pc(x.a))}%"></i>`).join('')}
 ${CH.slice(1).map(c=>`<i class="chb" style="left:${pc(c.a)}%"></i>`).join('')}${D.markers.filter(shown).flatMap(m=>(m.touched||[]).map(x=>`<i class="tchb${active===m.id?' on':''}" data-c="${m.id}" style="left:${pc(x.a)}%;width:${Math.max(.4,pc(x.b)-pc(x.a))}%" title="AI 按第 ${NO[m.id]} 条意见连带改了这里（${mmss(x.a)}–${mmss(x.b)}）"></i>`)).join('')}</div>
@@ -768,19 +773,36 @@ window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.cutde
 setInterval(()=>{if(!PAUSED)load().catch(()=>{})},3000);
 document.addEventListener('focusout',()=>setTimeout(()=>{if(stale&&!typing())load(true)},700));
 // —— 达芬奇：每 0.5 秒读一次停在哪（顶栏一个状态灯，点开看详情；出错写在审核线栏里） ——
+// 达芬奇放的是不是这个项目该看的那条线（2026-11-29 QA走查）：DVW＝开错了时服务给的（现在开着什么、该切到哪），这时不播不跳，审片栏给“切到审核线”；DVL＝对得上时正放的那条线，写在栏名旁边
+let DVW=null,DVL=null,RVB='';
+function rvBar(){const el=$('rvbar');if(!el||!D)return;const rows=[];
+  if(DVW){const k=DVW.want_kind||'审核线';rows.push(`<p><span>${esc(DVW.wrong==='project'?`达芬奇开着的工程是「${DVW.now_project}」，不是这个项目的。`:`达芬奇开着的时间线是「${DVW.now_timeline}」，不是这个项目的${k}「${DVW.want_timeline}」。`)}页面上的字和它对不上，先不播、不跳、不截图。</span>${DVW.want_timeline?`<button class="btn primary sm" data-rv="switch" title="先保存达芬奇当前开着的工程，再切到这个项目的${esc(k)}">切到${esc(k)}</button>`:''}</p>`)}
+  if(D.review_need)rows.push(`<p><span>口播换过了，审核线要重建：以前那条「${esc(D.review_need)}」是按旧口播做的。重建好之前，达芬奇里看的是口播主线（只有口播，动画、字幕还没按新口播重做）。</span><button class="btn sm" data-rv="rebuild" title="交给后台 AI：按新口播重做卡点、动画、字幕，再建新一版审核线；过程在对话栏里看">让 AI 重建审核线</button></p>`);
+  else if(D.recut)rows.push(`<p><span>口播重剪过了：口播精剪里最新保存的是「${esc(D.recut)}」，这条审核线还是按原来的「${esc(D.main_timeline||'')}」做的，你后来在口播精剪里的改动它里面没有。</span><button class="btn sm" data-rv="rebuild" title="交给后台 AI：按新口播更新卡点、动画、字幕，再建新一版审核线；过程在对话栏里看">让 AI 按新口播重建审核线</button></p>`);
+  const h=rows.join('');if(h!==RVB){RVB=h;el.innerHTML=h}el.hidden=!rows.length;
+  const ln=$('dvline');if(ln){ln.hidden=!DVL;if(DVL){ln.textContent='达芬奇：'+DVL.timeline+(DVL.line&&DVL.line!=='审核线'?`（${DVL.line}）`:'');ln.title='达芬奇现在放的是这条线，页面上的字和高亮按它走'}}
+  const nb=D.navbar||{},na=$('navadd'),ns=$('navst'),dr=nb.state==='draft';
+  if(na){na.hidden=!(nb.state==='none'||dr);na.dataset.rv=dr?'navrender':'navadd';na.textContent=dr?'确认文字，出导航条':'添加章节导航条';
+    na.title=dr?'章节名就是全文里每章的小标题，点上去能改；改好点这里，AI 按它出导航条':'成片顶上按章节分段的进度条：点了由 AI 按文稿分章节出文字初稿，你确认文字后再出条'}
+  if(ns){ns.hidden=!(dr||nb.state==='made');ns.textContent=nb.state==='made'?`导航条 ${nb.n} 章 ✓`:`导航条：文字初稿 ${nb.n} 章`;ns.title=nb.state==='made'?'章节导航条已经出过条；改章节名：点全文里的小标题':'AI 分好了章节，还没出条'}}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-rv]');if(!b||b.disabled)return;const k=b.dataset.rv;b.disabled=true;
+  try{if(k==='switch'){say('正在保存达芬奇当前的工程并切过去…');const r=await post('/api/dv/switch',{});if(!r.ok)say('没切过去：'+r.error,1);else{say(`已切到${r.kind}「${r.switched}」`);DVW=null;rvBar()}}
+    else{const r=await post({rebuild:'/api/review/rebuild',navadd:'/api/nav/add',navrender:'/api/nav/render'}[k],{});if(!r.ok)say(r.error,1);else{window.tcChat&&window.tcChat.open();say('已交给 AI，过程在右边对话栏里')}}}
+  finally{b.disabled=false}});
 let busy=false,PB=null;   // PB：达芬奇在播放时，开始播放那一刻的位置（达芬奇播放时不报位置，按服务给的“播了多少秒”往前推；暂停后按达芬奇实际位置校准）
 function dvShow(kind,word,note,err){$('dvdot').className='dvdot '+kind;$('dvword').textContent=word;$('dvword').parentNode.title=word+'：点开看详情';$('dvnote').textContent=note;$('dvnote').className=err?'err':'';
-  document.querySelectorAll('[data-dverr]').forEach(e=>{e.textContent=err?'达芬奇已断开 ▸':'';e.title=err?'达芬奇：'+note:'';e.hidden=!err})}
+  document.querySelectorAll('[data-dverr]').forEach(e=>{e.textContent=err?(DVW?'达芬奇开着别的 ▸':'达芬奇已断开 ▸'):'';e.title=err?'达芬奇：'+note:'';e.hidden=!err})}
 async function tick(){if(busy||D?.lite||PAUSED)return;busy=true;try{const s=await api('/api/dv');
     if(!s.ok){const pl=s.error.startsWith('达芬奇正在播放');   // 播放时达芬奇不回话：不算出错
       if(pl&&s.played!=null){if(!PB)PB={t0:T};T=Math.min(fullDur()||Infinity,PB.t0+s.played);$('clock').textContent=mmss(T);playing();drawNav();phMove()}
-      if(pl)dvShow('play','达芬奇在播放','达芬奇正在播放：播放时达芬奇不报位置，这里按播放时间往前推（可能差半秒）；暂停后按达芬奇的实际位置校准',false);else dvShow('err','达芬奇已断开',s.error,true);return}
-    PB=null;T=s.t;$('clock').textContent=mmss(s.t);playing();drawNav();phMove();
+      if(pl)dvShow('play','达芬奇在播放','达芬奇正在播放：播放时达芬奇不报位置，这里按播放时间往前推（可能差半秒）；暂停后按达芬奇的实际位置校准',false);
+      else{DVW=s.wrong?s:null;DVL=null;dvShow('err',DVW?'达芬奇开着别的':'达芬奇已断开',s.error+(DVW?'　到审片栏点“切到'+(s.want_kind||'审核线')+'”':''),true);rvBar()}return}
+    PB=null;T=s.t;DVW=null;DVL=s;rvBar();$('clock').textContent=mmss(s.t);playing();drawNav();phMove();
     let note=`已接上达芬奇：${s.timeline}（${mmss(s.t)} / ${mmss(s.dur)}）。在达芬奇里按空格播放；这里点字、点意见卡、点时间条，达芬奇跟着跳`,err=false;
     if(s.rendering){note=`${s.timeline} 正在渲染，暂时不能跳转和截图：等渲染完`;err=true}
     else if(s.page==='deliver')note+='（在交付页，截图时会自动切回剪辑页）';
     else if(s.page!=='edit'&&s.page!=='color'){note=`${s.timeline}：请在达芬奇里切到“剪辑”页，才能截图`;err=true}
-    if(D&&D.review_timeline&&s.timeline!==D.review_timeline)note+=`　提醒：达芬奇当前打开的不是审核线「${D.review_timeline}」，请在达芬奇中切换过去`;
+    if(s.line&&s.line!=='审核线')note+=`　现在放的是${s.line}，不是审核线（审核线还没建，或换口播后要重建）`;
     dvShow(err?'err':'ok',err?'达芬奇':'达芬奇已连接',note,err)}
   catch(e){dvShow('err','连不上服务',OFFLINE,true)}finally{busy=false}}
 setInterval(tick,500);
@@ -798,11 +820,14 @@ document.addEventListener('keydown',e=>{if(e.code!=='Space'||e.repeat||e.metaKey
   if(t&&(t.tagName==='TEXTAREA'||t.tagName==='INPUT'||t.isContentEditable))return;   // 正在打字：空格就是空格
   if(cur!=='审核线')return;                                                            // 别的栏目不让达芬奇播（试听栏空格留给页面）
   e.preventDefault();togglePlay()});
-async function jump(t){if(t==null)return;T=t;playing(true);phMove();const r=await post('/api/goto',{t:+t});if(!r.ok)say('达芬奇没跳：'+r.error,1)}
+async function jump(t){if(t==null)return;T=t;playing(true);phMove();const r=await post('/api/goto',{t:+t});if(!r.ok){say('达芬奇没跳：'+r.error,1);return}
+  PB=null;T=r.t??t;lastClause='';playing(true);phMove()}   // 跳成了：播放时间从新位置重新算（播放中点字＝暂停、跳过去、接着播）
 // —— 正在说的那一小句：黑底白字，页面跟着滚（自己翻页、正在写字时不滚） ——
 ['wheel','touchmove'].forEach(ev=>$('doc').addEventListener(ev,()=>manual=Date.now(),{passive:true}));
-function playing(quiet){if(!D||!CT.length)return;const [s,e]=clause(charAt(T+0.02)),key=s+'-'+e;if(key===lastClause)return;lastClause=key;const r=rangeOf(s,e);if(!r)return;
-  if(window.Highlight&&CSS.highlights)CSS.highlights.set('playing',new Highlight(r));
+function playing(quiet){if(!D||!CT.length)return;const ci=charAt(T+0.02),[s,e]=clause(ci),key=s+'-'+e,c=rangeOf(ci,ci+1);
+  // 高亮只标现在说到的这一个字，一个字一个字往前走（2026-11-29 用户：“应该是一个字一个字跳动，它现在是整个一句话加一个字跳动，就很怪”）；小句只用来决定页面什么时候跟着滚
+  if(window.Highlight&&CSS.highlights){c?CSS.highlights.set('playing',new Highlight(c)):CSS.highlights.delete('playing')}
+  if(key===lastClause)return;lastClause=key;const r=rangeOf(s,e);if(!r)return;
   document.querySelectorAll('.op').forEach(c=>{const m=mk(+c.dataset.c);c.classList.toggle('near',!!m&&Math.abs(m.t-T)<1)});   // 离播放头 1 秒内的意见卡描一圈
   if(quiet||typing()||drag||Date.now()-manual<6000)return;const box=$('doc').getBoundingClientRect(),q=r.getBoundingClientRect();
   if(q.top<box.top+60||q.bottom>box.bottom-60)$('doc').scrollBy({top:q.top-box.top-box.height/2,behavior:'smooth'})}
@@ -1000,7 +1025,8 @@ async function aiPick(){const r=await api('/api/settings').catch(()=>null),box=$
   $('goSet').onclick=()=>{flushSaves();location.href=setUrl()}}
 $('aipop').addEventListener('toggle',()=>{if($('aipop').open)aiPick()});
 // “AI 正在做什么”：处理中一直显示；做完、出错、停止后显示到用户点“×”（记住看过第几次）
-function aiAct(){const box=$('aiact'),a=D?.ai||{},r=a.run;if(!r||!r.n){box.hidden=true;return}
+let AIDONE=null,AIDONET=0,AIRUN=null;
+function aiAct(){const box=$('aiact'),a=D?.ai||{},r=a.run;document.documentElement.style.setProperty('--aiact-h','0px');if(!r||!r.n){box.hidden=true;return}
   let seen=0;try{seen=+localStorage.getItem('aiact:'+location.pathname)||0}catch(e){}
   const on=r.state==='处理中';if(!on&&seen>=r.n){box.hidden=true;return}
   const title={'处理中':`AI 正在做什么 · ${r.name||''}`,'完成':`${r.name||'AI'} 处理完了`,'出错':`${r.name||'AI'} 出错了`,'已停止':'已停止','已中断':'上次处理被中断了'}[r.state]||r.state;
@@ -1009,6 +1035,9 @@ function aiAct(){const box=$('aiact'),a=D?.ai||{},r=a.run;if(!r||!r.n){box.hidde
     `<span class="w${r.state==='完成'?'':' bad'}">${esc(r.state==='完成'?(r.summary||'')+((r.left||[]).length?`（还有 ${r.left.length} 件没处理，已退回待提交）`:''):r.error||'没处理完的已退回“待提交”')}</span>`;
   box.hidden=false;box.innerHTML=`<div class="ah"><i class="dvdot ${on?'ai':r.state==='完成'?'ok':'err'}"></i><b>${esc(title)}</b><button class="link" id="aiMin">${box.classList.contains('min')?'展开':'收起'}</button>${on?'':'<button class="link" id="aiX" title="关掉">×</button>'}</div><ol>${steps||'<li><span>正在启动…</span></li>'}</ol><div class="af">${foot}</div>`;
   const ol=box.querySelector('ol');ol.scrollTop=ol.scrollHeight;
+  if(!on&&AIDONE!==r.n){AIDONE=r.n;clearTimeout(AIDONET);AIDONET=setTimeout(()=>{if(!box.matches(':hover')){box.classList.add('min');aiAct()}},10000)}   // 处理完：10 秒后自己收成一行（鼠标正放在上面就不收），不一直占着右下角
+  if(on&&AIDONE!==null&&box.classList.contains('min')&&AIRUN!==r.n)box.classList.remove('min');AIRUN=r.n;
+  document.documentElement.style.setProperty('--aiact-h',(box.offsetHeight+24)+'px');
   $('aiMin').onclick=()=>{box.classList.toggle('min');aiAct()};
   if($('aiX'))$('aiX').onclick=()=>{try{localStorage.setItem('aiact:'+location.pathname,String(r.n))}catch(e){}box.hidden=true};
   if($('aiStop'))$('aiStop').onclick=async e=>{e.target.disabled=true;e.target.textContent='正在停…';const j=await post('/api/ai/stop',{});if(j&&j.ok===false)say(j.error||'没停下来',true);else say('已停止：没处理完的已退回“待提交”');load(true)}}
@@ -1152,6 +1181,7 @@ function phLine(){const el=$('phline');if(!el)return;const ps=(D&&D.placeholders
     (PHOPEN?`<div class="ph-pop">${ps.map(p=>`<span><span class="chip">${p.kind==='假设'?'假设':'占位'}</span>${esc(p.text)}</span>`).join('')}</div>`:'')}
 document.addEventListener('click',e=>{if(PHOPEN&&!e.target.closest('.ph-line')){PHOPEN=false;phLine()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&PHOPEN){PHOPEN=false;phLine()}});
+document.addEventListener('click',e=>{if(e.target.closest('#wkask')&&window.tcChat)window.tcChat.open()});   // 定稿后 AI 的回话里带着问题：以前只是一句话，没处回（2026-11-29 QA走查）
 document.addEventListener('click',e=>{if(e.target.closest('[data-dverr]')){const d=$('dvpop');if(d)d.open=true}});
 document.addEventListener('click',e=>{if(e.target.closest('.ph-sum')){PHOPEN=!PHOPEN;phLine()}});
 function lookHtml(s){return s?`<details class="look"><summary title="点开看全文">${esc(s)}</summary></details>`:''}
@@ -1306,7 +1336,7 @@ function writingEditor(){const w=BD.writing,box=$('wdoc');if(!w||!box)return;
 // 定稿以后栏头下面的一条：AI 先开项 → 你把素材备好（放进 01_原始素材，或写路径）→ 点“开工”AI 才开始做
 function wKick(){const k=BD.writing.kick,box=$('wkick');if(!k){box.hidden=true;box.innerHTML='';return}box.hidden=false;if(box.contains(document.activeElement)&&document.activeElement.tagName==='TEXTAREA')return;
   if(k.at){box.innerHTML=`<div class="kt"><p><b>✓ 已开始制作 · ${esc(k.at.slice(5,16))}</b>　${k.note?'AI：'+esc(k.note):(BD.send?.listening?'已提交 AI，正在整理素材、制作初剪':hint())}</p>${k.materials?`<p class="muted">素材说明：${esc(k.materials)}</p>`:''}${matBox()}</div>`;matList();return}
-  box.innerHTML=`<div class="kt"><p><b>文稿已定稿，下一步：准备素材、开始制作</b>　${k.opened?'AI：'+esc(k.opened):'AI 正在按标题建立项目（修改项目名、登记标题和封面文字）…'}</p>
+  box.innerHTML=`<div class="kt"><p><b>文稿已定稿，下一步：准备素材、开始制作</b>　${k.opened?'AI：'+esc(k.opened)+(/[？?]/.test(k.opened)?' <button class="btn ghost sm" id="wkask" title="AI 在问你：到对话栏里回它一句">在对话里回 AI</button>':''):'AI 正在按标题建立项目（修改项目名、登记标题和封面文字）…'}</p>
 <p class="muted">把口播录像、B-roll 拖到下方（或填写路径由程序复制），统一放入项目的 01_原始素材（现有 ${k.videos} 个视频）；暂无素材时 AI 先用占位。准备好后点“开始制作”，AI 才开始制作，并按规范归类素材。</p>
 ${matBox()}<textarea id="wkm" rows="2" placeholder="给 AI 的补充说明：希望使用的画面、其他要求…（可不填）">${esc(WR.km||'')}</textarea></div><button id="wkgo" class="btn go">开始制作</button>`;matList()}
 // —— 备料（2026-11-24 首页）：拖文件进来（浏览器一个个传，有进度），或写这台 Mac 上的路径（程序复制，大文件优先用这个）；都放进 01_原始素材，同名不覆盖 ——
@@ -1404,7 +1434,7 @@ function wverPlace(){const d=$('wver');if(!d||!d.open)return;const r=d.querySele
   Object.assign(b.style,{width:w+'px',left:Math.max(16,Math.min(r.left,innerWidth-w-16))+'px',top:(r.bottom+8)+'px'})}
 $('wver').addEventListener('toggle',wverPlace);addEventListener('resize',wverPlace);
 function wVersions(){const vs=BD.writing.versions||[];$('wver').querySelector('summary').textContent='版本'+(vs.length?`（${vs.length}）`:'');
-  $('wverBody').innerHTML=vs.length?`<h3>文案的版本（新的在上）</h3><p class="muted">每次采纳、手改一段时间、退回都自动留一版。退回不会丢东西：退回本身也留一版，随时能再退回去。</p>`
+  $('wverBody').innerHTML=vs.length?`<h3>文稿的版本（新的在上）</h3><p class="muted">每次采纳、手改一段时间、退回都自动留一版。退回不会丢东西：退回本身也留一版，随时能再退回去。</p>`
     +vs.map((x,i)=>`<div class="wv" data-v="${x.v}"><div class="row"><div class="wv-t"><span><b>第 ${x.v} 版</b>${i?'':'<span class="chip">最新</span>'}</span><span class="meta">${esc(x.at.slice(5,16))} · ${esc(x.why)} · ${x.chars} 字</span></div><button class="btn ghost wvd">${WR.vd[x.v]?'收起':'看改了哪里'}</button>${i?'<button class="btn wvr">退回到这一版</button>':''}</div>${WR.vd[x.v]||''}</div>`).join('')
     :'<p class="muted">还没有版本：开始写、采纳 AI 的改写以后就有了。</p>'}
 // 左边正文上的记号：小标题和备注变灰；AI 想改的段淡紫波浪线；选中的那条意见／那一处改写黄底

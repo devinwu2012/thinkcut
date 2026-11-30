@@ -48,8 +48,7 @@ LABEL_SAMPLES = ["通风排味", "选平台", "地漏", "Wi-Fi 路由", "Low-E �
 
 def label_floor(unit):
     """短标签样式在这个短边下的最小导航高度（偶数）。"""
-    s = nav.read(nav.ROOT / "assets/blue.json")
-    need = round(unit*s["label_top_ratio"]) + math.ceil(round(unit*s["label_ratio"])*nav.LABEL_LINE)
+    need = nav.content_height(nav.read(nav.ROOT / "assets/blue.json"), unit)
     return need + need % 2
 
 def swift_widths(texts, size):
@@ -246,7 +245,7 @@ class Checks(unittest.TestCase):
         self.p["target"].update(width=2160, height=2880, nav_height=224)
         nav.validate(self.p, self.root)
         floor = label_floor(2160)
-        self.assertGreaterEqual(floor - round(2160*nav.read(nav.ROOT / "assets/blue.json")["label_top_ratio"]), 60*1.41)
+        self.assertGreaterEqual(floor, math.ceil(60*1.41) + 12)      # 一行字（PingFang 实测 1.40 倍字号）加进度条都放得下
         self.p["target"]["nav_height"] = floor
         nav.validate(self.p, self.root)
         self.p["target"]["nav_height"] = floor - 2
@@ -453,29 +452,32 @@ class Checks(unittest.TestCase):
             nav.validate(self.p, self.root)
 
 def caret_check(case):
-    """2026-11-20 审查：量第 0 帧、中间帧、最后一帧的红色光标中心和蓝色进度右沿，都要在 margin + tw×帧号/(帧数-1) 的 1 像素内。
-    位置都按像素边界坐标算：光标中心＝实心竖线左边界和右边界的中点，进度右沿＝最右一个蓝色像素的右边界。"""
+    """2026-11-30 新样式：量第 0 帧、中间帧、最后一帧的进度头白色小圆点中心，要在 margin + tw×帧号/(帧数-1) 的 1 像素内；
+    正在播那一章的红色进度右沿（不叠圆点时）也要在这 1 像素内（刚进这一章、还没过红圆头的帧不量右沿）。位置都按像素边界坐标算。"""
     out, ff = case / "output", nav.executable("ffmpeg")
     spec = nav.validate(nav.read(case / "project.json"), case)
     s, w, h, count, u = spec["style"], spec["width"], spec["height"], spec["frames"], spec["unit"]
     margin, tw = nav.bar(s, w, u, count, spec["chapters"])[:2]
-    ty, th, ch = nav.rise(s, u, h)[0], max(2, round(u*s["track_height_ratio"])), round(u*s["caret_height_ratio"])
+    ty, th = nav.rise(s, u, h)[0], max(2, round(u*s["track_height_ratio"]))
     def rows(args):      # 每帧只取一行像素，长片也不占内存
         raw = subprocess.run([ff, "-v", "error", *args, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                              cwd=out, capture_output=True, check=True).stdout
         return [raw[i:i+w*3] for i in range(0, len(raw), w*3)]
-    caret = rows(["-i", "navigation-full.mp4", "-vf", f"format=rgb24,crop={w}:1:0:{ty+th-ch+(ch-th)//2}"])      # 光标露在底线上方的那一截
-    graph = (out / "filters.txt").read_text(encoding="utf-8").split("[base];")[0]      # 不叠光标的那半张滤镜图：蓝色进度本身
-    blue = rows(["-f", "concat", "-safe", "0", "-i", "frames.txt", "-filter_complex", f"{graph}[base];[base]crop={w}:1:0:{ty+th//2}[row]",
+    name = "navigation-full.mp4" if (out / "navigation-full.mp4").exists() else "navigation-full.mov"
+    dot = rows(["-i", name, "-vf", f"format=rgb24,crop={w}:1:0:{ty+th//2}"])
+    graph = (out / "filters.txt").read_text(encoding="utf-8").split("[base];")[0]      # 不叠圆点的那半张滤镜图：红色进度本身
+    fill = rows(["-f", "concat", "-safe", "0", "-i", "frames.txt", "-filter_complex", f"{graph}[base];[base]crop={w}:1:0:{ty+th//2}[row]",
                  "-map", "[row]", "-frames:v", str(count)])
-    assert len(caret) == count and len(blue) == count, (len(caret), len(blue), count)
+    assert len(dot) == count and len(fill) == count, (len(dot), len(fill), count)
     found = []
-    longest = max(spec["chapters"], key=lambda c: c["w"])      # 中间帧取最长一段的正中，避开段间小缝把蓝色盖住
+    longest = max(spec["chapters"], key=lambda c: c["w"])      # 中间帧取最长一段的正中
     for f in (0, (longest["frame_start"] + longest["frame_end"])//2, count-1):
-        red = [x for x in range(w) if caret[f][3*x] > 200 and caret[f][3*x+1] < 150]
-        lit = [x for x in range(w) if blue[f][3*x+2] > 180 and blue[f][3*x] < 150]
-        want, center, edge = margin + tw*f/(count-1), (red[0] + red[-1] + 1)/2, lit[-1] + 1
-        assert abs(center-want) <= 1 and abs(edge-want) <= 1 and abs(edge-center) <= 1, (case.name, f, want, center, edge)
+        white = [x for x in range(w) if min(dot[f][3*x:3*x+3]) > 200]
+        red = [x for x in range(w) if fill[f][3*x] > 200 and fill[f][3*x+1] < 150]
+        want, center = margin + tw*f/(count-1), (white[0] + white[-1] + 1)/2
+        c = next(c for c in spec["chapters"] if c["frame_start"] <= f < c["frame_end"] or c is spec["chapters"][-1])
+        edge = red[-1] + 1 if want > c["x"] + th else None
+        assert abs(center-want) <= 1 and (edge is None or abs(edge-want) <= 1), (case.name, f, want, center, edge)
         found.append((f, round(want, 2), center, edge))
     return found
 

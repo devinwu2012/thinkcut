@@ -29,6 +29,7 @@
 | 音效文件和用法 | `素材库/音效素材/`（来源说明 `来源说明.txt`）；用法登记 `core/engine/config/sfx_favorites.json` |
 | 某个项目的东西（原片、成片、复盘、反馈记录） | 那个项目的项目文件夹，不在这里 |
 | 跑全套离线测试、查代码 | `python3 bin/test_all.py`（和发版时跑的同一套；`python3 bin/test_all.py cover` 只跑一块）；`uvx ruff@0.17.6 check .`（只查真错误，配置 `ruff.toml`）；要装的 Python 包见 `requirements/`；缺字体 `bash bin/fetch_fonts.sh`；GitHub 自动测试 `.github/workflows/test.yml` |
+| 在真页面上点的检查（界面端到端、连真达芬奇、真 AI 走查） | `python3 bin/test_e2e_ui.py`（无头 Chrome 真点页面，替身达芬奇和 AI，全套测试里会跑）；只在本机手动跑的两条：`python3 bin/check_real.py <试验项目>`（连真达芬奇）、`python3 bin/walk_real.py claude\|codex`（真 AI 从新建走到初剪）；浏览器那一半 `bin/e2e_ui.mjs` |
 | 审片台后台怎么调本机 AI（Claude Code／Codex）、设置页、后台 AI 的钥匙代办、后台 AI 带哪些技能／MCP／依赖 | `studio/skill/thinkcut-edit/references/审片工作台.md`「AI 引擎」；程序 `scripts/thinkcut/engine.py`、`aitools.py`、`settings.py`、`bin/thinkcut_broker.py`、达芬奇 MCP 护栏 `bin/davinci_mcp_guard.py`（规矩 `bin/davinci_mcp_policy.py`） |
 | 首页、审片台的 AI 对话侧栏（⌘K）：范围、权限、接到项目、只认页面上点的 | `studio/skill/thinkcut-edit/references/审片工作台.md`「AI 对话侧栏」；程序 `scripts/thinkcut/chat.py`、斜杠命令 `slash.py`、页面片段 `assets/对话/对话.html` |
 | GitHub 介绍的截图、配图、每版发布说明、About 文案 | `docs/`（`screenshots/` 程序截图、`images/` 头图和功能说明图、`releases/` 每版发布说明、`github-about.md`）；重出截图 `python3 bin/readme_shots.py`（用演示项目、无头 Chrome，浅色深色各一套）；维护清单 `internal/介绍维护.md`（只在内部版里有） |

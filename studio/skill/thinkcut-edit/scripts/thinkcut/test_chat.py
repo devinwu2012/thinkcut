@@ -3,7 +3,7 @@
 走通：首页开项 → 对话接到新项目（接着做完一次）；项目里拖入素材登记（同名不覆盖、只收页面的）；说了路径 AI 用 --add-material 放进来；
 存档走代办（首页代办只跑 project.py）；停止；提问选项；要求导出／发布／定稿被程序拦下、AI 自己去跑导出也被对话代办拒绝；
 和“提交 AI”共用一条会话、不同时跑；未登录说人话；记录重开还在、能清空；流式回复（Claude 的一小段一小段）。"""
-import contextlib, json, os, shutil, stat, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import contextlib, io, json, os, shutil, stat, sys, tempfile, threading, time, unittest, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,15 +17,22 @@ FAKE = r'''#!/usr/bin/env python3
 # 假的 AI：认得自己叫 claude 还是 codex；FAKE_CHAT 决定这一回做什么（按收到的话里的字认）
 import json, os, re, subprocess, sys, time
 from pathlib import Path
+import select
 name = os.path.basename(sys.argv[0]); a = sys.argv[1:]
 log = os.environ.get('FAKE_AI_LOG')
-if log:
-    with open(log, 'a', encoding='utf-8') as f: f.write(json.dumps({'name': name, 'argv': a, 'cwd': os.getcwd(), 'env': {k: v for k, v in os.environ.items() if k.startswith('THINKCUT')}}, ensure_ascii=False) + '\n')
 logged = os.environ.get('FAKE_LOGGED', '1') == '1'
 if name == 'claude' and a[:2] == ['auth', 'status']: print(json.dumps({'loggedIn': logged})); sys.exit(0)
 if name == 'codex' and a[:2] == ['login', 'status']: print('Logged in using ChatGPT' if logged else 'Not logged in'); sys.exit(0 if logged else 1)
 def ev(x): print(json.dumps(x, ensure_ascii=False), flush=True)
-prompt = a[a.index('-p') + 1] if '-p' in a else a[-1]
+live = '--input-format' in a          # Claude 对话：话从标准输入一条一条来（插话，2026-11-30）；读到一条回显一条（--replay-user-messages）
+def read_msg():
+    line = sys.stdin.readline()
+    if not line: return None
+    t = json.loads(line)['message']['content'][0]['text']
+    ev({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': t}]}}); return t
+prompt = (read_msg() or '') if live else a[a.index('-p') + 1] if '-p' in a else a[-1]
+if log:
+    with open(log, 'a', encoding='utf-8') as f: f.write(json.dumps({'name': name, 'argv': a, 'said': prompt, 'cwd': os.getcwd(), 'env': {k: v for k, v in os.environ.items() if k.startswith('THINKCUT')}}, ensure_ascii=False) + '\n')
 if '--append-system-prompt' in a: prompt = a[a.index('--append-system-prompt') + 1] + '\n\n用户说：' + prompt      # Claude：规矩在系统提示里，用户的话原样
 sid = (a[a.index('--session-id') + 1] if '--session-id' in a else a[a.index('--resume') + 1] if '--resume' in a else None)
 if name == 'codex': ev({'type': 'thread.started', 'thread_id': a[2] if a[1:2] == ['resume'] else 'T-chat'})
@@ -40,6 +47,9 @@ def finish(text):
         for i in range(0, len(text), 4): ev({'type': 'stream_event', 'event': {'type': 'content_block_delta', 'delta': {'type': 'text_delta', 'text': text[i:i + 4]}}})
         ev({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': text}]}})
         ev({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': text, 'session_id': sid})
+        if live:                                   # 和真的一样：一轮做完等标准输入；还有话就另起一轮，关了才退出
+            t = read_msg()
+            if t is not None: finish('另起一轮：' + t.strip().split('\n')[-1])
     else:
         ev({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': text}}); ev({'type': 'turn.completed'})
     sys.exit(0)
@@ -78,6 +88,17 @@ if said.strip() == '/compact' and name == 'claude':
     ev({'type': 'system', 'subtype': 'compact_boundary', 'compact_metadata': {'pre_tokens': 69928, 'post_tokens': 7226}})
     ev({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': '旧的回复（重放）'}]}})
     ev({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': '', 'session_id': sid}); sys.exit(0)
+if '插了一句话' in said:                     # Codex 停下重跑：接着同一条会话把插的话发过来
+    finish('接着做：' + said.strip().split('\n')[-1])
+if '等插话' in said and live:                 # Claude 真插入：干着活时读到插进来的话，同一轮里改口
+    step('sleep 30', '慢慢做'); r, _, _ = select.select([sys.stdin], [], [], 20)
+    finish('收到插话：' + read_msg().strip().split('\n')[-1] if r else '没人插话')
+if '稍等' in said:
+    step('sleep 2', '稍等'); time.sleep(1.5); finish('稍等好了：' + said.strip()[-6:])
+if '占着' in said:                            # 起一个另开进程组、占着输出通道的子进程（像 Claude 跑命令那样），停止时要连它一起收掉
+    kid = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(90)'], start_new_session=True)
+    if probe: Path(probe).write_text(json.dumps({'kid': kid.pid}), encoding='utf-8')
+    step('python3 渲染.py', '渲染中'); time.sleep(120); sys.exit(0)
 if '慢慢' in said:
     step('ls 01_原始素材', '看看素材'); time.sleep(120); sys.exit(0)
 if '选' in said:
@@ -185,10 +206,21 @@ class ProjectChat(Base):
         m = self.last_ai(s); self.assertEqual(m['state'], '完成'); self.assertIn('还在撰稿', m['text']); self.assertEqual(m['steps'][0]['text'], '看了项目.json')
         argv = self.runs()[-1]['argv']; self.assertIn('--include-partial-messages', argv); sid = argv[argv.index('--session-id') + 1]
         self.assertEqual(E.load(self.job)['sessions']['claude']['id'], sid, '会话号和“提交 AI”记在同一处')
-        self.assertIn('同一条会话', argv[argv.index('--append-system-prompt') + 1]); self.assertEqual(argv[argv.index('-p') + 1], '这个项目到哪一步了', '用户的话原样发（斜杠命令才能被认出来）')
+        self.assertIn('同一条会话', argv[argv.index('--append-system-prompt') + 1]); self.assertEqual(self.runs()[-1]['said'], '这个项目到哪一步了', '用户的话原样发（斜杠命令才能被认出来）'); self.assertIn('--input-format', argv)
         self.say('再说一句'); argv = self.runs()[-1]['argv']; self.assertEqual(argv[argv.index('--resume') + 1], sid, '下一句接着同一条会话')
         env = self.runs()[-1]['env']; self.assertTrue(env['THINKCUT_BROKER_DIR'].endswith('代办-对话'), '对话用自己的代办文件夹')
         self.assertEqual(env['THINKCUT_NO_KEYCHAIN'], '1')
+
+    def test_tidy_note_after_reply(self):
+        """对话里一句做完收一次时间线（2026-11-30）：收掉了就在对话里加一句提示；什么都没动不加。"""
+        said = []
+        class T:
+            def before(s): return ['主线']
+            def after(s, before, log): said.append(before); return '收掉了 1 条 AI 改动留下的备份时间线，DRT 在 02_制作/旧时间线/' if len(said) == 1 else ''
+        self.srv.chat.tidy = T(); E.choose('claude'); _, s = self.say('把导航条放进主线')
+        m = s['messages']; self.assertEqual((m[-2]['role'], m[-1]['role']), ('ai', 'note')); self.assertIn('收掉了 1 条', m[-1]['text'])
+        n = len(self.say('再看看')[1]['messages']); self.assertEqual(self.state()['messages'][-1]['role'], 'ai'); self.assertEqual(said, [['主线'], ['主线']])
+        self.assertEqual(n, len(m) + 2)
 
     def test_codex_session_and_permissions(self):
         E.choose('codex'); self.say('这个项目到哪一步了'); self.assertEqual(E.load(self.job)['sessions']['codex']['id'], 'T-chat')
@@ -335,12 +367,12 @@ class SlashChat(ProjectChat):
 
     def test_goal_passes_through_to_claude_with_skills_plugin(self):
         E.choose('claude'); self.say('/goal 把素材都分好类')
-        argv = self.runs()[-1]['argv']; self.assertEqual(argv[argv.index('-p') + 1], '/goal 把素材都分好类', '原样交给 Claude')
+        argv = self.runs()[-1]['argv']; self.assertEqual(self.runs()[-1]['said'], '/goal 把素材都分好类', '原样交给 Claude')
         plug = Path(argv[argv.index('--plugin-dir') + 1]); self.assertTrue((plug / 'skills' / 'thinkcut-project' / 'SKILL.md').is_file(), 'ThinkCut 的技能做成插件给它')
         self.assertIn('--setting-sources', argv); self.assertEqual(argv[argv.index('--setting-sources') + 1], 'project', '照旧不读用户的全局权限')
         self.assertIn('--settings', argv); self.assertTrue(json.loads(argv[argv.index('--settings') + 1])['sandbox']['enabled'], '沙盒照旧')
         _, s = self.say('/compact'); m = self.last_ai(s); self.assertIn('69.9k 压到 7.2k', m['text']); self.assertNotIn('重放', m['text'], '压缩后重放的旧回复不当新的')
-        self.say('/thinkcut-project 整理素材'); argv = self.runs()[-1]['argv']; self.assertEqual(argv[argv.index('-p') + 1], '/thinkcut:thinkcut-project 整理素材')
+        self.say('/thinkcut-project 整理素材'); self.assertEqual(self.runs()[-1]['said'], '/thinkcut:thinkcut-project 整理素材')
 
     def test_codex_goal_rewritten_and_compact_refused(self):
         E.choose('codex'); _, s = self.say('/goal 把素材都分好类')
@@ -371,6 +403,110 @@ class SlashChat(ProjectChat):
         while not self.state()['busy']: time.sleep(0.1)
         self.ok('/api/chat/send', {'text': '/stop'}); s = self.wait_done(15); self.assertEqual(self.last_ai(s)['state'], '已停止')
         self.assertEqual([c['name'] for c in s['commands'] if c['kind'] == 'app'], ['clear', 'stop', 'model', 'help', 'settings'])
+
+
+PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 64
+
+
+class QueueInterImage(ProjectChat):
+    """2026-11-30 用户：“对话栏里它不能添加截图，不能排队命令……还有插话”；“停止它现在这个对话就卡死在这儿了”。"""
+
+    def img(self, data=PNG, name='截图.png', page_=True):
+        return self.req('/api/chat/image?name=' + urllib.parse.quote(name), page_=page_, raw=data)
+
+    def get(self, p, cookie=True):
+        q = urllib.request.Request(self.base + p, headers={'Cookie': self.cookie} if cookie else {})
+        try:
+            with urllib.request.urlopen(q, timeout=10) as r: return r.status, r.read()
+        except urllib.error.HTTPError as e: return e.code, e.read()
+
+    def wait_for(self, fn, n=20):
+        t = time.time()
+        while time.time() - t < n:
+            s = self.state()
+            if fn(s): return s
+            time.sleep(0.15)
+        self.fail('等不到：' + json.dumps(self.state(), ensure_ascii=False)[-600:])
+
+    def idle(self, n=40): return self.wait_for(lambda s: not s['busy'] and not s['queue'], n)
+
+    def test_image_store_and_paths(self):
+        code, out = self.img(page_=False); self.assertEqual(code, 403, '贴图只收页面的')
+        code, out = self.img(b'hello world, not an image', 'x.png'); self.assertFalse(out['ok']); self.assertIn('只能贴图片', out['error'])
+        out = self.img()[1]; self.assertTrue(out['ok'], out); fn = out['image']['file']
+        self.assertRegex(fn, r'^\d{6}-\d{6}-[0-9a-f]{6}\.png$', '名字程序起，不用页面给的')
+        saved = self.job.dir / '审片工作台' / '对话附件' / fn; self.assertEqual(saved.read_bytes(), PNG, '存在这个项目的对话旁边')
+        self.assertEqual(self.get('/api/chat/image?f=' + fn), (200, PNG))
+        self.assertEqual(self.get('/api/chat/image?f=' + fn, cookie=False)[0], 404, '没带页面 cookie 不给看')
+        for bad in ('../../项目.json', '/etc/passwd', fn + '/..', '..%2F' + fn, '260101-000000-abcdef.png'):
+            self.assertEqual(self.get('/api/chat/image?f=' + urllib.parse.quote(bad, safe='%'))[0], 404, bad)
+        talk = self.srv.chat
+        self.assertIsNone(talk.image_path('../' + fn)); self.assertIsNone(talk.image_path(str(saved)))
+        with self.assertRaises(C.Oops): talk.save_image('a.png', io.BytesIO(b''), C.IMG_MAX + 1)          # 太大：不读就拒
+        with self.assertRaises(C.Oops): talk.check_images([{'file': '../x.png'}])
+        with self.assertRaises(C.Oops): talk.check_images([{'file': fn}] * (C.IMG_EACH + 1))
+        code, out = self.req('/api/chat/send', {'text': '看图', 'images': [{'file': '../../项目.json'}]}); self.assertFalse(out['ok'])
+
+    def test_image_reaches_claude_and_codex(self):
+        fn = self.img()[1]['image']['file']; full = str((self.job.dir / '审片工作台' / '对话附件' / fn).resolve())
+        E.choose('claude'); self.ok('/api/chat/send', {'text': '看看这张图', 'images': [{'file': fn, 'name': '截图.png'}]}); s = self.idle()
+        self.assertIn(full, self.runs()[-1]['said'], 'Claude：话里写完整路径让它 Read')
+        me = [m for m in s['messages'] if m['role'] == 'me'][-1]; self.assertEqual(me['images'][0]['file'], fn, '对话记录里留着这张图')
+        E.choose('codex'); self.ok('/api/chat/send', {'text': '再看', 'images': [{'file': fn}]}); self.idle()
+        argv = self.runs()[-1]['argv']; self.assertIn('--image=' + full, argv, 'Codex：用它的图片参数'); self.assertIn(full, argv[-1])
+
+    def test_queue_runs_in_order_and_can_remove(self):
+        E.choose('claude'); out = self.ok('/api/chat/send', {'text': '排队', 'mode': 'queue'}); self.assertNotIn('queued', out, 'AI 空着时排队就是直接发')
+        self.idle(); self.ok('/api/chat/send', {'text': '稍等一下'}); self.wait_for(lambda s: s['busy'])
+        code, out = self.req('/api/chat/send', {'text': '直接发'}); self.assertFalse(out['ok']); self.assertIn('排队', out['error'])
+        self.ok('/api/chat/send', {'text': '稍等 第一条', 'mode': 'queue'}); q2 = self.ok('/api/chat/send', {'text': '第二条不要了', 'mode': 'queue'})['queued']
+        self.ok('/api/chat/send', {'text': '稍等 第三条', 'mode': 'queue'})
+        s = self.state(); self.assertEqual([x['text'] for x in s['queue']], ['稍等 第一条', '第二条不要了', '稍等 第三条'])
+        self.ok('/api/chat/unqueue', {'id': q2}); s = self.idle(40)
+        mine = [m['text'] for m in s['messages'] if m['role'] == 'me']; self.assertEqual(mine[-3:], ['稍等一下', '稍等 第一条', '稍等 第三条'], '做完一条自动发下一条，删掉的不发')
+        self.assertTrue([m for m in s['messages'] if m['role'] == 'me'][-1].get('queued'))
+        self.assertTrue(all(m['state'] == '完成' for m in s['messages'] if m['role'] == 'ai'))
+
+    def test_stop_keeps_queue_for_user(self):
+        E.choose('claude'); self.ok('/api/chat/send', {'text': '慢慢来'}); self.wait_for(lambda s: s['busy'] and self.last_ai(s)['steps'])
+        self.ok('/api/chat/send', {'text': '稍等 下一件', 'mode': 'queue'})
+        self.ok('/api/chat/stop'); time.sleep(1); s = self.state()
+        self.assertFalse(s['busy']); self.assertEqual(self.last_ai(s)['state'], '已停止'); self.assertTrue(s['held'], '停了：排队的不自动发')
+        self.assertEqual(len(s['queue']), 1)
+        self.ok('/api/chat/next'); s = self.idle(); self.assertEqual(self.last_ai(s)['state'], '完成'); self.assertIn('下一件', [m for m in s['messages'] if m['role'] == 'me'][-1]['text'])
+
+    def test_interject_claude_goes_into_running_turn(self):
+        E.choose('claude'); self.ok('/api/chat/send', {'text': '做事，等插话'}); s = self.wait_for(lambda s: s['busy'] and self.last_ai(s)['steps'])
+        self.assertEqual(s['inter'], 'live')
+        out = self.ok('/api/chat/send', {'text': '底色改成半透明', 'mode': 'inter'}); self.assertEqual(out['inter'], 'live')
+        s = self.idle(); ais = [m for m in s['messages'] if m['role'] == 'ai']
+        self.assertEqual(len(ais), 1, '真插进这一轮：不另开一条回复'); self.assertIn('收到插话：底色改成半透明', ais[0]['text'])
+        self.assertEqual(s['messages'][-2]['inter'], '插入', '插话排在它插进去的那条回复前面'); self.assertEqual(s['messages'][-1]['role'], 'ai')
+        self.assertTrue(any('AI 看到了你插的话' in x['text'] for x in ais[0]['steps']), ais[0]['steps'])
+        self.assertEqual(len(self.runs()), 1, '没有重起 AI')
+
+    def test_interject_codex_stops_and_resumes(self):
+        E.choose('codex'); self.ok('/api/chat/send', {'text': '慢慢整理素材'}); s = self.wait_for(lambda s: s['busy'] and self.last_ai(s)['steps'])
+        self.assertEqual(s['inter'], 'restart')
+        out = self.ok('/api/chat/send', {'text': '先别整理了，改字', 'mode': 'inter'}); self.assertEqual(out['inter'], 'restart')
+        s = self.idle(); ais = [m for m in s['messages'] if m['role'] == 'ai']
+        self.assertEqual(ais[-2]['state'], '被插话打断'); self.assertEqual(ais[-1]['state'], '完成'); self.assertIn('接着做：先别整理了，改字', ais[-1]['text'])
+        self.assertEqual(self.runs()[-1]['argv'][:3], ['exec', 'resume', 'T-chat'], '接着同一条会话')
+        self.assertEqual([m for m in s['messages'] if m['role'] == 'me'][-1]['inter'], '重跑')
+
+    def test_interject_gate_still_blocked(self):
+        E.choose('claude'); self.ok('/api/chat/send', {'text': '做事，等插话'}); self.wait_for(lambda s: s['busy'] and self.last_ai(s)['steps'])
+        out = self.ok('/api/chat/send', {'text': '导出吧', 'mode': 'inter'}); self.assertEqual(out.get('gate'), 'export')
+        self.ok('/api/chat/stop'); self.idle()
+
+    def test_stop_does_not_hang_on_child_holding_output(self):
+        """2026-11-30 用户：点停止后一直“回复中”。AI 跑的命令另开了进程组、占着输出通道：停止要连它一起收掉，几秒内标成已停止。"""
+        E.choose('claude'); self.ok('/api/chat/send', {'text': '占着输出'}); self.wait_for(lambda s: s['busy'] and self.last_ai(s)['steps'])
+        kid = self.probe()['kid']; t = time.time(); self.ok('/api/chat/stop')
+        s = self.wait_for(lambda s: not s['busy'], 12); self.assertLess(time.time() - t, 12)
+        self.assertEqual(self.last_ai(s)['state'], '已停止')
+        time.sleep(0.3)
+        with self.assertRaises(ProcessLookupError): os.kill(kid, 0)
 
 
 class Units(unittest.TestCase):

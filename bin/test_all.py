@@ -5,7 +5,7 @@
   python3 bin/test_all.py              全部（约 5 分钟）
   python3 bin/test_all.py cover chapters  只跑这几块（根目录写 .）
 
-不连达芬奇、不开浏览器、不调付费接口；要先放好 素材库/字体/ 和 素材库/音效素材/，装好 requirements/dev.txt。
+不连达芬奇、不调付费接口、不弹出浏览器窗口（界面端到端检查 bin/test_e2e_ui.py 用无头 Chrome 在后台点真页面，没装 Chrome 或 node 时自动跳过）；要先放好 素材库/字体/ 和 素材库/音效素材/，装好 requirements/dev.txt。
 全过返回 0，有没过的返回 1。跑完还查一遍：测试有没有在程序文件夹里留下没存档的文件（留了也算没过）。
 """
 import os
@@ -27,7 +27,7 @@ def label(name): return '根目录' if name == '.' else name
 def test_commands(repo, name):
     py = sys.executable
     if name == '.':
-        cmds = [c for c in ([py, 'bin/test_placeholder.py'], ['bash', 'bin/test_sync_env.sh'], [py, 'bin/test_release.py'], [py, 'bin/test_merge_once.py'], [py, 'bin/test_thinkcut_config.py'], [py, 'bin/test_thinkcut_app.py'], [py, 'bin/test_legacy_names.py'], [py, 'bin/test_design.py'], [py, 'bin/test_davinci_mcp.py'], [py, 'bin/test_broker_sandbox.py']) if (repo / c[1]).exists()]
+        cmds = [c for c in ([py, 'bin/test_placeholder.py'], ['bash', 'bin/test_sync_env.sh'], [py, 'bin/test_release.py'], [py, 'bin/test_merge_once.py'], [py, 'bin/test_thinkcut_config.py'], [py, 'bin/test_thinkcut_app.py'], [py, 'bin/test_legacy_names.py'], [py, 'bin/test_e2e_ui.py'], [py, 'bin/test_design.py'], [py, 'bin/test_davinci_mcp.py'], [py, 'bin/test_broker_sandbox.py'], [py, 'bin/test_davinci_timelines.py']) if (repo / c[1]).exists()]
     elif (repo / 'bin' / 'run_tests.sh').exists(): cmds = [['bash', 'bin/run_tests.sh']]
     elif (repo / 'bin' / 'test_project.py').exists(): cmds = [[py, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'bin/test_project.py']]
     else: cmds = []

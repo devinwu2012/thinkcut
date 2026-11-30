@@ -103,6 +103,7 @@ class SpeedDeliveryTests(unittest.TestCase):
                  patch.object(importer, 'export_atomically', side_effect=export), \
                  patch.object(importer.subprocess, 'run', side_effect=author), \
                  patch.object(importer, 'archive_old_timelines', return_value=0), \
+                 patch.object(importer, 'retire_others', return_value=[]), \
                  patch.object(importer, 'direct_timeline', side_effect=lambda name, final=None, need_timeline=True: self.timeline(session, works) if final else None), \
                  patch.object(importer, 'verify_package'), patch.object(importer, 'CONFIG', {}), \
                  patch.object(importer, 'match_previous_format', return_value=self.main_format), \

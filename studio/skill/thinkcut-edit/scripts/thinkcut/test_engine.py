@@ -3,7 +3,7 @@
 不碰钥匙串（THINKCUT_NO_KEYCHAIN）、不调付费接口（豆包识别换成假的）。run_tests.sh 会跑。
 走通：提交 → 后台处理 → 结果回到栏里 → 用户采纳；接着上次的会话；换引擎新开会话；停止；AI 提问；出错说人话；
 未装／未登录的提示和登录按钮；对话里挂着 --wait 时交给它（老办法）；权限参数收住；钥匙不回显、不进文件和 AI 的环境。"""
-import json, os, shutil, stat, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import contextlib, json, os, shutil, stat, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -233,6 +233,20 @@ class FlowTests(Base):
         n = X.note(X.load(self.job), nid); self.assertEqual(n['status'], '问你'); self.assertEqual(n['thread'][-1]['options'], ['A 问句', 'B 陈述句'])
         d = self.data(); self.assertEqual(d['board']['ucols']['写稿']['counts']['AI 在改'], 0)
         self.assertEqual(next(x for x in d['board']['writing']['notes'] if str(x['id']) in (nid, nid[1:]))['ustate'], '待你看')
+
+    def test_tidy_after_each_round(self):
+        """每轮做完收一次时间线（2026-11-30）：开始前记一份，做完收，有动静就在“AI 正在做什么”里说一句；出错也收（备份可能已经留下了）。"""
+        seen = []
+        class T:
+            def before(s): seen.append('before'); return ['主线']
+            def after(s, before, log): seen.append(('after', before, Path(log).name.endswith('.jsonl'))); return '收掉了 2 条 AI 改动留下的备份时间线，DRT 在 02_制作/旧时间线/'
+        self.srv.runner.tidy = T(); E.choose('claude'); self.note(); self.submit()
+        self.assertEqual(seen, ['before', ('after', ['主线'], True)])
+        self.assertIn('收掉了 2 条 AI 改动留下的备份时间线', [x['text'] for x in self.run_rec()['steps']][-1])
+        class Boom:
+            def before(s): raise RuntimeError('x')
+            def after(s, before, log): raise RuntimeError('x')
+        self.srv.runner.tidy = Boom(); self.note('再改'); self.submit(); self.assertEqual(self.run_rec()['state'], '完成')     # 收的时候出错不影响这一轮
 
     def test_error_said_plainly(self):
         E.choose('codex'); self.note(); os.environ['FAKE_AI_MODE'] = 'fail'; self.submit()
@@ -601,6 +615,60 @@ class AppLaunched(unittest.TestCase):
             self.assertIn(str(Path.home() / '.local/node-system/bin'), dirs, '程序起的服务也要到常见安装位置找 AI 命令行')
         finally:
             if old is not None: os.environ['THINKCUT_AI_PATH'] = old
+
+
+
+class ChatInputs1130(unittest.TestCase):
+    """2026-11-30：带图、插话（持续输入）、停止不卡、出错说中文并说怎么修。"""
+
+    def test_codex_images_flag_and_claude_live(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
+        argv, _ = E.ENGINES['codex'].command('codex', '看图', tmp, None, [tmp], images=['/p/对话附件/a.png', '/p/对话附件/b.jpg'])
+        self.assertIn('--image=/p/对话附件/a.png', argv); self.assertIn('--image=/p/对话附件/b.jpg', argv)
+        self.assertIn('/p/对话附件/a.png', argv[-1]); self.assertTrue(argv[-1].startswith('看图'), '最后一个还是用户的话，没被当成图片')
+        argv, _ = E.ENGINES['codex'].command('codex', '再看', tmp, 'T1', [tmp], images=['/p/a.png'])
+        self.assertEqual(argv[:3], ['codex', 'exec', 'resume']); self.assertIn('--image=/p/a.png', argv)
+        argv, _ = E.ENGINES['claude'].command('claude', '话', tmp, None, [tmp], images=['/p/a.png'])
+        self.assertIn('/p/a.png', argv[argv.index('-p') + 1], 'Claude：路径写进话里让它 Read')
+        argv, _ = E.ENGINES['claude'].command('claude', '话', tmp, None, [tmp], live=True)
+        self.assertIn('--input-format', argv); self.assertIn('--replay-user-messages', argv); self.assertNotIn('话', argv[:4], 'live 时话从标准输入送')
+        self.assertTrue(E.ENGINES['claude'].live_input); self.assertFalse(E.ENGINES['codex'].live_input)
+
+    def test_parse_heard_and_turn_end(self):
+        c = E.ENGINES['claude']
+        self.assertEqual(c.parse({'type': 'user', 'message': {'content': [{'type': 'text', 'text': '插的话'}]}}), [('heard', '插的话')])
+        self.assertEqual(c.parse({'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'x'}]}}), [], '工具结果不算读到插话')
+        self.assertIn(('turn_end', ''), c.parse({'type': 'result', 'subtype': 'success', 'result': '好'}))
+
+    def test_humane_chinese_with_fix(self):
+        w = E.humane('claude', "You've hit your 5-hour limit · resets 12:10am (Asia/Taipei)")
+        self.assertIn('5 小时额度用完了', w); self.assertIn('凌晨 0:10', w); self.assertIn('怎么办', w); self.assertIn('Codex', w)
+        self.assertIn('下午 3:00', E.humane('claude', 'Weekly limit reached, resets 3pm'))
+        self.assertIn('/compact', E.humane('claude', 'Prompt is too long'))
+        self.assertIn('服务器', E.humane('claude', 'API Error: 529 Overloaded'))
+        w = E.humane('claude', 'Something odd happened'); self.assertIn('怎么办', w); self.assertIn('重新发送', w)
+
+    def test_run_once_and_kill_dont_hang_on_grandchild(self):
+        """AI 起的命令另开进程组、占着输出：AI 自己退了也不死等；kill 连子孙一起收。"""
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
+        script = tmp / 'ai.py'
+        script.write_text('import subprocess, sys, time, json\n'
+                          'k = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)\n'
+                          'print(json.dumps({"pid": k.pid}), flush=True)\n'
+                          'if sys.argv[1] == "wait": time.sleep(60)\n', encoding='utf-8')
+        got = []
+        class A:
+            def parse(self, ev): return [('step', str(ev['pid']))]
+        t = time.time(); code, err, _ = E.run_once(A(), [sys.executable, str(script), 'exit'], tmp, dict(os.environ), tmp / 'l.jsonl', lambda k, v: got.append(v))
+        self.assertLess(time.time() - t, 8, 'AI 退了、孙子进程占着输出：不死等'); self.assertEqual(code, 0)
+        with contextlib.suppress(ProcessLookupError): os.kill(int(got[0]), 9)
+        procs = []
+        th = threading.Thread(target=lambda: E.run_once(A(), [sys.executable, str(script), 'wait'], tmp, dict(os.environ), tmp / 'l2.jsonl', lambda k, v: got.append(v), procs.append), daemon=True)
+        th.start(); t = time.time()
+        while len(got) < 2 and time.time() - t < 10: time.sleep(0.05)
+        E.kill(procs[0]); th.join(10); self.assertFalse(th.is_alive(), 'kill 后读输出的线程收住了')
+        time.sleep(0.2)
+        with self.assertRaises(ProcessLookupError): os.kill(int(got[1]), 0)
 
 
 if __name__ == '__main__':

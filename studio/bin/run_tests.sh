@@ -277,7 +277,7 @@ check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '水电反馈单�
 # 2026-11-21《别墅装灯前》：达芬奇写入锁、审核线零碎、口播降噪修音、音效卡关键词、没看过的样张、给用户看的 MD（剪辑工具助手加）
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_tools_1121'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '别墅装灯反馈单剪辑工具测试（thinkcut/test_tools_1121.py）' + r.stdout.strip().replace('\n', '') + ('' if r.returncode == 0 else '：' + r.stderr[-_t(800):]))
-# 2026-11-27《261114 千万的房子》新流程口播反馈单：剪口播交付后一条命令修音、分段响度补齐、口播精剪栏跟着点名的剪口播工程
+# 2026-11-27《261114》新流程口播反馈单：剪口播交付后一条命令修音、分段响度补齐、口播精剪栏跟着点名的剪口播工程
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_newflow_1127'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '261114 新流程口播反馈单测试（thinkcut/test_newflow_1127.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(800):]))
 # 2026-11-12《水电阶段》动画与包装系统：包装系统组件、标签排版、布局检查、渲染前硬拦、尺寸拦截、总装（动画与包装系统会话加）
@@ -332,6 +332,8 @@ check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '审片台文案�
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_engine'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], 'AI 引擎测试（thinkcut/test_engine.py：替身 AI 走通提交→后台处理→采纳、接着会话、换引擎、停止、提问、出错、未装未登录、--wait 老办法、权限参数、钥匙不泄露）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
 # 2026-11-27 用户要：AI 对话侧栏（首页和审片台随时跟 AI 说一句）
+r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_qa_1129'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], 'QA 走查 2026-11-29（thinkcut/test_qa_1129.py：达芬奇工程或时间线不对就不播不跳、切到审核线先保存、换口播后审核线要重建、章节导航条入口、“时间线”指章节导航条写进两处提示、按空格小服务不进程序坞）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
 r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_chat'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], 'AI 对话侧栏测试（thinkcut/test_chat.py：替身 AI 走通首页开项→接到新项目、拖入素材登记、说路径放素材、存档走代办、停止、提问选项、导出发布定稿被拦、和提交 AI 共用会话不同时跑、未登录、记录和清空）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_animclip'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)

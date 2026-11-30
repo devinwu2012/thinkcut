@@ -29,5 +29,8 @@
   "shadow_alpha": 0.0,
   "shadow_blur_ratio": 0.0014,
   "shadow_offset_ratio": 0.001,
-  "label_squeeze_min": 0.75
+  "label_squeeze_min": 0.75,
+  "dot": "#FFFFFF",
+  "dot_ratio": 0.0125,
+  "label_bar_gap_ratio": 0.0065
 }
