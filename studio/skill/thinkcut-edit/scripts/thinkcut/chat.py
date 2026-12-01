@@ -7,16 +7,16 @@
 
 - 两种范围：
   · 项目（审片台里）：对话属于这个项目，接着这个项目“提交 AI”的同一条会话（审片工作台/AI引擎.json 的 sessions），AI 记得前面做过什么。
-    记录在 <项目>/审片工作台/对话.json。工作目录、能写哪里、代办和“提交 AI”一样，代办另用一个文件夹（审片工作台/代办-对话），那边不跑导出、上传。
+    记录在 <项目>/审片工作台/对话.json。工作目录、权限和“提交 AI”一样；导出、上传在程序入口拦（THINKCUT_AI_SCOPE=chat，thinkcut_broker.enforce）。
   · 首页：不属于某个项目，开项、在项目之间查、存档、整理。记录和会话在程序数据文件夹（ThinkCut/首页对话/对话.json）。
-    AI 只能写自己的工作区和临时目录；开项、存档走代办里的 project.py（审片台代办同一套规矩，只放这一个程序和挪进回收站）。
+    工作目录是自己的工作区；程序入口只让跑 project.py（开项、存档，上传除外）、挪进回收站、IP 配置、素材库（THINKCUT_AI_SCOPE=home，thinkcut_broker.home_policy）。
   · 首页专管首页，项目专管这个项目，不混（2026-11-27 用户补充：“不能把所有项目混在一个对话里，容易影响上下文”）：
     首页的 AI 开项或认准某个项目后，回复最后一行写“转到项目：<项目文件夹>”，程序核对是真项目（片子文件夹里、有 项目.json）后，
     把用户这句话带进那个项目自己的对话（一条“从首页转过来”，点“接着做这件事”才发给项目的 AI），首页给“进入项目”按钮；首页对话不因此能写那个项目。
 - 用哪个 AI、哪个模型：就是右上角／设置里选的（engine.chosen、model_of），每句话现读；用户不换，对话就不换（2026-11-27 用户定）。
-- 后台引擎、沙盒、钥匙代办都和“提交 AI”一样（engine.py）；Claude 加 --include-partial-messages，回复一个字一个字出来。
+- 后台引擎、权限（2026-11-30 起和本地一样，不再有沙盒和代办）都和“提交 AI”一样（engine.py）；Claude 加 --include-partial-messages，回复一个字一个字出来。
 - 整片导出、上传发布、定稿只认用户在页面上亲手点：对话里说“导出吧”“发布吧”“定稿”程序直接回一句并给“去那一栏”的按钮，不交给 AI；
-  万一 AI 自己去跑，对话的代办也不跑（thinkcut_broker.chat_policy），导出、上传的闸也照旧在程序里。删东西只能挪进回收站（bin/thinkcut_trash.py）。
+  万一 AI 自己去跑，程序入口也不跑（thinkcut_broker.enforce → chat_policy），导出、上传的闸也照旧在程序里。删东西只能挪进回收站（bin/thinkcut_trash.py）。
 - AI 要用户选：回复最后一行写“选项：A …｜B …”，页面上变成按钮，点了就当用户回了那句。
 - 拖文件进来：项目里直接放进 01_原始素材（materials.receive：同名不覆盖、大文件边收边写、半截不留，和文稿栏“素材”同一套、同一份 备料.json），
   再把放在哪告诉 AI；首页对话不收文件（放素材是项目里的事）。用户说了文件在哪：AI 用 workbench <项目> --add-material 路径（同一套规矩）。
@@ -29,6 +29,11 @@
   · 插话：AI 在回复时，点“插话”现在就把这句送进去。Claude Code 真插进正在跑的这一轮（--input-format stream-json，它跑完手上这个工具就看到）；
     Codex 没法往正在跑的一轮里送话：停下这一轮、接着同一条会话把这句话发给它（做过的事它都记得），页面上写明是“停下重跑”。
   · 停止不卡（2026-11-30 用户：“停止它现在这个对话就卡死在这儿了”）：连 AI 起的命令一起结束（engine.kill），最多等几秒就把这一句标成“已停止”。
+- 以前的对话（0.3.1 栏目“开始做…”存的老对话，只读）：页面顶部钟表“以前的对话”列出来、点开看（archives / archive_get，只认程序起的名字）；做完的子任务也列在这里（workbench 合进来）。
+  0.3.1 那种“存档总对话、换新对话”的做法 0.3.2 撤了（2026-12-01 用户：“应该是并行，然后有一个总的会话来管理其他的子会话……封面本身可以独立于这些上下文来开始干，没必要占着整个上下文”）。
+- 子任务（2026-12-01，thinkcut/task.py）：长活各开一个子任务，每个是一段 kind='task' 的 Chat（自己的记录、会话号，不带总对话历史），同时跑；
+  项目的总对话里每个子任务一张卡片（role='task' 的记录 + state() 里的 tasks），做完总对话里出一句结果，并在总管 AI 下一句话里补上（task_news）。
+- 排队的“现在发”（send_now）：从队列拿出来当插话立刻送（Claude 真插进当前一轮；Codex 停下这一步带着这句接着做）；AI 没在忙就直接发。
 """
 import contextlib
 import json
@@ -43,6 +48,8 @@ from pathlib import Path
 from . import engine, slash
 
 FILE = '对话.json'
+ARCH = '对话存档'               # 新开一段时，旧的整段存这里（只读，页面能翻）
+ARCH_NAME = re.compile(r'^\d{6}-\d{6}-[0-9a-f]{6}$')
 ATTACH = '对话附件'              # 贴的图片放这段对话旁边的这个文件夹
 IMG_MAX = 20 * 1024 * 1024       # 一张图最大 20 MB
 IMG_EACH = 8                     # 一句最多带几张
@@ -51,6 +58,7 @@ QUEUE_MAX = 20
 KEEP = 300                       # 记录最多留多少条
 STEPS = 30                       # 每条回复的过程要点最多留几条
 OPT = re.compile(r'^\s*(?:选项|请选)[:：]\s*(.+?)\s*$')
+TASK_KINDS = ('封面', '动画', '导航条', 'B-roll', '简介标签', '其他')      # 子任务种类（task.py 的固定流程按它）
 FOCUS = re.compile(r'^\s*(?:转到|接到)项目[:：]\s*(.+?)\s*$')
 
 # 只认页面上亲手点的三件事：对话里说了，程序直接回一句（不交给 AI）。问问题（吗、怎么、哪……）照常交给 AI 回答。
@@ -106,8 +114,10 @@ def sniff(head):
 class Chat:
     """一段对话（一个项目一个；首页一个）。页面每半秒来拿一次 state()，说话 send()、停 stop()、清空 clear()。"""
 
-    def __init__(self, kind, file, workdir, writable, broker, sessions, *, job=None, roots=lambda: [], runner=None, alive=lambda: None, open_job=None, current=lambda: (None, None)):
+    def __init__(self, kind, file, workdir, writable, broker, sessions, *, job=None, roots=lambda: [], runner=None, alive=lambda: None, open_job=None, current=lambda: (None, None), attach=None, task=None):
         self.kind, self.file, self.job, self.roots, self.runner, self.alive, self.open_job, self.current = kind, Path(file), job, roots, runner, alive, open_job, current
+        self._attach, self.task = (Path(attach) if attach else None), task      # 子任务：贴的图和总对话放一处（attach）；task＝它的 Task（提示里要用）
+        self.tasks = None; self.on_end = None    # tasks：项目总对话的子任务管家（task.Tasks）；on_end(state)：每一句做完调一次（子任务用它更新卡片）
         self._workdir, self._writable, self.broker, self.sessions = workdir, writable, Path(broker), sessions
         self.lock = threading.RLock(); self.thread = None; self.proc = None; self.stopping = False
         self.live = None; self.restart = None; self.cur = None; self.waiter = None; self.cur_mid = None
@@ -161,7 +171,10 @@ class Chat:
         f = self.focus(); other = bool(self.runner and self.runner.busy())
         pd = self.material_project() if self.kind == 'project' else None
         busy = self.busy(); cur = engine.ENGINES.get((self.cur if busy else None) or eid)      # 正在跑的那个 AI；空着时看现在选的
-        return {'ok': True, 'kind': self.kind, 'busy': busy, 'other': other, 'messages': d['messages'][-120:], 'project': Path(pd).name if pd else '',
+        extra = {'tasks': self.tasks.cards()} if self.tasks else {}
+        if self.task: extra['task'] = self.task.card()
+        return {**extra, 'ok': True, 'kind': self.kind, 'busy': busy, 'other': other, 'messages': d['messages'][-120:], 'project': Path(pd).name if pd else '',
+                'title': d.get('title') or '', 'narch': self.narch(),
                 'queue': d.get('queue') or [], 'held': bool(d.get('queue')) and not busy and not other,
                 'inter': 'live' if cur and cur.live_input else 'restart',
                 'commands': slash.commands(eid),
@@ -181,7 +194,7 @@ class Chat:
         return out
 
     # ---------- 贴的图片 ----------
-    def attach_dir(self): return self.file.parent / ATTACH
+    def attach_dir(self): return self._attach or self.file.parent / ATTACH
 
     def save_image(self, name, stream, n):
         """页面传来的一张图（请求体就是图片）：认文件头、限大小，存成程序起的名字。返回 {file, name, size}。"""
@@ -223,13 +236,13 @@ class Chat:
 
     def material_project(self):
         """拖进来的文件放哪个项目：只有项目对话能放（放进这个项目）；首页对话不管某个项目里的事。"""
-        if self.kind == 'project':
+        if self.kind in ('project', 'task'):
             from . import board
             return board.project_dir(self.job)
         return None
 
     def material_job(self):
-        if self.kind == 'project': return self.job
+        if self.kind in ('project', 'task'): return self.job
         raise Oops('首页的对话只管首页（开项、找项目、存档这些）：放素材请进那个项目，在项目里的对话框拖进来')
 
     def send(self, text, files=None, images=None, mode='send'):
@@ -283,6 +296,28 @@ class Chat:
         def f(d):
             q = d.get('queue') or []; n = len(q); d['queue'] = [x for x in q if x.get('id') != qid]; return n - len(d['queue'])
         return {'removed': self.edit(f)}
+
+    def send_now(self, qid):
+        """排队条上的“现在发”（2026-12-01）：从队列里拿出这一条，AI 正在回复就当插话现在送进去；没在回复就直接发。"""
+        with self.lock:
+            other = bool(self.runner and self.runner.busy())
+            if other and not self.busy(): raise Oops('AI 正在处理你在栏目里提交的意见（同一条会话），没法插进去：它做完会按顺序自动发')
+            def f(d):
+                q = d.get('queue') or []; item = next((x for x in q if x.get('id') == qid), None)
+                if item: q.remove(item)
+                return item
+            item = self.edit(f)
+            if not item: raise Oops('这一条已经不在排队里了（可能刚发出去）：刷新看看')
+            text = item.get('text') or ''
+            try: files = self.check_files(item.get('files')); images = self.check_images(item.get('images'))
+            except Oops as e:
+                self.add(role='note', text=f'排队的一条没发出去：{e}'); return {'sent': None}
+            c = slash.classify(text, engine.chosen()) if text else {'kind': 'text'}
+            if c['kind'] == 'app': return self.app_command(c, text)
+            if self.busy():
+                if files: text = (text + '\n' if text else '') + '（ThinkCut：这句带的文件已经放进项目：' + '、'.join(x['path'] for x in files) + '）'
+                return {'now': item['id'], **self.interject(text, images, c)}
+            return {'now': item['id'], **self._start(text, files, images, c)}
 
     def next(self):
         """发队列里的第一条（自动接着发，或停了以后用户点“发下一条”）。没有就什么也不做。"""
@@ -386,42 +421,98 @@ class Chat:
             return n
         return {'cleared': self.edit(f)}
 
+    # ---------- 新开一段、旧的存档 ----------
+    def arch_dir(self): return self.file.parent / ARCH
+
+    def narch(self):
+        try: return sum(1 for p in self.arch_dir().glob('*.json') if ARCH_NAME.fullmatch(p.stem))
+        except OSError: return 0
+
+    def archives(self):
+        """以前的对话（新的在前）：[{id, title, started, ended, n}]。"""
+        out = []
+        for p in sorted(self.arch_dir().glob('*.json'), key=lambda q: (q.stat().st_mtime_ns, q.name), reverse=True):
+            if not ARCH_NAME.fullmatch(p.stem): continue
+            try: d = json.loads(p.read_text(encoding='utf-8'))
+            except (OSError, ValueError): continue
+            if not isinstance(d, dict): continue
+            out.append({'id': p.stem, 'title': d.get('title') or '普通对话', 'started': d.get('started') or '', 'ended': d.get('ended') or '', 'n': len(d.get('messages') or [])})
+        return {'ok': True, 'archives': out}
+
+    def archive_get(self, aid):
+        """翻看一段以前的对话（只读）：只认 对话存档 里程序起的名字。"""
+        aid = str(aid or '')
+        p = self.arch_dir() / f'{aid}.json'
+        if not ARCH_NAME.fullmatch(aid) or not p.is_file(): raise Oops('没有这段以前的对话')
+        try: d = json.loads(p.read_text(encoding='utf-8'))
+        except (OSError, ValueError): raise Oops('这段以前的对话读不了（文件坏了）') from None
+        return {'ok': True, 'id': aid, 'title': d.get('title') or '普通对话', 'started': d.get('started') or '', 'ended': d.get('ended') or '',
+                'messages': d.get('messages') or [], 'queue': d.get('queue') or []}
+
+    def why_busy(self):
+        """现在不能新开一段的原因（空串＝能开）。"""
+        if self.busy(): return 'AI 正在对话里回复：等它做完，或先在对话栏点“停止”'
+        if self.runner and self.runner.busy(): return 'AI 正在处理你在栏目里提交的意见：等它做完再点'
+        return ''
+
     # ---------- 后台跑 AI ----------
     def prompt(self, eid, text, files, cont=False):
         a = engine.ENGINES[eid]; skill = engine.SKILL; prog = engine.PROGRAM
         edit = engine.SCRIPT; proj = prog / 'projects' / 'bin' / 'project.py'; trash = prog / 'bin' / 'thinkcut_trash.py'
         tmp = (self.file.parent if self.kind == 'project' else self.workdir()) / 'tmp'      # 在工作目录里面：Claude 的 Write 只放行工作目录（2026-11-28）
         with contextlib.suppress(OSError): tmp.mkdir(parents=True, exist_ok=True)
+        habit = engine.habit_note(engine.workdir(self.job)) if self.kind == 'project' else engine.habit_note(ip=self.current()[0])
         common = f"""规矩（必须照做）：
 1. 先读要用的技能说明：项目（开项、整理素材、存档） {prog}/projects/skills/thinkcut-project/SKILL.md，剪辑 {skill}/SKILL.md。{engine.HELPERS_NOTE}
 2. 加素材：用户说了文件在哪，python3 "{edit}" workbench "<项目文件夹>" --add-material "路径1" "路径2"（复制进 01_原始素材，同名不覆盖、半截不留），再按 thinkcut-project 的规矩整理（分 A roll／B roll／音乐、改规范名字、登记素材清单、materials-check）。用户拖进来的文件程序已经放进 01_原始素材，下面会列出来。
 3. 只认用户在页面上亲手点的：整片导出、上传／发布（蚁小二）、定稿、确认（可以／选这个／采纳）。用户在对话里要求这些，你不做，告诉他去哪一栏点哪个按钮。
-4. 不永久删除任何东西（不用 rm）：要挪走就 python3 "{trash}" 路径，挪进回收站。不读、不打印、不改钥匙和密钥。命令不联网；豆包识别／合成、要连达芬奇的、生图、project.py 这些我们自己的程序照常运行，会自动交给审片台代办。
+4. {engine.keep_rules()}
 5. 要用户选：回复最后单独一行写“选项：A 的说法｜B 的说法｜C 的说法”（每项是用户点了就会回你的那句话，写成大白话）。
-6. 一条命令只做一件事：不要用 cd、&&、;、| 把几条拼在一起（工作目录已经是对的；拼起来的命令会被权限规则拒绝），路径写完整。
+6. 路径写完整（工作目录已经是对的）。连达芬奇的命令一条做完再跑下一条，不放后台同时跑。
 7. 用中文大白话、简短，先说结果；运行命令时附的 description 也用中文（会显示在过程要点里）。临时文件放 {tmp}。
 8. {engine.LANG}
 9. {engine.tools_note(tmp)}
 10. {engine.nav_note()}
-11. 用户问进度（“到哪一步了”“还差什么”“现在什么情况”）：先现查再答，不凭前面对话的记忆——项目里：python3 "{edit}" workbench "<项目的审片台数据文件夹>" --list 看各栏待办，ls 看 01_原始素材 里现在有什么，有剪辑工程（job.json）的再 python3 "{edit}" status；首页：看各项目的 项目.json 和文件夹。然后按“做完的／等你的／下一步”三块说（2026-11-29 QA走查：素材已经放进来了，AI 凭记忆答“还没放”）。"""
-        if self.kind == 'project':
+12. 用户问进度（“到哪一步了”“还差什么”“现在什么情况”）：先现查再答，不凭前面对话的记忆——项目里：python3 "{edit}" workbench "<项目的审片台数据文件夹>" --list 看各栏待办，ls 看 01_原始素材 里现在有什么，有剪辑工程（job.json）的再 python3 "{edit}" status；首页：看各项目的 项目.json 和文件夹。然后按“做完的／等你的／下一步”三块说（2026-11-29 QA走查：素材已经放进来了，AI 凭记忆答“还没放”）。
+13. {habit}"""
+        if self.kind == 'task':
             from . import board
             pd = board.project_dir(self.job) or self.job.dir
+            t = self.task
+            head = f"""你是 ThinkCut · 思刻 的 AI 助手（{a.name}），现在是项目「{Path(pd).name}」的一个子任务：「{t.title if t else '子任务'}」。项目文件夹 {pd}，审片台数据 {self.job.dir}。
+子任务是独立开的一段：用户和总管 AI 的总对话在别处，你看不到它的历史，也不需要——要用的都从项目文件里读；你做完最后说的那句话会转告总对话。
+同一时间可能有别的子任务在做这个项目的别的活（封面、动画、导航条、B-roll……）：只做你这一件，不动别的栏目的东西。写达芬奇的命令、渲染会自动排队（打印“排队等它做完”是正常的：别中断、别换办法绕，等它接着跑）。
+用户可能点开这个子任务看你做事、插话、排队补充要求，照他新说的调整。做完用一两句中文大白话说结果、要用户去哪一栏看什么。
+审片台命令：python3 "{edit}" workbench "{self.job.dir}" <参数>（读各栏意见 --list、发布、回复都用它）。
+{engine.decided_note(pd, self.job.dir)}"""
+        elif self.kind == 'project':
+            from . import board
+            pd = board.project_dir(self.job) or self.job.dir
+            decided = engine.decided_note(pd, self.job.dir)
             head = f"""你是 ThinkCut · 思刻 的 AI 助手（{a.name}）。用户在审片台的对话框里跟你说话，你说的话会一边出一边显示给他。
 这段对话属于项目「{Path(pd).name}」（项目文件夹 {pd}，审片台数据 {self.job.dir}），和用户在栏目里点“提交 AI”是同一条会话：前面做过的事你都记得。
 这段对话只管这个项目：不读、不动别的项目的文件，也不聊别的项目（用户问别的项目或要开新项目，请他回首页的对话说）。这个项目里各栏的事你都能串起来管：文稿（口播文案）、口播精剪、动画、审片、封面、发布。
-审片台命令：python3 "{edit}" workbench "{self.job.dir}" <参数>（读各栏意见 --list、发布、回复、交文稿改写建议 --rewrite 都用它）；这个项目能写的只有项目文件夹和临时目录。"""
+审片台命令：python3 "{edit}" workbench "{self.job.dir}" <参数>（读各栏意见 --list、发布、回复、交文稿改写建议 --rewrite 都用它）。
+你是这个项目的总管：长活（做封面、做动画、出章节导航条、配 B-roll、写发布的简介和标签）开成子任务并行做，不占这段对话：python3 "{edit}" task start <种类> "<要求>" --dir "{self.job.dir}"（种类：{'、'.join(TASK_KINDS)}）。
+子任务是独立的后台 AI，不带这段对话的历史、只读项目文件，所以“要求”写清用户要什么、要注意什么（没特别要求就写“按固定流程做”）。用户说“封面和导航条一起做”“这几件同时做”就各开一个，开完一句话告诉用户开了哪几个、进度看对话里的卡片；开了的活你自己不要再做一遍。
+看子任务进度：python3 "{edit}" task list --dir "{self.job.dir}"。子任务做完，结果会在用户下一句话里告诉你。用户说的是小事（改个字、问进度）就自己直接做，不开子任务。
+{decided}"""
         else:
             roots = '、'.join(str(r) for r in self.roots()) or '（没找到）'; ip, here = self.current()
             where = f' --root "{here}"' + (f' --ip "{ip}"' if ip else '') if here else ''
             head = f"""你是 ThinkCut · 思刻 的 AI 助手（{a.name}）。用户在首页的对话框里跟你说话（不在某个项目里），你说的话会一边出一边显示给他。
 放项目的文件夹（各个 IP）：{roots}。项目文件夹里有 项目.json；做完的在 finish/ 里。
-这段对话专门管首页：开项、在项目之间查找和比较、看哪些项目在等用户、存档、移到 finish 这些跨项目的事。你在这里只能读项目文件，不能写任何项目文件夹（开项、存档交给代办里的 project.py）。
+这段对话专门管首页：开项、在项目之间查找和比较、看哪些项目在等用户、存档、移到 finish 这些跨项目的事。你在这里只读项目文件，不用 Write／Edit 改任何项目文件夹（开项、存档用 project.py；首页对话里程序只让跑 project.py、挪进回收站、IP 配置和素材库这几个）。
 首页现在看的是 IP「{ip or '默认'}」，项目在 {here or roots}。
-开项：python3 "{proj}" init "6 位编号 题目"{where}（编号用今天的日期 {time.strftime('%y%m%d')}，撞号程序自动顺延；建好文件夹和达芬奇库；它会交给审片台代办跑，打印出项目文件夹）。存档、整理检查也用 python3 "{proj}" <命令> "<项目文件夹>"。
+开项：python3 "{proj}" init "6 位编号 题目"{where}（编号用今天的日期 {time.strftime('%y%m%d')}，撞号程序自动顺延；建好文件夹和达芬奇库，打印出项目文件夹）。存档、整理检查也用 python3 "{proj}" <命令> "<项目文件夹>"。
 要动哪个项目，先说清楚是哪个（拿不准就用“选项：”让用户挑）。某一个项目里面的事（加素材、整理素材、文稿、口播精剪、动画、审片、封面、发布）不在首页做，免得几个项目混在一段对话里：开项以后、或认准是哪个项目以后，在回复最后单独一行写“转到项目：<项目文件夹完整路径>”，程序会把用户这句话带进那个项目自己的对话，用户点“进入项目”就在那边接着做。"""
         system = head + '\n' + common + '\n用户的话可能以斜杠命令开头（如 /goal、/thinkcut:thinkcut-project）：那是用户要用这个命令，照命令做，规矩照旧。'
         lines = [text or '（没写字，只放了文件）']
+        seen = self.__dict__.setdefault('_habit', {})           # 接着的会话只认第一轮的系统提示（2026-11-30 实测 Claude --resume）：经验中途变了（或服务重启过不知道它看到的是哪版），在这句话里补一次
+        if self.sessions.get(eid) and seen.get(eid) != habit: lines.append('（ThinkCut：用户采纳的经验刚更新，固定规矩里“我的经验”那条以这一版为准：' + habit + '）')
+        seen[eid] = habit
+        if self.tasks:                                          # 子任务的结果（做完、出错）补给总管 AI；还在做的列一下
+            lines += self.tasks.news_for_prompt()
         if files:
             pd = self.material_project()
             lines.append(f'（ThinkCut：用户拖进来的文件，程序已经放进项目「{Path(pd).name}」：）')
@@ -447,6 +538,8 @@ class Chat:
         finally:
             self.live = None
             self.alive()
+            if self.on_end:
+                with contextlib.suppress(Exception): self.on_end(state)
             if state == '完成' and self.thread is me and (self.load().get('queue')):      # 这一句好好做完了：接着发排队的下一条
                 self._wait_then_next(lambda: me.is_alive() or (self.runner and self.runner.busy()))
 
@@ -534,7 +627,7 @@ class Chat:
         argv, new = a.command(exe, msg, self.workdir(), session, self.writable(), engine.model_of(eid), stream=True, system=system, images=() if live else images, live=live)
         lv = engine.Live(a, engine.with_images(msg, images) if images else msg) if live else None
         if new: self.sessions.put(eid, new)
-        log = self.file.parent / 'AI记录' / f'{time.strftime("%Y%m%d-%H%M%S")}-对话-{eid}.jsonl'
+        log = self.file.parent / 'AI记录' / f'{time.strftime("%Y%m%d-%H%M%S")}-{"子任务" if self.kind == "task" else "对话"}-{eid}.jsonl'
         self.last_log = log
         got = {'final': '', 't': 0.0, 'live': '', 'compact': ''}
 
@@ -552,6 +645,8 @@ class Chat:
             elif kind == 'delta': got['live'] += val; flush()
             elif kind == 'say':
                 got['final'] = val; got['live'] = ''
+                if lv and engine.english(val) and not got.get('nudged'):          # 中途说了英文：送一句提醒进去（2026-12-01），一轮只提醒一次
+                    got['nudged'] = lv.say(engine.ZH_NUDGE)
                 def f(m):
                     if m.get('text'): m.setdefault('steps', []).append({'at': now(), 'kind': 'say', 'text': engine.first_line(m['text'], 140)})
                     m['text'] = val; m['live'] = ''; m['said'] = True
@@ -561,12 +656,14 @@ class Chat:
             elif kind == 'heard' and val.startswith('（用户在你干活时插了一句话'):
                 self._step(mid, 'AI 看到了你插的话', kind='inter')
             elif kind == 'final': got['final'] = val
-        self.workdir().mkdir(parents=True, exist_ok=True); self.broker.mkdir(parents=True, exist_ok=True)
+        self.workdir().mkdir(parents=True, exist_ok=True)
         def keep(p):
             self.proc = p
             if self.stopping: engine.kill(p)          # 起来之前用户已经点了停止
         self.proc = None; self.live = lv
-        code, err, tail = engine.run_once(a, argv, self.workdir(), a.env(exe, self.job, self.broker), log, on, keep, live=lv)
+        env = a.env(exe, self.job, {'home': 'home', 'task': 'task'}.get(self.kind, 'chat'))      # 导出、上传在程序入口拦（子任务另外能写简介标签：thinkcut_broker.task_policy）
+        if self.task: env.update(self.task.env())                                  # 子任务：等达芬奇／等渲染时写个记号（卡片上显示）
+        code, err, tail = engine.run_once(a, argv, self.workdir(), env, log, on, keep, live=lv)
         self.live = None
         if code is None: return '出错', engine.humane(eid, err), ''
         if self.stopping: return '已停止', '', got['final']

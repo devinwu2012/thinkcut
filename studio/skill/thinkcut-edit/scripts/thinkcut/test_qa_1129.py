@@ -261,7 +261,11 @@ class Page(TC.Base):
         self.ok('/api/nav/add'); s = self.wait_done(); self.assertEqual([m for m in s['messages'] if m['role'] == 'me'][-1]['text'], W.ASK_NAV)
         wj(nav, {'segments': [{'chapter': 'a', 'title': '开头', 'label': '开头', 'start': 0, 'end': 10}, {'chapter': 'b', 'title': '收尾', 'label': '收尾', 'start': 10, 'end': 30}]})
         self.assertEqual(self.data()['navbar'], {'state': 'draft', 'n': 2}); self.assertFalse(self.req('/api/nav/add', {})[1]['ok'])
-        self.ok('/api/nav/render'); s = self.wait_done(); self.assertEqual([m for m in s['messages'] if m['role'] == 'me'][-1]['text'], W.ASK_NAV_RENDER)
+        tid = self.ok('/api/nav/render')['task']                             # 2026-12-01 起出条是长活：开“出章节导航条”子任务
+        t0 = time.time()
+        while self.srv.tasks.get(tid).chat.busy() and time.time() - t0 < 30: time.sleep(0.2)
+        me = [m for m in self.srv.tasks.get(tid).chat.load()['messages'] if m['role'] == 'me'][-1]; self.assertIn(W.ASK_NAV_RENDER, me['sent'])
+        self.srv.tasks.get(tid).edit(lambda m: m.update(state='做完'))
         f = self.job.dir / '合成' / '导航' / '导航整帧.mov'; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b'x')
         self.assertEqual(self.data()['navbar'], {'state': 'made', 'n': 2}); self.assertFalse(self.req('/api/nav/render', {})[1]['ok'])
 
@@ -338,12 +342,13 @@ class LiteUpgrade(unittest.TestCase):
 
 class Misc(unittest.TestCase):
     def test_claude_may_write_project_after_cd(self):
-        """后台 Claude 写文件按完整路径也放行：只按“./”放行时，AI cd 到子文件夹以后写项目里别处全被拒（真 Claude Code 复现过）。"""
+        """后台 Claude 写文件不按“./”限（2026-11-29 QA：cd 到子文件夹以后写项目里别处被拒）；2026-11-30 起 Write、Edit 整个放行（和本地一样），只拒程序文件夹。"""
         tmp = Path(tempfile.mkdtemp()).resolve(); self.addCleanup(shutil.rmtree, tmp, True)
         argv, _ = engine.ENGINES['claude'].command('claude', '话', tmp, None, [tmp, tmp / '02_制作', tmp])
         allow = argv[argv.index('--allowedTools') + 1:argv.index('--disallowedTools')]
-        self.assertIn('Edit(./**)', allow); self.assertIn(f'Edit(/{tmp}/**)', allow); self.assertIn(f'Edit(/{tmp}/02_制作/**)', allow)
-        self.assertEqual(len([x for x in allow if x.startswith('Edit(//')]), 2)          # 只有给的这几个文件夹，不重复
+        self.assertIn('Write', allow); self.assertIn('Edit', allow); self.assertFalse(any(x.startswith('Edit(') for x in allow))
+        deny = argv[argv.index('--disallowedTools') + 1:]
+        self.assertIn(f'Edit(/{engine.PROGRAM}/**)', deny)
 
     def test_folder_goes_into_same_named_empty_folder(self):
         """按路径复制整个文件夹：项目里有同名的空文件夹（新项目自带空的 A roll、B roll）就放进它，不另起“A roll (2)”；已经有东西的照旧另起，不覆盖。"""

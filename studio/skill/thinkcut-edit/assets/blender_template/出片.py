@@ -282,4 +282,5 @@ def main():
 
 if __name__ == '__main__':
     sys.path.insert(0, str(SKILL.parents[2] / 'bin')); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办（2026-11-26）
-    main()
+    from thinkcut.common import render_slot      # noqa: E402  后台 AI 里过渲染闸门（2026-12-01 子任务并行）
+    with render_slot('Blender 出片'): main()

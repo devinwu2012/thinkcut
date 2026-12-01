@@ -45,14 +45,14 @@ Until fully automatic editing truly arrives, ThinkCut exists to turn your Think 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/local-ai-dark.png">
-  <img alt="The AI runs locally: ThinkCut hands your comments to Claude Code or Codex on the same Mac; the commands it runs are sandboxed to the project folder; usage comes from your own subscription." src="docs/images/local-ai-light.png" width="880">
+  <img alt="The AI runs locally: ThinkCut hands your comments to Claude Code or Codex on the same Mac; it runs commands and edits the project the same way it does in your terminal; usage comes from your own subscription." src="docs/images/local-ai-light.png" width="880">
 </picture>
 
-**The AI never gets the keys.** API keys for speech recognition (Doubao) and the publishing tool (Yixiaoer) live in the macOS Keychain. When the AI needs transcription, TTS, a draft upload or DaVinci Resolve, it files a request and ThinkCut runs it, returning only the result.
+**Keys stay private.** API keys for speech recognition (Doubao) and the publishing tool (Yixiaoer) live in the macOS Keychain and are read by ThinkCut's own programs. The AI is told never to print, repeat or write them down (Claude Code also blocks key-reading commands); keys can only be changed in Settings.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/keys-dark.png">
-  <img alt="Keys stay out of reach: the sandboxed AI cannot read the Keychain or reach the network; ThinkCut runs an allow-listed program on its behalf and returns only the result." src="docs/images/keys-light.png" width="880">
+  <img alt="Keys stay private: they live in the Keychain and ThinkCut's own programs read them; the AI does not print or repeat them." src="docs/images/keys-light.png" width="880">
 </picture>
 
 ## What it does
@@ -160,8 +160,8 @@ Press **⌘K** for the chat sidebar. On a project it shares the project's sessio
 ## Security
 
 - **Two gates only you can open:** exporting the full video (finalize the Review column) and publishing (you press publish in Yixiaoer; ThinkCut only saves drafts and blocks publish commands).
-- **Sandboxed AI:** the background AI can write only to the project folder and temp; its commands have no network (Claude Code's built-in sandbox; Codex with network off); no permission-bypass flags. The DaVinci Resolve MCP is available behind a guard: rendering/exporting, deleting, switching projects and installing plugins are blocked, and it won't write while another session is writing to Resolve.
-- **Keys stay out of reach:** keys live in the Keychain and the AI's environment can't read them. ThinkCut runs allow-listed programs on its behalf, limited to the project folder, scrubbing keys from output.
+- **Background AI works like your terminal session:** the background Claude Code / Codex can run commands, write files and use the network, and drives ThinkCut's programs and DaVinci Resolve directly — but it cannot click “OK”, “Final” or “Accept” for you. The DaVinci Resolve MCP is available behind a guard: rendering/exporting, deleting, switching projects and installing plugins are blocked, and it won't write while another session is writing to Resolve.
+- **Keys stay private:** keys live in the Keychain and are read by ThinkCut's programs; the AI must not print or repeat them, and deletions only go to the recycle bin.
 - **Your files stay local:** source footage is never modified; hand edits in Resolve are never overwritten; deleting a project moves it to a recycle folder.
 
 ## Folder names

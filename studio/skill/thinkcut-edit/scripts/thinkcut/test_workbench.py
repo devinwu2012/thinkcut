@@ -397,6 +397,74 @@ class TidyTests(unittest.TestCase):
         with self.assertRaisesRegex(W.Oops, '正在播放'): px.tidy([], True)                               # 还卡着：连探都不探
         self.assertEqual(len(px.conn.sent), 1)
 
+    def test_unknown_lines_asked_on_page_then_drop_or_keep(self):
+        """不认识的线（2026-12-01 用户：“如果他发现有不是他的时间线应该问我是否删除”）：不删、页面问；收走＝先存 DRT 再删，留着＝以后不再问；都只认页面上点的。"""
+        self.p.tls.append(TLine('别人建的线'))
+        out = self.dv.tidy(self.dv.names(), True)
+        self.assertEqual(out['ask'], ['我自己的线', '别人建的线']); self.assertIn('别人建的线', self.p.names())
+        self.assertEqual(W.tl_ask(self.job), ['我自己的线', '别人建的线'])
+        srv = W.make_server(self.job, 0, self.dv); base = f'http://127.0.0.1:{srv.server_address[1]}'
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        def post(p, body, page=True):
+            h = {'Content-Type': 'application/json', **({'Origin': base, 'Sec-Fetch-Site': 'same-origin', 'Cookie': W.cookie_header(base)} if page else {})}
+            try:
+                with urllib.request.urlopen(urllib.request.Request(base + p, json.dumps(body).encode(), h)) as r: return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+        try:
+            self.assertEqual(post('/api/tl/drop', {'names': ['别人建的线']}, page=False)[0], 403)              # AI、curl 不能替用户点
+            saved = self.p.saved
+            code, r = post('/api/tl/drop', {'names': ['别人建的线', self.MAIN]})                                 # 主线不在待问名单里：不动
+            self.assertEqual((code, r['gone']), (200, ['别人建的线'])); self.assertEqual(self.p.saved, saved + 1)
+            self.assertNotIn('别人建的线', self.p.names()); self.assertIn(self.MAIN, self.p.names())
+            self.assertTrue(any('别人建的线' in x.name for x in self.old.glob('*.drt')))
+            code, r = post('/api/tl/keep', {'names': ['我自己的线']}); self.assertEqual((code, r['kept']), (200, ['我自己的线']))
+            self.assertEqual(W.tl_ask(self.job), []); self.assertIn('我自己的线', self.p.names())
+            self.assertEqual(self.dv.tidy(self.dv.names(), True)['ask'], [])                                    # 留着的以后不再问
+            self.assertFalse(post('/api/tl/keep', {'names': ['我自己的线']})[1]['ok'])                          # 没有要问的了
+        finally:
+            srv.shutdown(); srv.server_close()
+
+    def test_check_on_open_is_read_only_and_throttled(self):
+        """打开审片台就查（2026-12-01：以前只在后台 AI 做完一轮后更新提示）：只读名字、只写记录，不切不删不存；60 秒内不重复；AI 在干活、工程不对都不查不报错。"""
+        self.p.tls.append(TLine('别人建的线')); before = (self.p.names(), self.p.cur.name, self.p.saved)
+        self.assertEqual(self.dv.check_tl(), ['我自己的线', '别人建的线'])                                   # MCP 备份、修音线、主线都不问
+        self.assertEqual((self.p.names(), self.p.cur.name, self.p.saved), before); self.assertIsNone(resolve._held)   # 一条都没动、没拿写入锁
+        self.assertEqual(W.tl_ask(self.job), ['我自己的线', '别人建的线'])
+        self.p.tls = [t for t in self.p.tls if t.name != '别人建的线']
+        srv = W.make_server(self.job, 0, self.dv); base = f'http://127.0.0.1:{srv.server_address[1]}'
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        def post(page=True):
+            h = {'Content-Type': 'application/json', **({'Origin': base, 'Sec-Fetch-Site': 'same-origin', 'Cookie': W.cookie_header(base)} if page else {})}
+            try:
+                with urllib.request.urlopen(urllib.request.Request(base + '/api/tl/check', b'{}', h)) as r: return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+        try:
+            self.assertEqual(post(page=False)[0], 403)
+            code, r = post(); self.assertEqual((code, r['checked'], r['ask']), (200, True, ['我自己的线']))      # 用户在达芬奇里删了那条：提示跟着变
+            self.p.tls.append(TLine('又一条'))
+            r = post()[1]; self.assertEqual((r['checked'], r['ask']), (False, ['我自己的线']))                    # 60 秒内不重复查
+            self.addCleanup(setattr, W, 'TL_CHECK_EVERY', W.TL_CHECK_EVERY); W.TL_CHECK_EVERY = 0             # （相当于过了 60 秒）
+            srv.runner.busy = lambda: True
+            r = post()[1]; self.assertEqual((r['checked'], r['ask']), (False, ['我自己的线']))                    # 后台 AI 在干活：它新建的线还没收，不查
+            srv.runner.busy = lambda: False
+            self.assertEqual(srv.check_tl(), {'checked': True, 'ask': ['我自己的线', '又一条']})
+            self.p.GetName = lambda: '别的工程'
+            self.assertEqual(srv.check_tl(True)['checked'], False)                                              # 开着别的工程：不查、不报错
+        finally:
+            srv.shutdown(); srv.server_close()
+        self.assertEqual(self.p.saved, 0)
+
+    def test_proxy_check_skips_while_playing(self):
+        class Conn:
+            def __init__(s): s.sent = []
+            def send(s, x): s.sent.append(x)
+            def poll(s, t=0): return False
+        class Alive:
+            def is_alive(s): return True
+        px = W.DVProxy(self.job); px.p, px.conn = Alive(), Conn(); px.LIMIT = dict.fromkeys(px.LIMIT, 0)
+        with self.assertRaisesRegex(W.Oops, '正在播放'): px.check_tl()
+        self.assertEqual([x[0] for x in px.conn.sent], ['names'])
+
     def test_used_mcp(self):
         log = self.tmp / 'a.jsonl'; log.write_text('{"name": "mcp__davinci-resolve__timeline"}', encoding='utf-8')
         self.assertTrue(W.used_davinci_mcp(log)); log.write_text('{"name": "Bash"}', encoding='utf-8')

@@ -1,5 +1,6 @@
 """Direct Resolve SDK writes, guarded by project identity; no MCP wrappers."""
 from pathlib import Path
+import re
 import time
 from .connect import find_timeline
 from .ledger import equal
@@ -10,6 +11,12 @@ SETTINGS = ('timelineFrameRate', 'timelineResolutionWidth', 'timelineResolutionH
             'timelineDropFrameTimecode')
 REOPEN_TRIES = 4           # 保存关闭后重开工程：第一次没开成再试 3 次
 REOPEN_WAIT_SECONDS = 2    # 每次之间等一小会儿（达芬奇刚关完工程，可能还没缓过来）
+
+
+def short_name(name):
+    """派生线名字里用的原线简称：去掉主线名里对用户没意义的“主线_日期_哈希”（2026-12-01 用户：“尽量名字短一些”）。
+    v4_主线_1201-2111(_哈希) → v4；v4_审核_1201-2111 → v4_审核；别的名字原样。"""
+    return re.sub(r'_(主线_)?\d{4}-\d{4}(\d{2})?(_[0-9a-f]{4})?$', '', name) or name
 
 
 def objects(timeline, kind=None):

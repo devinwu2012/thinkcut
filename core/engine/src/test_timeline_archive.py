@@ -14,6 +14,24 @@ class TimelineNamingTests(unittest.TestCase):
         self.assertEqual((final, srt), (prepare.NAME + '_主线_1006-2251_abcd', final + '.srt'))
         self.assertEqual(base, prepare.NAME + '_无字幕_abcdef123456')
 
+    def test_short_main_name_without_hash(self):
+        """2026-12-01：主线名去掉哈希（v4_主线_1201-2111）；同一分钟又存一版加秒；老名字照样认。"""
+        final, base, srt = prepare.timeline_names('abcdef123456', {'version': 'mvp-v3', 'timeline_label': '1201-2111'})
+        self.assertEqual((final, srt), (prepare.NAME + '_主线_1201-2111', final + '.srt'))
+        self.assertEqual(prepare.timeline_names('abcdef123456', {'version': 'mvp-v3', 'timeline_label': '1201-211130'})[0], prepare.NAME + '_主线_1201-211130')
+        for label in ('1201-2111', '1201-211130', '1006-2251_abcd'):
+            name = prepare.NAME + '_主线_' + label
+            self.assertTrue(importer.MAIN_TIMELINE.fullmatch(name), name); self.assertTrue(importer.AI_TIMELINE.fullmatch(name + '_未完成_abcdef'), name)
+            self.assertTrue(importer.ANY_MAIN.fullmatch('v4_主线_' + label), label)
+        import datetime, pathlib
+        with tempfile.TemporaryDirectory() as t:
+            now = datetime.datetime(2026, 12, 1, 21, 11, 30)
+            self.assertEqual(prepare.main_label(t, now), '1201-2111')
+            pkg = pathlib.Path(t) / 'p1'; pkg.mkdir(); (pkg / 'delivery_manifest.json').write_text(json.dumps({'timeline_label': '1201-2111'}))
+            self.assertEqual(prepare.main_label(t, now), '1201-211130')                       # 同一分钟已有一版：加秒，名字不撞
+            (pkg / 'delivery_manifest.json').write_text(json.dumps({'timeline_label': '1201-2111_abcd'}))
+            self.assertEqual(prepare.main_label(t, now), '1201-211130')                       # 老包带哈希也算撞
+
     def test_older_packages_keep_their_names(self):
         final, base, _ = prepare.timeline_names('abcdef123456', {'version': 'mvp-v2'})
         self.assertEqual((final, base), (prepare.NAME + '_紧剪_abcdef123456_含字幕', prepare.NAME + '_紧剪_abcdef123456_无字幕'))

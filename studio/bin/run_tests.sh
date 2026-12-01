@@ -336,6 +336,13 @@ r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thi
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], 'QA 走查 2026-11-29（thinkcut/test_qa_1129.py：达芬奇工程或时间线不对就不播不跳、切到审核线先保存、换口播后审核线要重建、章节导航条入口、“时间线”指章节导航条写进两处提示、按空格小服务不进程序坞）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
 r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_chat'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], 'AI 对话侧栏测试（thinkcut/test_chat.py：替身 AI 走通首页开项→接到新项目、拖入素材登记、说路径放素材、存档走代办、停止、提问选项、导出发布定稿被拦、和提交 AI 共用会话不同时跑、未登录、记录和清空）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
+# 2026-11-30 用户要：我的经验（每个人迭代自己的 ThinkCut）
+r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_experience'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '我的经验测试（thinkcut/test_experience.py：审片台复盘候选逐条采纳只收页面的、复盘那句话不被闸拦、采纳后提交 AI 和对话侧栏的提示都带上经验、首页我的经验加改停用删恢复导入导出）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
+r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_colstart'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '栏目开始按钮测试（thinkcut/test_colstart.py：封面栏、动画栏没开始才有“开始做…”、点了开子任务、总对话忙时也能点、发的话不被闸拦、0.3.1 的老对话只读翻看）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
+r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_task'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '子任务并行测试（thinkcut/test_task.py：栏目按钮／发布栏／总管命令开子任务不动总对话、并发上限和排队、同种不重开、卡片状态（等达芬奇／等渲染／等你看／出错）、结果告诉总对话、子任务里插话和“现在发”、渲染闸门、达芬奇写入锁排队、收时间线最后一个才收、英文进度）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_animclip'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '动画栏带口播播放测试（thinkcut/test_animclip.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
 # 2026-11-25 发布前 QA 的后台问题：口令只在 HttpOnly cookie、job.json 现读、闲置退出和端口回收、坏文件能恢复、发布卡住能撤回、新建加锁去重、撤销回原 IP、长题目、编号不重用

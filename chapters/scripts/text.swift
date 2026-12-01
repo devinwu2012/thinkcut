@@ -36,8 +36,9 @@ for row in spec["rows"] as! [[String: Any]] {
         }
         for item in row["labels"] as! [[String: Any]] {
             let text = item["text"] as! String, state = item["state"] as! String, on = state == "current"
-            if text.isEmpty { continue }
-            guard let font = NSFont(name: style[on ? "font_title" : "font_question"] as! String, size: CGFloat(bar["font"] as! Int)) else { fail("找不到字体") }
+            let clip = item["clip"] as? Bool ?? false      // 聚焦放大：没轮到的章太窄时压到下限后裁掉超出这一段的部分
+            if text.isEmpty || (clip && (item["w"] as! Int) <= 0) { continue }
+            guard let font = NSFont(name: style[on ? "font_title" : "font_question"] as! String, size: CGFloat(item["font"] as? Int ?? bar["font"] as! Int)) else { fail("找不到字体") }
             var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color(state == "future" ? "label_dim" : "foreground")]
             let sh = bar["shadow"] as! [String: Any], shadowAlpha = (sh["alpha"] as! NSNumber).doubleValue
             if shadowAlpha > 0 {      // 半透明／透明底：字下面垫一层暗影，亮画面上也看得清
@@ -48,13 +49,16 @@ for row in spec["rows"] as! [[String: Any]] {
                 attrs[.shadow] = shadow
             }
             let str = NSAttributedString(string: text, attributes: attrs)
-            let size = str.size(), top = CGFloat(bar["label_top"] as! Int), line = CGFloat(bar["line"] as! Int)      // line 由 Python 按 validate 同一个系数算好
+            let size = str.size(), top = CGFloat(item["top"] as? Int ?? bar["label_top"] as! Int), line = CGFloat(item["line"] as? Int ?? bar["line"] as! Int)      // line 由 Python 按 validate 同一个系数算好；聚焦放大时每个标签各给各的
             let boxW = CGFloat(item["w"] as! Int), lx = CGFloat(item["x"] as! Int)      // 标签左对齐在这一段的起点
             var squeeze: CGFloat = 1      // 放不下就横向压窄（字高不变）；压到下限还放不下才报错
             if size.width > boxW { squeeze = (boxW - CGFloat(bar["pad"] as! Int)) / size.width }
-            if squeeze < CGFloat((bar["squeeze_min"] as! NSNumber).doubleValue) - 0.000001 { fail("短标签超宽（压窄到下限也放不下），请换短一点的词：\(text)") }
+            let smin = CGFloat((bar["squeeze_min"] as! NSNumber).doubleValue)
+            if clip && squeeze < smin { squeeze = smin }
+            if squeeze < smin - 0.000001 { fail("短标签超宽（压窄到下限也放不下），请换短一点的词：\(text)") }
             if size.height > line || top + line > CGFloat(height) { fail("导航高度不足，短标签放不下") }
             NSGraphicsContext.saveGraphicsState()
+            if clip { NSBezierPath(rect: NSRect(x: lx, y: 0, width: boxW, height: CGFloat(height))).addClip() }
             if squeeze < 1 {
                 let t = NSAffineTransform(); t.translateX(by: lx, yBy: 0); t.scaleX(by: squeeze, yBy: 1); t.translateX(by: -lx, yBy: 0); t.concat()
             }

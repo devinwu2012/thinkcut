@@ -45,14 +45,14 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/local-ai-dark.png">
-  <img alt="AI 在你的 Mac 上：ThinkCut 把意见交给本机的 Claude Code 或 Codex，AI 跑的命令在沙盒里，只能写这个项目文件夹；用的是你自己会员账号的额度。" src="docs/images/local-ai-light.png" width="880">
+  <img alt="AI 在你的 Mac 上：ThinkCut 把意见交给本机的 Claude Code 或 Codex，AI 和你在终端里用的一样直接跑命令、改项目；用的是你自己会员账号的额度。" src="docs/images/local-ai-light.png" width="880">
 </picture>
 
-**钥匙不交给 AI。** 豆包语音、蚁小二的 Key 存在这台 Mac 的钥匙串里；AI 要识别、配音、存草稿、连达芬奇时交一张单子，由 ThinkCut 替它跑，只把结果交回去。
+**钥匙不外传。** 豆包语音、蚁小二的 Key 存在这台 Mac 的钥匙串里，由 ThinkCut 的程序自己读；AI 被要求不打印、不转述、不写进文件，改 Key 只能在设置页里改。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/keys-dark.png">
-  <img alt="钥匙不交给 AI：沙盒里的 AI 读不到钥匙串、命令不能联网；它把单子交给 ThinkCut 代办，ThinkCut 从钥匙串取 Key 去调用豆包语音、蚁小二、达芬奇，只把结果交回。" src="docs/images/keys-light.png" width="880">
+  <img alt="钥匙不外传：Key 在钥匙串里，ThinkCut 的程序自己读去调用豆包语音、蚁小二；AI 不打印、不转述 Key。" src="docs/images/keys-light.png" width="880">
 </picture>
 
 ## 能做什么
@@ -472,9 +472,9 @@ python3 bin/thinkcut_config.py rules --ip 新名字
 ## 安全设计
 
 - **两道闸只有你能放行**：**整片导出**要你在审片栏点“定稿”（点了以后内容又变了，要重新点）；**正式发布**永远是你自己在蚁小二客户端里点，程序只存草稿，并且拦截发布命令。在对话里说“导出吧”“发布吧”不算，AI 也替你点不了。删你的数据、对外发消息、付款这类事也一样，AI 会先问你。
-- **AI 在沙盒里**：后台 AI 只能改这个项目文件夹（和临时文件夹），跑的命令不联网（Claude Code 用它自带的沙盒，Codex 的命令关网），不能替你点“可以”“定稿”“采纳”。不用任何绕过权限的参数。后台默认只带 ThinkCut 自己的技能，不带能控制电脑或浏览器的 MCP。
+- **后台 AI 和你在终端里用的一样**：后台的 Claude Code／Codex 能跑命令、写文件、联网，ThinkCut 的程序和达芬奇都直接用（和你自己在终端里用它们一样快），但不能替你点“可以”“定稿”“采纳”。后台默认只带 ThinkCut 自己的技能，不带能控制电脑或浏览器的 MCP。
 - **达芬奇 MCP 有护栏**：后台 AI 能用达芬奇 MCP 看和小改当前工程，但渲染导出、删除、切换工程、装插件这类工具整个禁用；别处正在写达芬奇时它不写。
-- **钥匙不交给 AI**：豆包语音、蚁小二的 Key 在这台 Mac 的钥匙串里，后台 AI 的环境拿不到。要识别、配音、存草稿、连达芬奇、生图时，AI 交一张单子，由审片台代办：只跑名单里的自家程序、路径限在项目里、输出里抹掉钥匙，只把结果给它。
+- **钥匙不外传**：豆包语音、蚁小二的 Key 存在这台 Mac 的钥匙串里，由程序自己读；后台 AI 被要求不打印、不转述、不写进任何文件（Claude Code 还直接拦了读钥匙的命令），改 Key 只能在设置页里改。删除一律挪进回收站，不永久删。
 - **你的数据都在本机**：程序不会动你的原始素材，不会覆盖你在达芬奇里手改过的片段、字幕、花字、音效（手改过的就是定稿），不会做你没点头的导出或发布。删除项目只是挪进回收站。
 
 <details>
@@ -550,6 +550,6 @@ python3 bin/test_all.py
 
 ## 更新说明
 
-版本号从 0.1.0 起写成 `0.大改.小修`（以前按日期的版本号照旧留在记录里），功能齐了、稳定了叫 1.0.0。每版变化见 [RELEASE_NOTES.md](RELEASE_NOTES.md)；每个版本给使用者看的发布说明（带图）在 [docs/releases/](docs/releases/)，也会贴在 GitHub 的 Releases 页面。
+版本号从 0.1.0 起写成 `0.大改.小修`：平时每次发版只升最后一位，中间一位留给真正的大版本（以前按日期的版本号照旧留在记录里），功能齐了、稳定了叫 1.0.0。每版变化见 [RELEASE_NOTES.md](RELEASE_NOTES.md)；每个版本给使用者看的发布说明（带图）在 [docs/releases/](docs/releases/)，也会贴在 GitHub 的 Releases 页面。
 
 Licensed under PolyForm Noncommercial 1.0.0 — free for noncommercial use; commercial use requires a separate license from the author.

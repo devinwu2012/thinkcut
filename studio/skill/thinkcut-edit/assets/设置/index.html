@@ -49,7 +49,7 @@ section>p{margin:0 var(--sp-1)}
 <main>
 <section><h2>AI</h2><p class="muted small">ThinkCut 在后台直接用你这台 Mac 上已登录的 AI 命令行（用你自己的会员），审片台点“提交 AI”就开始处理，不用另开对话。账号在官方程序里自己登录，ThinkCut 不碰你的密码。选中的是默认 AI，随时可以换（换了以后项目新开一条会话，项目文件照常读）。</p>
 <div id="engines" class="grp"></div><div id="engmsg" class="msg"></div></section>
-<section><h2>AI 工具</h2><p class="muted small">后台的 Claude Code 和 Codex 默认带同一套：ThinkCut 的技能、白名单里的 MCP、剪辑要用的命令行。MCP 不在系统沙盒里、带着你这台 Mac 的全部权限，所以只给剪辑必须用的；要连达芬奇、用钥匙、生图的事由 ThinkCut 替 AI 代办。</p>
+<section><h2>AI 工具</h2><p class="muted small">后台的 Claude Code 和 Codex 权限和你在终端里直接用的一样（能跑命令、写文件、联网，程序自己读钥匙串），默认带同一套：ThinkCut 的技能、白名单里的 MCP、剪辑要用的命令行。你定的规矩照旧：导出、发布、定稿只认你在页面上点，不用 yxer publish，Key 不打印不转述，删除只进回收站，不碰别的项目。</p>
 <div id="tools" class="grp"><div class="tr muted small">正在检查…</div></div><div id="toolmsg" class="msg"></div></section>
 <section><h2>豆包语音（识别、合成）</h2><p class="muted small">粘贴豆包语音控制台的 API Key（不是火山方舟的 Key）。只存在这台 Mac 的钥匙串里，不显示、不写进文件和日志、不给 AI。</p>
 <div class="grp"><div class="it"><span class="lb">状态</span><div id="dbst" class="small row"></div></div>
@@ -87,9 +87,9 @@ function renderTools(T){if(!T||!T.ok){$('tools').innerHTML=`<div class="tr muted
   const extra=m=>m.tools_off?`<br>不给的工具：${m.tools_off.map(x=>esc(x.name)+'（'+esc(x.why)+'）').join('；')}<br>能用的工具里也拒：${m.actions_off.map(x=>esc(x.why)).join('；')}<br>${m.notes.map(esc).join('；')}`:'';
   const mc=T.mcp.map(m=>`<div class="tr"><span class="nm">${esc(m.name)}</span><span class="d">能做：${esc(m.does)}${m.why?'<br>'+(m.wanted?'':'不给后台：')+esc(m.why):''}${m.backend?extra(m):''}</span><span class="st">${m.backend?pill(true,'已开'):m.wanted?pill(false,'','没装'):pill(false,'','不给')}</span></div>`).join('');
   const dp=T.deps.map(d=>`<div class="tr"><span class="nm">${esc(d.name)}</span><span class="d">${esc(d.use)}${d.version?' · '+esc(d.version):''}${d.ok?'':(d.need?'':'（有这类镜头才要）')+'<br>怎么补：<code>'+esc(d.fix)+'</code>'}</span><span class="st">${pill(d.ok,'有',d.need?'缺':'没装')}</span></div>`).join('');
-  const kp={'一样':'p-在线','代办':'p-在线','护栏':'p-在线','安全规矩':'p-未登录'};
+  const kp={'一样':'p-在线','护栏':'p-在线','规矩':'p-未登录'};
   const cap=(T.capabilities||[]).map(c=>`<div class="tr"><span class="nm">${esc(c.what)}</span><span class="d">本地对话：${esc(c.local)}<br>后台：${esc(c.backend)}<br>依据：${esc(c.checked)}</span><span class="st"><span class="pill ${kp[c.kind]||'p-未装'}">${esc(c.kind)}</span></span></div>`).join('');
-  $('tools').innerHTML=`<div class="sub">本地对话能做 vs 后台能做（“代办”＝同一条命令，审片台替它在沙盒外跑；“安全规矩”是故意不同）</div>${cap}<div class="sub">技能（两个 AI 都加载）</div>${sk}${fix}${off?`<div class="tr"><span class="d">不给后台：${off}</span></div>`:''}
+  $('tools').innerHTML=`<div class="sub">本地对话能做 vs 后台能做（权限和本地一样；“护栏”＝达芬奇 MCP 经 ThinkCut 护栏；“规矩”＝你定的、故意留的几条）</div>${cap}<div class="sub">技能（两个 AI 都加载）</div>${sk}${fix}${off?`<div class="tr"><span class="d">不给后台：${off}</span></div>`:''}
     <div class="sub">MCP（白名单：${T.mcp_allow.length?esc(T.mcp_allow.join('、')):'空'}；两个 AI 一样）</div>${mc}<div class="sub">命令行和依赖</div>${dp}`;
   const b=$('toolfix');if(b)b.onclick=async()=>{b.disabled=true;const j=await post('/api/settings/tools/fix');b.disabled=false;
     if(!j.ok)return msg('toolmsg',j.error);msg('toolmsg',j.linked.length?`补上了 ${j.linked.length} 个链接`+(j.skipped.length?`；没动：${j.skipped.join('；')}`:''):('没有要补的'+(j.skipped.length?`；没动：${j.skipped.join('；')}`:'')),j.linked.length>0);renderTools(j)}}

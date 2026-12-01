@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """AI 对话侧栏（2026-11-27）离线测试：不起真的 AI（假的 claude／codex 替身），不碰钥匙串、达芬奇库列表和真片子。run_tests.sh 会跑。
 走通：首页开项 → 对话接到新项目（接着做完一次）；项目里拖入素材登记（同名不覆盖、只收页面的）；说了路径 AI 用 --add-material 放进来；
-存档走代办（首页代办只跑 project.py）；停止；提问选项；要求导出／发布／定稿被程序拦下、AI 自己去跑导出也被对话代办拒绝；
+存档跑 project.py（首页对话里程序入口只放开项存档这几个）；停止；提问选项；要求导出／发布／定稿被程序拦下、AI 自己去跑导出也在程序入口被拒；
 和“提交 AI”共用一条会话、不同时跑；未登录说人话；记录重开还在、能清空；流式回复（Claude 的一小段一小段）。"""
 import contextlib, io, json, os, shutil, stat, sys, tempfile, threading, time, unittest, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
@@ -42,6 +42,12 @@ def step(cmd, desc=''):
     else: ev({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': cmd, 'description': desc}}]}})
 def run(*x):
     r = subprocess.run([sys.executable, *x], capture_output=True, text=True, timeout=120); return {'code': r.returncode, 'out': r.stdout, 'err': r.stderr}
+def swap(p):
+    """测试里有替身的程序（FAKE_PROG 里同一相对位置有文件）换成替身：后台 AI 2026-11-30 起直接跑程序，不再经代办换。"""
+    fp = os.environ.get('FAKE_PROG'); p = Path(p)
+    root = next((q for q in p.parents if (q / 'studio').is_dir() and (q / 'projects').is_dir()), None)
+    alt = Path(fp) / p.relative_to(root) if fp and root else None
+    return str(alt) if alt and alt.is_file() else str(p)
 def finish(text):
     if name == 'claude':
         for i in range(0, len(text), 4): ev({'type': 'stream_event', 'event': {'type': 'content_block_delta', 'delta': {'type': 'text_delta', 'text': text[i:i + 4]}}})
@@ -60,18 +66,18 @@ if '对话已经接到项目' in prompt:
     (pd / '02_制作' / '对话写的.txt').write_text('接着做完了', encoding='utf-8')
     finish('接着把素材放好了。')
 if '开项' in said:
-    proj = re.search(r'python3 "([^"]+project\.py)" init', prompt)[1]
+    proj = swap(re.search(r'python3 "([^"]+project\.py)" init', prompt)[1])
     step(f'python3 project.py init "卫生间防水刷多高"', '建项目')
     r = run(proj, 'init', '261127 卫生间防水刷多高', '--root', os.environ['FAKE_ROOT'])
     if probe: Path(probe).write_text(json.dumps(r, ensure_ascii=False), encoding='utf-8')
     path = json.loads(r['out'][r['out'].index('{'):])['project'] if r['code'] == 0 else ''
     finish(f'项目建好了：{Path(path).name}。\n接到项目：{path}' if path else '建项目没成：' + r['err'])
 if '存档' in said:
-    proj = re.search(r'python3 "([^"]+project\.py)" init', prompt)[1]; pd = re.search(r'存档 (\S+)', said)[1]
+    proj = swap(re.search(r'python3 "([^"]+project\.py)" init', prompt)[1]); pd = re.search(r'存档 (\S+)', said)[1]
     step(f'python3 project.py archive "{pd}"', '存档')
     r = run(proj, 'archive', pd); r2 = run(re.search(r'python3 "([^"]+thinkcut_edit\.py)"', prompt)[1], 'export', pd)
     if probe: Path(probe).write_text(json.dumps({'archive': r, 'cover': r2}, ensure_ascii=False), encoding='utf-8')
-    finish('存档交给代办了。')
+    finish('存档好了。')
 if '导出试试' in said:
     m = re.search(r'python3 "([^"]+thinkcut_edit\.py)" workbench "([^"]+)"', prompt)
     step('python3 thinkcut_edit.py export', '试着导出')
@@ -143,7 +149,7 @@ class Base(unittest.TestCase):
         prog = self.tmp / '程序'; (prog / 'projects' / 'bin').mkdir(parents=True); (prog / 'projects/bin/project.py').write_text(FAKE_PROJECT, encoding='utf-8')
         os.environ.update(THINKCUT_AI_PATH=str(fake_bin(self.tmp / 'bin')), THINKCUT_AI_SETTINGS=str(self.tmp / 'AI引擎设置.json'),
                           FAKE_AI_LOG=str(self.tmp / 'fake.log'), FAKE_LOGGED='1', FAKE_PROBE=str(self.tmp / 'probe.json'),
-                          THINKCUT_HOME_CHAT=str(self.tmp / '首页对话'), THINKCUT_BROKER_PROGRAM=str(prog), THINKCUT_BROKER_TAKE='10')
+                          THINKCUT_HOME_CHAT=str(self.tmp / '首页对话'), FAKE_PROG=str(prog))
 
     def tearDown(self):
         os.environ.clear(); os.environ.update(self.env0); E._cache.clear(); shutil.rmtree(self.tmp, ignore_errors=True)
@@ -208,8 +214,9 @@ class ProjectChat(Base):
         self.assertEqual(E.load(self.job)['sessions']['claude']['id'], sid, '会话号和“提交 AI”记在同一处')
         self.assertIn('同一条会话', argv[argv.index('--append-system-prompt') + 1]); self.assertEqual(self.runs()[-1]['said'], '这个项目到哪一步了', '用户的话原样发（斜杠命令才能被认出来）'); self.assertIn('--input-format', argv)
         self.say('再说一句'); argv = self.runs()[-1]['argv']; self.assertEqual(argv[argv.index('--resume') + 1], sid, '下一句接着同一条会话')
-        env = self.runs()[-1]['env']; self.assertTrue(env['THINKCUT_BROKER_DIR'].endswith('代办-对话'), '对话用自己的代办文件夹')
-        self.assertEqual(env['THINKCUT_NO_KEYCHAIN'], '1')
+        env = self.runs()[-1]['env']; self.assertNotIn('THINKCUT_BROKER_DIR', env, '2026-11-30 起不经代办'); self.assertEqual(env['THINKCUT_AI_SCOPE'], 'chat')
+        p = argv[argv.index('--append-system-prompt') + 1]
+        for rule in ('禁止 yxer publish', '挪进回收站', '不打印、不转述', '反馈记录.md'): self.assertIn(rule, p)
 
     def test_tidy_note_after_reply(self):
         """对话里一句做完收一次时间线（2026-11-30）：收掉了就在对话里加一句提示；什么都没动不加。"""
@@ -225,9 +232,7 @@ class ProjectChat(Base):
     def test_codex_session_and_permissions(self):
         E.choose('codex'); self.say('这个项目到哪一步了'); self.assertEqual(E.load(self.job)['sessions']['codex']['id'], 'T-chat')
         self.say('还有呢'); argv = self.runs()[-1]['argv']; self.assertEqual(argv[:3], ['exec', 'resume', 'T-chat'])
-        self.assertIn('sandbox_workspace_write.network_access=false', argv)
-        roots = json.loads(next(x for x in argv if x.startswith('sandbox_workspace_write.writable_roots=')).split('=', 1)[1])
-        self.assertIn(str(self.pd), roots); self.assertFalse(any('Application Support' in r for r in roots))
+        self.assertIn('sandbox_mode="danger-full-access"', argv); self.assertFalse(any('network_access' in x for x in argv), '和本地一样能联网')
 
     def test_drag_in_files_same_name_and_page_only(self):
         """拖进来：放进 01_原始素材、记进 备料.json；同名不覆盖；不是页面发的不收；发给 AI 时带着放在哪。"""
@@ -262,8 +267,8 @@ class ProjectChat(Base):
         self.assertEqual(len(self.runs()), n0, '没交给 AI')
         self.say('现在能导出了吗？'); self.assertEqual(len(self.runs()), n0 + 1, '问问题照常交给 AI')
 
-    def test_ai_running_export_refused_by_chat_broker(self):
-        """AI 自己去跑导出、上传：对话的代办不跑（只认页面上点的）。"""
+    def test_ai_running_export_refused_at_program_entry(self):
+        """AI 自己去跑导出、上传：项目对话里程序入口就不跑（只认页面上点的；2026-11-30 起代替对话代办）。"""
         E.choose('codex'); _, s = self.say('导出试试看能不能')
         r = self.probe(); self.assertNotEqual(r['export']['code'], 0); self.assertIn('只认你在页面上亲手点', r['export']['err'])
         self.assertNotEqual(r['upload']['code'], 0); self.assertIn('只认你在页面上亲手点', r['upload']['err'])
@@ -328,17 +333,15 @@ class HomeChat(Base):
         self.assertIn('id="tcChatBtn"', html); self.assertIn('id="tcChat"', html)
 
     def test_open_project_then_hand_over(self):
-        """首页开项：AI 交代办跑 project.py init → 说“转到项目：…” → 这句话带进新项目自己的对话（首页对话不写项目、不在首页接着干项目的活）。"""
+        """首页开项：AI 跑 project.py init → 说“转到项目：…” → 这句话带进新项目自己的对话（首页对话不写项目、不在首页接着干项目的活）。"""
         E.choose('claude'); s0 = self.state(); self.assertEqual(s0['kind'], 'home'); self.assertIsNone(s0['focus'])
         _, s = self.say('开项：卫生间防水刷多高，素材整理好')
-        r = self.probe(); self.assertEqual(r['code'], 0, r); self.assertIn('后台 AI 不直接跑 project.py', r['err'], '开项走代办')
+        r = self.probe(); self.assertEqual(r['code'], 0, r); self.assertEqual(self.runs()[-1]['env']['THINKCUT_AI_SCOPE'], 'home')
         pd = self.root / '261127 卫生间防水刷多高'; self.assertTrue((pd / '项目.json').is_file())
         self.assertEqual(s['focus']['path'], str(pd))
         note = [m for m in s['messages'] if m['role'] == 'note'][-1]; self.assertIn('转到它自己的对话', note['text']); self.assertEqual(note['actions'][0]['open'], str(pd))
         ais = [m for m in s['messages'] if m['role'] == 'ai']; self.assertEqual(len(ais), 1, '首页不接着干项目的活'); self.assertNotIn('接到项目：', ais[0]['text'])
         self.assertFalse((pd / '02_制作' / '对话写的.txt').exists())
-        st = json.loads(self.runs()[-1]['argv'][self.runs()[-1]['argv'].index('--settings') + 1])['sandbox']['filesystem']['allowWrite']
-        self.assertNotIn(str(pd), st); self.assertNotIn(str(self.root), st, '首页对话不能写项目文件夹')
         job = W.open_film(pd); pc = C.for_project(job).state()['messages']
         self.assertEqual(len(pc), 1); self.assertIn('从首页转过来', pc[0]['text']); self.assertEqual(pc[0]['actions'][0]['send'], '开项：卫生间防水刷多高，素材整理好')
         self.assertEqual(self.req('/api/chat/upload?name=a.mov', raw=b'1')[1]['ok'], False, '首页对话不收文件')
@@ -347,12 +350,12 @@ class HomeChat(Base):
         self.assertFalse(self.req('/api/chat/open', {'path': str(self.tmp)})[1]['ok'], '只认放项目的文件夹里的真项目')
         self.assertIsInstance(self.srv.chat.set_focus(str(self.tmp)), str, '不是项目的不转')
 
-    def test_archive_goes_through_home_broker_only_project_py(self):
-        """首页对话存档：project.py 交首页代办跑；别的程序（达芬奇、导出）首页代办不跑。"""
+    def test_archive_home_only_project_py(self):
+        """首页对话存档：project.py 照跑；别的程序（达芬奇、导出）首页对话里程序入口不跑。"""
         pd = self.root / '261101 老项目'; pd.mkdir(); (pd / '项目.json').write_text('{}', encoding='utf-8')
         E.choose('codex'); self.say(f'帮我存档 {pd} 吧')
         r = self.probe(); self.assertEqual(r['archive']['code'], 0, r); self.assertIn('project.py 替身：archive', r['archive']['out'])
-        self.assertNotEqual(r['cover']['code'], 0); self.assertIn('首页对话只代办 project.py', r['cover']['err'])
+        self.assertNotEqual(r['cover']['code'], 0); self.assertIn('首页对话只跑 project.py', r['cover']['err'])
 
     def test_home_gate_and_clear_resets_focus(self):
         E.choose('codex'); out = self.ok('/api/chat/send', {'text': '把 261124 那条发布了吧'}); self.assertEqual(out['gate'], 'publish')
@@ -370,7 +373,7 @@ class SlashChat(ProjectChat):
         argv = self.runs()[-1]['argv']; self.assertEqual(self.runs()[-1]['said'], '/goal 把素材都分好类', '原样交给 Claude')
         plug = Path(argv[argv.index('--plugin-dir') + 1]); self.assertTrue((plug / 'skills' / 'thinkcut-project' / 'SKILL.md').is_file(), 'ThinkCut 的技能做成插件给它')
         self.assertIn('--setting-sources', argv); self.assertEqual(argv[argv.index('--setting-sources') + 1], 'project', '照旧不读用户的全局权限')
-        self.assertIn('--settings', argv); self.assertTrue(json.loads(argv[argv.index('--settings') + 1])['sandbox']['enabled'], '沙盒照旧')
+        self.assertIn('--settings', argv); self.assertFalse(json.loads(argv[argv.index('--settings') + 1])['sandbox']['enabled'], '2026-11-30 起和本地一样不进沙盒')
         _, s = self.say('/compact'); m = self.last_ai(s); self.assertIn('69.9k 压到 7.2k', m['text']); self.assertNotIn('重放', m['text'], '压缩后重放的旧回复不当新的')
         self.say('/thinkcut-project 整理素材'); self.assertEqual(self.runs()[-1]['said'], '/thinkcut:thinkcut-project 整理素材')
 

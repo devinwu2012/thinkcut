@@ -236,7 +236,7 @@ async def check_source_position(session, kind, i, seg, speed, fps, label=''):
 
 
 # ---- 新主线的画幅沿用上一版主线（2026-11-27 261114 反馈单 新4：已有工程里重剪，新主线按工程默认建成 1920×1080） ----
-ANY_MAIN = re.compile(r'v(\d+)_主线_(\d{4}-\d{4})_[0-9a-f]{4}')
+ANY_MAIN = re.compile(r'v(\d+)_主线_(\d{4}-\d{4}(?:\d{2})?)(?:_[0-9a-f]{4})?')      # 2026-12-01 起不带哈希（同一分钟加秒），老名字带 _<4 位哈希>
 FORMAT_KEYS = ('timelineResolutionWidth', 'timelineResolutionHeight', 'timelineInputResMismatchBehavior')
 
 
@@ -335,10 +335,10 @@ def expected_subtitle_spec(package, manifest):
 
 HISTORY = '历史版本'
 # Timelines this program created; user-renamed or user-made timelines never match.
-AI_TIMELINE = re.compile(re.escape(NAME) + r'_(紧剪_[0-9a-f]{12}_(含字幕|无字幕)|无字幕_[0-9a-f]{12}|主线_\d{4}-\d{4}_[0-9a-f]{4}(_未完成_[0-9a-f]{6})?)')
+AI_TIMELINE = re.compile(re.escape(NAME) + r'_(紧剪_[0-9a-f]{12}_(含字幕|无字幕)|无字幕_[0-9a-f]{12}|主线_\d{4}-\d{4}(?:\d{2})?(?:_[0-9a-f]{4})?(_未完成_[0-9a-f]{6})?)')
 
 
-MAIN_TIMELINE = re.compile(re.escape(NAME) + r'_(紧剪_[0-9a-f]{12}_含字幕|主线_\d{4}-\d{4}_[0-9a-f]{4})')
+MAIN_TIMELINE = re.compile(re.escape(NAME) + r'_(紧剪_[0-9a-f]{12}_含字幕|主线_\d{4}-\d{4}(?:\d{2})?(?:_[0-9a-f]{4})?)')
 
 
 def resolution_problem(size, config):

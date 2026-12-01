@@ -6,10 +6,12 @@
 # 纯标准库 HTTP 服务，只听 127.0.0.1；用户的确认、改字只收本页面带口令的请求（命令行只能发布和回复，不能替用户点）。
 import contextlib, fcntl, hashlib, http.cookies, io, json, os, re, shutil, signal, socket, subprocess, sys, threading, time, traceback, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 from fractions import Fraction
 from .common import Job, ASSETS, DEFAULTS, Broken, backup_of, thinkcut_config, die, keep_backup, read_data, rj, wj, say
-from . import board, chat, design, engine, formats, koubo, materials, publish, settings, writing
+import thinkcut_experience as experience  # noqa: E402  我的经验（bin/，common 已把 bin 放进 sys.path）
+from . import board, chat, design, engine, formats, koubo, materials, publish, settings, task, writing
 
 PAGE = ASSETS / '审片工作台' / 'index.html'
 EDITOR = ASSETS / '审片工作台' / '文案剪辑.html'          # “口播剪辑”栏下半的文字剪辑器（内嵌在审片台页面里）
@@ -296,6 +298,50 @@ ASK_NAV_RENDER = ('章节导航条的文字我看过了，就按现在的出条�
                   '然后按 chapters/SKILL.md 做 validate、render，用 thinkcut_edit.py nav 放进成片；已经有审核线的话建新一版审核线把导航条带上。做完告诉我去审片栏看。')
 
 
+
+def lesson_info(job):
+    """页面“复盘”：经验候选、回查、发布栏做完了没有（做完后提示一次）。不是标准项目给 None。"""
+    pd = board.project_dir(job)
+    if not pd: return None
+    try:
+        d = experience.info(pd)
+        if d is not None: d['published'] = ((publish.info(job).get('req') or {}).get('state') == 'done')
+        return d
+    except Exception: return None
+
+
+def ask_review(job):
+    """“复盘”按钮替用户说给后台 AI 的话（我的经验，2026-11-30）：出经验候选，不在对话里逐条问。措辞避开只认页面的词（chat.gate）。"""
+    pd = board.project_dir(job) or job.dir; exp = engine.PROGRAM / 'bin' / 'thinkcut_experience.py'
+    return (f'复盘这个项目，整理“经验候选”。先读：{pd}/02_制作/反馈记录.md、这个项目的对话记录 {job.dir}/审片工作台/对话.json、各栏的意见和我的改动'
+            f'（python3 "{engine.SCRIPT}" workbench "{job.dir}" --list；文稿栏的修订痕迹）、项目复盘（有的话）。'
+            '从里面找我纠正过、返修过、新定下的做法，每条写成一句能照做的规矩，分两类：偏好（我自己的剪辑偏好和做法，只影响我）、程序问题（程序出错、缺功能、绕远路）；'
+            '只这一个项目的小事（改一个字、换一张图）不算。每条写类别（口播节奏、字幕、B-roll、动画、导航条、花字音效、封面、文案、发布文案、沟通、其他 选一个）和依据（我的原话或发生了什么）。'
+            f'再用 python3 "{exp}" list --project "{pd}" 看我已经采纳的经验，逐条标这个项目里 生效／又出问题／没用到。'
+            '写成 JSON：{"items":[{"kind":"偏好","cat":"口播节奏","text":"一句规矩","why":"依据"}],"checks":[{"eid":"E001","result":"生效","note":"一句依据"}]}，'
+            f'放临时文件夹，用 python3 "{exp}" review-write "{pd}" <那个文件> 交上去。不要在对话里逐条问我，我会在审片台“复盘”里逐条点采纳或不要；做完一句话告诉我出了几条。')
+
+
+# 封面栏、动画栏没开始时中间的“开始做封面”“开始做动画”（2026-12-01 用户：“这两栏没开始时中间放按钮……点了让 AI 按固定流程开工；每一步开一个新对话，旧对话存着能翻”）
+START_COLS = ('封面', '动画')
+
+
+def ask_start(job, col):
+    """“开始做封面／动画”替用户说给后台 AI 的话（新开的一段对话里第一句）。措辞避开只认页面的词（chat.gate）。"""
+    pd = board.project_dir(job) or job.dir; prog = engine.PROGRAM; edit = engine.SCRIPT
+    head = (f'（审片台“开始做{col}”按钮发的：这是新开的一段对话，前面的对话不在这里，要用的都从项目文件里读。）\n'
+            f'做这个项目的{col}。项目文件夹 {pd}，审片台数据 {job.dir}。\n'
+            f'先读项目材料：{pd}/项目.json、项目文案（{pd}/03_成片/ 下的 <项目名>.md，或文稿栏的稿子）、{pd}/02_制作/反馈记录.md（有的话）、'
+            f'各栏现在的状态（python3 "{edit}" workbench "{job.dir}" --list）；再看固定规矩里“我的经验”那条和这个 IP 的配置档，照着做。\n')
+    if col == '封面':
+        body = (f'按 thinkcut-cover 技能的流程做（先读 {prog}/cover/skill/thinkcut-cover/SKILL.md）：封面文字用 python3 "{prog}/projects/bin/project.py" script "{pd}" --part 封面 取；'
+                f'3:4 出 3 个方向，用 python3 "{edit}" workbench "{pd}" --publish 封面 --kind 多选一 … 发到审片台封面栏等我挑（命令写法见技能说明），不要在对话里让我选。')
+    else:
+        body = (f'按 thinkcut-edit 技能第 3 步「动画成片」里做动画那一段做（先读 {engine.SKILL}/SKILL.md，再读它指到的 references/动画成片.md、动画风格.md、动画做法.md）：'
+                f'该配动画的镜头出样张自查，要我挑画法的用 python3 "{edit}" workbench "{pd}" --publish 动画 … 发到审片台动画栏，做好的动画也发到动画栏等我看，不要在对话里一条条问我。')
+    return head + body + f'\n做完一句话告诉我发了哪些到{col}栏。'
+
+
 class Refuse(Exception):
     """不是本页面发来的用户操作（403）。"""
 
@@ -521,8 +567,25 @@ class DV:
         if p.IsRenderingInProgress(): raise Oops('达芬奇正在渲染，这次没收时间线')
         with dv_lock(self.job, '审片工作台：收时间线'):
             out = resolve.tidy_after_ai(self.job, r, p, before, by_ai)
-            if out['gone'] or out['switched'] or out['new'] or out['folder']: r.GetProjectManager().SaveProject()
+            if out['gone'] or out['switched'] or out['folder']: r.GetProjectManager().SaveProject()
         return out
+
+    def check_tl(self):
+        """打开审片台时看一眼有没有不认识的时间线（resolve.ask_unknown）：只读时间线名字、只写记录，不切、不删、不保存，不加写入锁。
+        开着的不是这个项目的工程就报 Wrong（服务那层不说话）。"""
+        from . import resolve
+        r, p, tl, fps = self._ctx(line=False)
+        return resolve.ask_unknown(self.job, p)
+
+    def drop_unknown(self, names):
+        """用户点“收走”（审片台顶上问的那几条不认识的时间线）：导 DRT 再删，删了就保存工程。和 tidy 一样只认这个项目的工程、渲染中不做、走写入锁。"""
+        from . import resolve
+        r, p, tl, fps = self._ctx(line=False)
+        if p.IsRenderingInProgress(): raise Oops('达芬奇正在渲染，等渲完再收')
+        with dv_lock(self.job, '审片工作台：收走不认识的时间线'):
+            gone = resolve.drop_unknown(self.job, r, p, list(names))
+            if gone: r.GetProjectManager().SaveProject()
+        return {'gone': gone}
 
     def toggle_play(self):
         """网页里按空格 → 给达芬奇发一个空格键（达芬奇自己的播放/暂停，再按一次就停；2026-11-21 用户：“我每次在网页里按空格，它自动在达芬奇里就空格播放了”）。
@@ -678,15 +741,30 @@ def page_data(job, heard=False):
     d = load(job); f = data_file(job); W, H = job.W, job.H; src, lines = script(job)
     d.update(script=lines, script_src=src)
     sp = board.script_path(job); pd = board.project_dir(job); pj = pd / '项目.json' if pd else None
-    watch = (f, board.board_file(job), writing.data_file(job), materials.record_file(job), *script_files(job), *(x for x in (sp, pj) if x), job.dir / '分镜.json',
-             job.dir / 'job.json', job.dir / '导航' / 'project.json', job.dir / '合成' / '导航' / '导航整帧.mov', engine.project_file(job), *([Path(job['aroll'], '交付')] if not lite(job) and job.get('aroll') else []))
+    watch = (f, board.board_file(job), writing.data_file(job), materials.record_file(job), *script_files(job), *(x for x in (sp, pj, pd and pd / experience.CAND) if x), job.dir / '分镜.json',
+             job.dir / 'job.json', tl_record(job), job.dir / '导航' / 'project.json', job.dir / '合成' / '导航' / '导航整帧.mov', engine.project_file(job), *([Path(job['aroll'], '交付')] if not lite(job) and job.get('aroll') else []))
     kb = koubo.info(aroll_of(job))
     if not kb.get('ready'):                 # 用户点过“开始制作”、剪辑器还没出来：页面显示“AI 正在初剪”（2026-11-26 界面精修）
         with contextlib.suppress(Exception): kb = {**kb, 'kick_at': (board.load(job).get('kickoff') or {}).get('at')}
     d.update(version=sum(x.stat().st_mtime_ns for x in watch if x.exists()) + int(kb['ready']) + 3 * int(heard), title=job.get('title', job.dir.name), W=W, H=H, nav=list(job.fmt['nav']),
              dur=round(job.get('frames', 0) / float(job.fps), 3), chapters=chapters(job), review_timeline=job.get('review_timeline', ''), main_timeline=job.get('main_timeline', ''), review_need=review_need(job), recut=recut(job), navbar=navbar(job), lite=lite(job), koubo=kb, shots=shot_spans(job), placeholders=placeholders_of(job))
     d['board'] = board_meta(job, d, heard)
+    d['tl_ask'] = tl_ask(job)
     return d
+
+
+def tl_record(job):
+    """时间线记录文件（里面有待问用户的线；改了页面要重拿数据）。"""
+    import davinci_timelines      # noqa: E402  bin/，common 已把 bin 放进 sys.path
+    return davinci_timelines.folder(job.dir) / davinci_timelines.RECORD
+
+
+def tl_ask(job):
+    """达芬奇里不是程序建的时间线、等用户说收走还是留着的（后台 AI 每轮收时间线时记的，见 bin/davinci_timelines.py unknown）。"""
+    if lite(job): return []
+    import davinci_timelines      # noqa: E402  bin/，common 已把 bin 放进 sys.path
+    try: return davinci_timelines.asking(davinci_timelines.folder(job.dir))
+    except Exception: return []
 
 def board_meta(job, d, heard=False):
     """审片台其余栏目：每栏的状态字、项（带算好的状态）、用户改字记录、文案和上传文案的字。"""
@@ -791,10 +869,15 @@ class Tidy:
         except Exception: return None
 
     def after(self, before, log=None):
-        if lite(self.job): return ''
-        try: out = self.call(self.dv.tidy, before, used_davinci_mcp(log))
-        except Exception: return ''
-        return tidy_text(out)
+        return self.run(before, [log] if log else [])[0]
+
+    def run(self, before, logs=()):
+        """收一次（task.TidyGroup 用）：返回 (给用户看的一句话, 达芬奇是不是正被别的命令写着——是就等它写完再收)。"""
+        if lite(self.job): return '', False
+        try: out = self.call(self.dv.tidy, before, any(used_davinci_mcp(x) for x in logs))
+        except Oops as e: return '', '占用' in str(e)
+        except Exception: return '', False
+        return tidy_text(out), False
 
 
 def tidy_text(out):
@@ -806,7 +889,7 @@ def tidy_text(out):
     sw = out.get('switched')
     if sw and sw[0]: said.append(f'达芬奇原来停在「{sw[0]}」上，已切回「{sw[1]}」')
     elif sw: said.append(f'达芬奇已切到「{sw[1]}」')
-    if out.get('new'): said.append(f'AI 这次新建了时间线「{"」「".join(out["new"])}」，已记成程序建的，下次收起来')
+    if out.get('new'): said.append(f'其中「{"」「".join(out["new"])}」是 AI 这次新建的，一并收了')
     said += out.get('notes') or []
     return '；'.join(said) + ('。' if said else '')
 
@@ -840,14 +923,29 @@ def make_handler(job, dv):
             except Oops: raise
             except SystemExit as e: raise Oops(str(e).replace('停止：', ''))
             except Exception as e: raise Oops(f'达芬奇出错：{e}')
-    runner.tidy = talk.tidy = Tidy(job, dv, call)          # 后台 AI 每做完一轮收一次时间线（2026-11-30）
+    # 后台 AI 每做完一轮收一次时间线（2026-11-30）；2026-12-01 子任务并行起大家共用一份：最后一个做完才收，达芬奇被别人写着就等写完再收（task.TidyGroup）
+    group = task.TidyGroup(Tidy(job, dv, call), say=lambda text: talk.add(role='note', text=text, tidy=True))
+    runner.tidy = talk.tidy = group
+    tasks = task.Tasks(job, talk, group, alive); talk.tasks = tasks          # 子任务（2026-12-01）：长活各开一个独立的后台 AI，同时跑
+    checked = {'t': None}
+
+    def check_tl(force=False):
+        """打开审片台（服务起来、页面打开、页面重新回到前台）时查一次不认识的时间线，更新顶上的提示（2026-12-01：以前只在后台 AI 做完一轮后才更新）。
+        60 秒内不重复查；后台 AI、对话正在干活时不查（它这一轮新建的线还没收，会被当成不认识的）；达芬奇没开、不是这个项目、在播放都不说话。
+        返回 {'checked': 查了没有, 'ask': 待问的名单}。"""
+        if lite(job) or runner.busy() or talk.busy() or tasks.busy(): return {"checked": False, "ask": tl_ask(job)}
+        if not force and checked['t'] is not None and time.time() - checked['t'] < TL_CHECK_EVERY: return {'checked': False, 'ask': tl_ask(job)}
+        checked['t'] = time.time()
+        try: return {'checked': True, 'ask': call(dv.check_tl)}
+        except Exception: return {'checked': False, 'ask': tl_ask(job)}
 
     seen = {'t': None}                     # 页面最后一次来拿数据的时间（出样张时判断页面开着没有：开着就不再弹“预览”）
 
     def meta():
         w = listening(); ai = engine.page_info(job, w, runner)            # 右上角：当前引擎和状态；“AI 正在做什么”的要点
         d = page_data(job, ai['online']); d['ai'] = ai; d['board']['send']['waiter'] = w
-        d['home'] = home_url(); d['wait_cmd'] = wait_cmds(job); d['col_order'] = engine.read_settings().get('栏目顺序') or []; return d
+        d['home'] = home_url(); d['wait_cmd'] = wait_cmds(job); d['lesson'] = lesson_info(job); d['col_order'] = engine.read_settings().get('栏目顺序') or []
+        d['ai_busy'] = ''; d['tasks'] = tasks.cards(); return d          # 子任务并行（2026-12-01）：栏目“开始做…”不用等总对话空着
 
     def mark(_):
         s = call(dv.status)
@@ -1061,10 +1159,28 @@ def make_handler(job, dv):
     STRICT['/api/chat/send'] = chat_call(lambda q: talk.send(q.get('text'), q.get('files'), q.get('images'), str(q.get('mode') or 'send')))   # 对话侧栏：说一句／排队／插话（只收页面的）
     STRICT['/api/chat/unqueue'] = chat_call(lambda q: talk.unqueue(str(q.get('id') or '')))            # 删掉排队的一条
     STRICT['/api/chat/next'] = chat_call(lambda q: talk.next())                                        # 停下以后：发排队的下一条
+    STRICT['/api/chat/now'] = chat_call(lambda q: talk.send_now(str(q.get('id') or '')))               # 排队的一条“现在发”（当插话立刻送）
+    # 子任务（2026-12-01）：开、在子任务里说话／排队／插话／现在发、停（都只收页面的；总管 AI 开子任务走 thinkcut_edit.py task start 的请求单）
+    STRICT['/api/task/start'] = chat_call(lambda q: tasks.start(str(q.get('kind') or ''), str(q.get('want') or '')))
+    STRICT['/api/task/send'] = chat_call(lambda q: tasks.get(q.get('task')).chat.send(q.get('text'), q.get('files'), q.get('images'), str(q.get('mode') or 'send')))
+    STRICT['/api/task/unqueue'] = chat_call(lambda q: tasks.get(q.get('task')).chat.unqueue(str(q.get('id') or '')))
+    STRICT['/api/task/next'] = chat_call(lambda q: tasks.get(q.get('task')).chat.next())
+    STRICT['/api/task/now'] = chat_call(lambda q: tasks.get(q.get('task')).chat.send_now(str(q.get('id') or '')))
+    STRICT['/api/task/stop'] = chat_call(lambda q: tasks.stop(q.get('task')))
     STRICT['/api/chat/stop'] = chat_call(lambda q: talk.stop())
     STRICT['/api/chat/clear'] = chat_call(lambda q: talk.clear())
     # 审片栏的三个入口（2026-11-29 QA走查）：都只收页面的。切到审核线＝保存当前工程再切；另外两个是替用户把一句固定的话说给后台 AI（对话侧栏里看得到过程、能停）
     STRICT['/api/dv/switch'] = strict(lambda q, h: call(dv.switch))
+    def tl_names(q):            # 只认记录里正在问的那几条（页面传来的名字不在里面就不动）
+        ask = tl_ask(job); names = [n for n in (q.get('names') or []) if n in ask]
+        if not names: raise Oops('没有要问的时间线了：刷新页面看看')
+        return names
+    def tl_keep(q, h):
+        import davinci_timelines
+        return {'kept': davinci_timelines.keep_user(davinci_timelines.folder(job.dir), tl_names(q))}
+    STRICT['/api/tl/drop'] = strict(lambda q, h: call(dv.drop_unknown, tl_names(q)))      # 不认识的时间线：收走（导 DRT 再删）
+    STRICT['/api/tl/keep'] = strict(tl_keep)                                              # 留着：以后不再问
+    STRICT['/api/tl/check'] = strict(lambda q, h: check_tl())                             # 页面打开、回到前台：查一次（60 秒内不重复）
     def ask_ai(text, ok):
         def g(q):
             if not ok(): raise Oops('现在不用做这一步：刷新页面看看最新状态')
@@ -1074,8 +1190,29 @@ def make_handler(job, dv):
         if recut(job) and not review_need(job): return ask_ai(ASK_RECUT, lambda: True)(q, h)
         return ask_ai(ASK_REBUILD, lambda: bool(review_need(job)))(q, h)
     STRICT['/api/review/rebuild'] = rebuild
+    def lesson(fn):             # 复盘：经验候选（我的经验，2026-11-30）
+        def g(q, h):
+            pd = board.project_dir(job)
+            if not pd: raise Oops('这个审片台不在标准项目里（找不到 项目.json），没法复盘')
+            try: return fn(pd, q)
+            except ValueError as e: raise Oops(str(e)) from None
+        return strict(g)
+    STRICT['/api/lesson/start'] = chat_call(lambda q: talk.send(ask_review(job)))
+    STRICT['/api/lesson/decide'] = lesson(lambda pd, q: experience.decide(pd, str(q.get('id') or ''), str(q.get('action') or ''),
+                                                                          q.get('text') if q.get('text') is not None else None, q.get('cat') or None))
+    STRICT['/api/lesson/later'] = lesson(lambda pd, q: experience.mark_prompted(pd))
+    def start_col(q):           # 封面栏、动画栏的“开始做…”：开一个子任务（2026-12-01 起；0.3.1 是存档总对话、换新对话），总对话不动（只收页面的）
+        c = str(q.get('column') or '')
+        if c not in START_COLS: raise Oops('这一栏没有“开始”按钮')
+        if lite(job): raise Oops('还没建项目文件夹：先在文稿栏撰稿、定稿')
+        if any(x['column'] == c for x in board.live(board.load(job)['items'])): raise Oops(f'{c}栏已经开始了：刷新页面看看最新状态')
+        return tasks.start(c)
+    STRICT['/api/col/start'] = chat_call(start_col)
     STRICT['/api/nav/add'] = ask_ai(ASK_NAV, lambda: navbar(job)['state'] == 'none')
-    STRICT['/api/nav/render'] = ask_ai(ASK_NAV_RENDER, lambda: navbar(job)['state'] == 'draft')
+    def nav_render(q):          # “确认文字，出导航条”：出条、放进成片是长活，开子任务做（2026-12-01）
+        if navbar(job)['state'] != 'draft': raise Oops('现在不用做这一步：刷新页面看看最新状态')
+        return tasks.start('导航条')
+    STRICT['/api/nav/render'] = chat_call(nav_render)
     POST = {'/api/mark': mark, '/api/markrange': mark_range, '/api/range': set_range, '/api/shot': shot, '/api/upload': upload, '/api/delimg': del_img, '/api/text': set_text, '/api/delete': delete, '/api/again': again, '/api/nav': nav, '/api/markkind': set_kind, '/api/answer': answer, '/api/replyimg': reply_img,
             '/api/goto': lambda q: call(dv.goto, float(q['t'])), '/api/play': lambda q: call(dv.toggle_play), '/api/navshot': navshot}
 
@@ -1174,14 +1311,24 @@ def make_handler(job, dv):
             if not self.own_host(): return self.send({'ok': False, 'error': '只接受本机地址的请求（Host 不是本机的审片工作台）'}, code=403)
             if p in ('/', '/index.html'): return self.send(design.inject(PAGE.read_bytes().replace(b'__SHENPIAN_TOKEN__', SESSION.encode())), 'text/html; charset=utf-8', cookie=True)
             if p == '/api/ping': return self.send({'app': '审片工作台', 'dir': str(job.dir), 'pid': os.getpid(), 'lite': lite(job), 'page_seen': None if seen['t'] is None else round(time.time() - seen['t'], 1),
-                                                   'listening': listening(), 'prog': PROG, 'idle': round(time.time() - activity['t'], 1), 'busy': bool(runner.busy() or talk.busy())})
+                                                   'listening': listening(), 'prog': PROG, 'idle': round(time.time() - activity['t'], 1), 'busy': bool(runner.busy() or talk.busy() or tasks.busy())})
             if p == '/settings': return self.send(settings.page(SESSION), 'text/html; charset=utf-8', cookie=True)
             if p == '/api/settings': return self.send(settings.info())
             if p == '/api/settings/tools': return self.send(settings.tools_info())
             if p == '/api/material': return self.send(materials.info(job))       # 备料：正在传、复制的进度（页面传东西时每秒来问）
             if p == '/api/chat': return self.send(talk.state())                   # 对话侧栏：记录、在不在回复
+            if p == '/api/task':                                                  # 一个子任务的对话（和 /api/chat 一样的格式，多 task）
+                try: return self.send(H.tasks.get((parse_qs(urlsplit(self.path).query).get('id') or [''])[0]).chat.state())
+                except chat.Oops as e: return self.send({'ok': False, 'error': str(e)}, code=404)
+            if p == '/api/chat/archives':                                         # 以前的对话：0.3.1 存的老对话＋做完的子任务（只读）
+                a = talk.archives(); a['archives'] = sorted(a['archives'] + H.tasks.archives(), key=lambda x: str(x.get('ended') or ''), reverse=True); return self.send(a)
+            if p == '/api/chat/archive' and (parse_qs(urlsplit(self.path).query).get('id') or [''])[0].startswith('task-'):
+                try: return self.send(H.tasks.archive_get((parse_qs(urlsplit(self.path).query).get('id') or [''])[0]))
+                except chat.Oops as e: return self.send({'ok': False, 'error': str(e)}, code=404)
+            if p in ('/api/chat/archives', '/api/chat/archive'):                   # 以前的对话（新开一段时存的，只读）
+                try: return self.send(talk.archives() if p.endswith('s') else talk.archive_get((parse_qs(urlsplit(self.path).query).get('id') or [''])[0]))
+                except chat.Oops as e: return self.send({'ok': False, 'error': str(e)}, code=404)
             if p == '/api/chat/image':                                            # 对话里贴的图（缩略图）：只认带页面 cookie 的、对话附件里程序起的名字
-                from urllib.parse import parse_qs, urlsplit
                 got = talk.image_bytes((parse_qs(urlsplit(self.path).query).get('f') or [''])[0]) if page_cookie(self) == TOKEN else None
                 return self.send(got[0], got[1]) if got else self.send({'ok': False, 'error': '没有这张图'}, code=404)
             if p == '/api/data':
@@ -1192,7 +1339,6 @@ def make_handler(job, dv):
                 try: return self.send(writing.version_diff(job, int(self.path.split('v=')[-1])))
                 except (board.Oops, ValueError) as e: return self.send({'ok': False, 'error': str(e) if isinstance(e, board.Oops) else '版本号不对'})
             if p == '/api/animclip':            # 动画栏“带口播播放”：这一项在成片里的那一段（画面＋口播声音）和这一段每个字的时间（2026-11-24 用户定）
-                from urllib.parse import parse_qs, urlsplit
                 from . import animclip
                 iid = (parse_qs(urlsplit(self.path).query).get('id') or [''])[0]
                 try: return self.send(animclip.clip(job, iid))
@@ -1211,7 +1357,6 @@ def make_handler(job, dv):
 
         def chat_upload(self):
             """对话侧栏拖进来的文件：和备料一样放进这个项目的 01_原始素材（同名不覆盖、边收边写、半截不留），只收本页面带口令的。"""
-            from urllib.parse import parse_qs, urlsplit
             if not (self.own_page() and from_page(self)):
                 self.close_connection = True
                 return self.send({'ok': False, 'error': '放文件只能在审片台页面上拖（这个请求不是页面发的）'}, code=403)
@@ -1225,7 +1370,6 @@ def make_handler(job, dv):
 
         def chat_image(self):
             """对话里贴的图（⌘V、拖、选）：存进 对话附件（只收图片、限大小），只收本页面带口令的。"""
-            from urllib.parse import parse_qs, urlsplit
             if not (self.own_page() and from_page(self)):
                 self.close_connection = True
                 return self.send({'ok': False, 'error': '贴图只能在审片台页面上贴（这个请求不是页面发的）'}, code=403)
@@ -1239,7 +1383,6 @@ def make_handler(job, dv):
 
         def material_upload(self):
             """备料：页面拖进来的一个文件（请求体就是文件本身，?name=文件名）。和确认一样只收本页面带口令的；边收边写，不整个读进内存。"""
-            from urllib.parse import parse_qs, urlsplit
             if not (self.own_page() and from_page(self)):
                 self.close_connection = True
                 return self.send({'ok': False, 'error': '放素材只能用户在审片台页面上拖（这个请求不是页面发的）'}, code=403)
@@ -1286,10 +1429,11 @@ def make_handler(job, dv):
             except (KeyError, ValueError, TypeError): return self.send({'ok': False, 'error': '请求缺内容'}, code=400)
             if isinstance(out, Path): return self.image(out)
             self.send(out if 'ok' in out else {'ok': True, **out})
-    H.runner, H.listening, H.chat = runner, listening, talk
+    H.runner, H.listening, H.chat, H.check_tl, H.tasks = runner, listening, talk, check_tl, tasks
     return H
 
 
+TL_CHECK_EVERY = 60          # 打开审片台查不认识的时间线：60 秒内不重复查
 PLAYING = '达芬奇正在播放：播放时达芬奇不回话，读不到位置、不能跳转截图；按空格（或在达芬奇里）暂停后就好'
 
 
@@ -1310,7 +1454,7 @@ class DVProxy:
     """服务用的达芬奇：每次调用交给子进程、限时等。2026-11-21 261118 实测：达芬奇播放时脚本接口完全不回话（读播放头一直卡到播完），
     而且卡住时整个 Python 都停住（服务连网页都不回），用户按的“暂停”空格排在后面发不出去——“不是每次都成功”。
     现在：子进程卡住就当“正在播放”，页面照常回话；这时按空格不再问达芬奇，直接把空格发过去（暂停），达芬奇一停子进程就回来。"""
-    LIMIT = {'status': 1.5, 'goto': 4, 'still': 15, 'toggle_play': 8, 'switch': 90, 'names': 1.5, 'tidy': 120}
+    LIMIT = {'status': 1.5, 'goto': 4, 'still': 15, 'toggle_play': 8, 'switch': 90, 'names': 1.5, 'tidy': 120, 'drop_unknown': 120, 'check_tl': 5}
     PROBE, SETTLE = 0.6, 3.0     # 跳转前探一下在不在播放等多久；发了暂停等达芬奇回话多久
 
     def __init__(self, job):
@@ -1361,6 +1505,7 @@ class DVProxy:
     def still(self, out): return self._call('still', out)
     def switch(self): return self._call('switch')
     def names(self): return self._call('names')
+    def drop_unknown(self, names): return self._call('drop_unknown', names)
 
     def tidy(self, before=None, by_ai=False):
         """收时间线：达芬奇在播放（上一次询问还卡着、或探一下不回话）就不收，报 Oops 留到下次。"""
@@ -1368,6 +1513,13 @@ class DVProxy:
         if self.busy: raise Oops(PLAYING)
         self._call('names')                                      # 探一下：在播放就卡住、报“正在播放”
         return self._call('tidy', before, by_ai)
+
+    def check_tl(self):
+        """查不认识的线：和 tidy 一样，在播放就不查，报 Oops。"""
+        if self.busy and self.conn.poll(0): self.conn.recv(); self.busy = False; self.stuck_since = None
+        if self.busy: raise Oops(PLAYING)
+        self._call('names')                                      # 探一下：在播放就卡住、报“正在播放”
+        return self._call('check_tl')
 
     def played(self):
         """达芬奇不回话（在播放）多少秒了：从卡住的那次询问发出算起（播放开始后最多 0.5 秒内发出），没在播放是 None。"""
@@ -1391,8 +1543,9 @@ class NoDV:
 
 def make_server(job, port, dv=None):
     H = make_handler(job, dv or (NoDV() if lite(job) else DVProxy(job))); srv = ThreadingHTTPServer(('127.0.0.1', port), H)
-    srv.runner, srv.listening, srv.chat = H.runner, H.listening, H.chat
+    srv.runner, srv.listening, srv.chat, srv.check_tl, srv.tasks = H.runner, H.listening, H.chat, H.check_tl, H.tasks
     threading.Thread(target=broker_loop, args=(job,), daemon=True).start()
+    threading.Thread(target=task_loop, args=(H.tasks,), daemon=True).start()
     return srv
 
 
@@ -1403,6 +1556,13 @@ def broker_loop(job, every=0.4):
         with contextlib.suppress(Exception): thinkcut_broker.serve_once(engine.broker_dir(job), engine.writable_dirs(job))
         with contextlib.suppress(Exception):          # 对话侧栏的代办：同样的规矩，另外不跑导出、上传（2026-11-27）
             thinkcut_broker.serve_once(job.dir / '审片工作台' / '代办-对话', engine.writable_dirs(job), policy=thinkcut_broker.chat_policy)
+        time.sleep(every)
+
+
+def task_loop(tasks, every=0.4):
+    """总管 AI 用 thinkcut_edit.py task start 交的请求单：照单开子任务（2026-12-01）。"""
+    while True:
+        with contextlib.suppress(Exception): tasks.take_requests()
         time.sleep(every)
 
 
@@ -1438,7 +1598,7 @@ def due_rename(job):
 
 def needs_upgrade(job, srv):
     """口播阶段起的服务该不该现在换成完整的：项目已经有 job.json 了，而且后台 AI、对话都没在干活（干活时换会把 AI 一起停掉）。"""
-    if not lite(job) or srv.runner.busy() or srv.chat.busy(): return False
+    if not lite(job) or srv.runner.busy() or srv.chat.busy() or (getattr(srv, 'tasks', None) and srv.tasks.busy()): return False
     return not lite(open_film(job.dir))
 
 
@@ -1452,6 +1612,7 @@ def serve(d, port):
             if rj(info).get('pid') == os.getpid(): info.unlink()
         with contextlib.suppress(Exception): srv.runner.stop()          # 审片台停了：后台 AI 一起停，没做完的退回“待提交”
         with contextlib.suppress(Exception): srv.chat.stop()
+        with contextlib.suppress(Exception): srv.tasks.stop_all()
         os._exit(0)
     signal.signal(signal.SIGTERM, bye); signal.signal(signal.SIGINT, bye)
     def idle():                            # 闲太久（页面关了、没人来用）自己退出，端口还回去（QA 1.2）；下次首页点开会重起，数据都在片子文件里
@@ -1468,12 +1629,13 @@ def serve(d, port):
                     with contextlib.suppress(Exception): srv.server_close()
                     os.execv(sys.executable, [sys.executable, '-B', '-m', 'thinkcut.workbench', 'serve', str(d), str(port)])
     if lite(job): threading.Thread(target=upgrade, daemon=True).start()
+    threading.Thread(target=srv.check_tl, daemon=True).start()          # 服务起来查一次不认识的时间线（达芬奇没开就什么都不做）
     tried = set()
     def rename_after_settle():             # 文稿定稿、AI 开完项以后：按标题给项目改名，原地换到新文件夹（同一个端口；页面发现服务换了会自己刷新）
         while True:
             time.sleep(0.5)                # 查得勤一点：AI 一做完就改，赶在用户放素材、点“开始制作”之前（Codex 实测：隔 2 秒查，正好撞上用户点“开始制作”，那一下没发出去）
             with contextlib.suppress(Exception):
-                if srv.runner.busy() or srv.chat.busy(): continue
+                if srv.runner.busy() or srv.chat.busy() or srv.tasks.busy(): continue
                 if any(a.get('film') == str(job.dir) for a in list(materials._active.values())): continue      # 素材正在往项目里复制：等它拷完再挪文件夹
                 due = due_rename(job)
                 if not due or due in tried: continue

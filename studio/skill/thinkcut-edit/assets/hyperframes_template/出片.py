@@ -27,7 +27,7 @@ def find_skill(env=None, fixed=str(Path.home() / '.claude' / 'skills' / 'thinkcu
 
 SKILL = find_skill()
 sys.path.insert(0, str(SKILL / 'scripts'))
-from thinkcut.common import Job, rj, die, say, local_tmp, local_rm   # noqa: E402
+from thinkcut.common import Job, rj, die, say, local_tmp, local_rm, render_slot   # noqa: E402
 from thinkcut import anim                        # noqa: E402
 
 TESTED = '0.9.39'      # 选型和模板都是在这个版本上验证的；别的版本先跑一遍样张再信
@@ -133,17 +133,18 @@ def preflight(exe, sid):
 def probe(path):
     limit = PROBE_LIMIT * TIMEOUT_X
     try:
-        r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries', 'stream=width,height,nb_read_frames', '-of', 'json', str(path)],
+        r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=width,height,nb_read_packets', '-of', 'json', str(path)],
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=limit)
     except subprocess.TimeoutExpired:      # 2026-11-21：以前 ffprobe 卡住就一直等。超时 subprocess.run 会先结束它
         die(f'核对出片（ffprobe 数 {Path(path).name} 的帧数）超过 {limit:.0f} 秒还没结束（正常远用不了这么久），已结束它；这个镜头已经出完但还没核对、没登记，新出的留在 {path}。'
             '多半是这个文件所在的盘（NAS）卡住了：确认盘连着再重跑；确实是机器慢，命令前加 THINKCUT_TIMEOUT_X=2 把时限放大一倍')
-    s = json.loads(r.stdout)['streams'][0]; return int(s['nb_read_frames']), int(s['width']), int(s['height'])
+    s = json.loads(r.stdout)['streams'][0]; return int(s['nb_read_packets']), int(s['width']), int(s['height'])      # 数包不解码（一帧一个包；2026-12-01 4K 整片解码数帧太慢）
 
 
 def run(cmd):
     """跑 hyperframes snapshot / render（限时：截静帧用 SNAPSHOT_LIMIT，整段出片用当前页面的 RENDER_LIMIT）。"""
-    code, out, err = call(cmd, SNAPSHOT_LIMIT if cmd[1] == 'snapshot' else RENDER_LIMIT, 'hyperframes ' + ' '.join(map(str, cmd[1:2])))
+    with render_slot('HyperFrames 出片') if cmd[1] == 'render' else contextlib.nullcontext():      # 整段出片：后台 AI 里过渲染闸门（2026-12-01）
+        code, out, err = call(cmd, SNAPSHOT_LIMIT if cmd[1] == 'snapshot' else RENDER_LIMIT, 'hyperframes ' + ' '.join(map(str, cmd[1:2])))
     if code: die('HyperFrames 出错：' + ' '.join(map(str, cmd[1:4])) + '\n' + (out + err).strip()[-1500:])
     return out
 

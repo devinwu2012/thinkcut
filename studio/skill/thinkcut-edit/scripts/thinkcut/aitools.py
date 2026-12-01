@@ -11,7 +11,7 @@
   Codex 关掉插件，并用 skills.config 关掉白名单以外的技能（Codex 只认它自己技能文件夹里的，所以靠 ~/.codex/skills 的链接，体检能一键补）。
 - MCP：白名单（两边同一份，allowed_mcp）：2026-11-28 起是达芬奇 MCP（经 bin/davinci_mcp_guard.py 护栏，规矩 bin/davinci_mcp_policy.py）；下面“现在白名单是空的”是开它之前的记录。Claude --strict-mcp-config（只用给它的，claude.ai 连接器也不进来）；Codex 关掉插件、ChatGPT 连接器、
   浏览器、操控电脑，并把用户配置里白名单以外的 MCP 一个个设 enabled=false。现在白名单是空的：剪辑流程里没有哪一步必须让 AI 直接用 MCP，
-  要连达芬奇、钥匙、生图的都由审片台代办（bin/thinkcut_broker.py）跑我们自己的程序。每个已知 MCP 为什么不给写在 MCP_KNOWN。
+  要连达芬奇、钥匙、生图的跑我们自己的程序（2026-11-30 起后台 AI 直接跑，不再经代办）。每个已知 MCP 为什么不给写在 MCP_KNOWN。
 - 依赖：给 AI 的 PATH 补上 Homebrew、~/.local/bin、node 的位置（和 Mac 程序外壳补的一样），PYTHONUTF8、HYPERFRAMES_NO_TELEMETRY 和出片脚本一致。
 """
 import contextlib
@@ -43,10 +43,10 @@ SKILLS = {**THINKCUT_SKILLS, **HELPER_SKILLS}
 # 不给后台的（体检页说明为什么）：联网、花钱或和剪辑流程不相干的
 SKILLS_OFF = {
     'hyperframes-registry': '要联网下组件；ThinkCut 的 HyperFrames 模板已经定好',
-    'media-use': '会走 HeyGen 等联网、收费的服务；配音、素材由 ThinkCut 自己的程序和代办做',
+    'media-use': '会走 HeyGen 等收费的服务；配音、素材由 ThinkCut 自己的程序做',
     'style-sampling': '照现成风格另做一集，不是剪辑流程',
     'reverse-any-video': '复刻别的视频，不是剪辑流程',
-    'web-stand-in': '要开浏览器上网调研；后台不联网',
+    'web-stand-in': '要开浏览器上网调研；后台查资料用 WebSearch 就够',
 }
 
 
@@ -130,7 +130,8 @@ def allowed_mcp():
     """白名单里这台 Mac 起得来的 MCP：名字 → {does, command, args, env?, tools_off?}。两边都用这一份。"""
     out = dict(MCP_ALLOW)
     P = _policy(); go = P.launcher()
-    if go: out[P.NAME] = {'does': DAVINCI_DOES, 'command': go['command'], 'args': go['args'], 'tools_off': list(P.TOOLS_OFF), 'guard': True}
+    if go: out[P.NAME] = {'does': DAVINCI_DOES, 'command': go['command'], 'args': [*go['args'], '--wait', str(engine.DV_WAIT)], 'tools_off': list(P.TOOLS_OFF), 'guard': True}
+    # --wait：护栏写操作拿不到锁时排队等几秒（2026-12-01 子任务并行；写在参数里，Codex 不把 AI 的环境传给 MCP）
     return out
 
 
@@ -139,19 +140,19 @@ def mcp_wanted(): return [*MCP_ALLOW, _policy().NAME]       # 白名单上的名
 MCP_KNOWN = {
     'davinci-resolve': ('读写达芬奇：开工程、改时间线、调色、渲染导出',
                         '2026-11-28 起白名单里有它（经护栏）；这一行只在这台 Mac 没装时显示'),
-    'chrome-devtools': ('操作你的 Chrome：开网页、点按钮、填表、读页面', '能用你已登录的网站；后台不联网，动画样张由出片脚本自己用无头浏览器截'),
+    'chrome-devtools': ('操作你的 Chrome：开网页、点按钮、填表、读页面', '能用你已登录的网站，后台没人看着；动画样张由出片脚本自己用无头浏览器截'),
     'computer-use': ('截屏并点鼠标、敲键盘，控制整台电脑', '能动任何程序和文件，后台不需要'),
     'node_repl': ('ChatGPT 的浏览器／操控电脑执行器', '同上：能控制浏览器和电脑'),
     'cua_repl': ('ChatGPT 的操控电脑执行器', '同上：能控制电脑'),
     'computer-history': ('读你电脑上的操作记录', '涉及隐私，剪辑用不上'),
     'event-stream': ('录制、回放你的操作', '涉及隐私，剪辑用不上'),
     'codex_app': ('Codex 桌面程序的工具', '后台用不上'),
-    'codex_apps': ('ChatGPT 连接器：GitHub、Canva、Google 文档等，含写操作', '会替你在外部网站上改东西；后台不对外'),
+    'codex_apps': ('ChatGPT 连接器：GitHub、Canva、Google 文档等，含写操作', '会替你在外部网站上改东西，后台没人看着'),
     'lightroom': ('读写 Lightroom 照片库', '和剪辑无关'),
     'sketchup-motuyun': ('连 SketchUp 插件', '和剪辑无关'),
-    'claude.ai': ('Claude 账号里的连接器（Claude Docs、Meetings 等）', '会替你读写外部文档；后台不对外'),
+    'claude.ai': ('Claude 账号里的连接器（Claude Docs、Meetings 等）', '会替你读写外部文档，后台没人看着'),
 }
-# Codex 关掉的功能：插件（带技能和 MCP）、ChatGPT 连接器、浏览器、操控电脑、跨项目记忆、自己生图（生图走代办）
+# Codex 关掉的功能：插件（带技能和 MCP）、ChatGPT 连接器、浏览器、操控电脑、跨项目记忆、自己生图（生图走 thinkcut_cover.py）；联网搜索 2026-11-30 起开着（和本地一样）
 CODEX_FEATURES_OFF = ('plugins', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'memories', 'chronicle', 'image_generation')
 
 
@@ -196,7 +197,6 @@ def claude_deny():
 def codex_args():
     a = []
     for f in CODEX_FEATURES_OFF: a += ['-c', f'features.{f}=false']
-    a += ['-c', 'web_search="disabled"']
     allow = allowed_mcp()
     for n in codex_user_mcp():
         if n not in allow: a += ['-c', f'mcp_servers.{_key(n)}.enabled=false']
@@ -250,8 +250,8 @@ def deps(env=None):
     row('Blender', doctor.find_blender() or w('blender'), '出 Blender 动画', '安装 Blender（放 /Applications）', need=False)
     row('Google Chrome', doctor.find_chrome(), '无头截图、动画样张', '安装 Google Chrome')
     row('达芬奇脚本模块', Path('/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules/DaVinciResolveScript.py').exists(),
-        '代办连达芬奇用（AI 自己不直接连）', '安装 DaVinci Resolve Studio')
-    row('yxer-safe', w('yxer-safe'), '存蚁小二草稿（经代办）', 'bash bin/setup_mac.sh', need=False)
+        '程序连达芬奇用', '安装 DaVinci Resolve Studio')
+    row('yxer-safe', w('yxer-safe'), '存蚁小二草稿', 'bash bin/setup_mac.sh', need=False)
     return rows
 
 
@@ -278,9 +278,9 @@ def report():
             row['tools_off'] = [{'name': t, 'why': w} for t, w in P.TOOLS_OFF.items()]
             row['actions_off'] = [{'match': pat.pattern, 'why': w} for pat, w in P.ACTION_OFF]
             row['notes'] = ['经 ThinkCut 护栏启动：上面这些工具不给，能用的工具里删除、渲染导出这类动作也拒',
-                            '写操作先拿达芬奇写入锁（和审片台代办同一把），别处在写时拒',
+                            '写操作先拿达芬奇写入锁（和 ThinkCut 程序同一把），别处在写时拒',
                             '每改一次时间线达芬奇 MCP 会多存一条 “_archived” 备份时间线（关不掉）：同一次处理并成一条，下次交付或建审核线时程序导出备份文件后删掉（达芬奇里只留主线和审核线）',
-                            '它不在系统沙盒里，带着你这台 Mac 的权限']
+                            '它带着你这台 Mac 的权限（后台 AI 2026-11-30 起本来也是）']
         mcp.append({**row,
                     'claude_cfg': n in claude_mcp, 'codex_cfg': n in codex_mcp})
     missing = [s['name'] for s in skills if not (s['claude'] and s['codex'] and s['claude_link'] and s['codex_link'])]      # 后台用不上，或你平时对话的技能文件夹里没链上
@@ -318,38 +318,23 @@ def fix_links():
 
 
 # ---------- 本地对话能做 vs 后台能做（2026-11-28 用户：“新加的mcp等工具和能力 是本地版本原来我们有的 /thinkcut-edit 这里的所有能力他也应该有”） ----------
-# 每行：能力、本地对话怎么做、后台怎么做、差别（一样／代办／护栏／安全规矩）、凭什么说能做（实测或测试）。
-# 代办＝后台 AI 照常敲命令，程序入口自动交给审片台在沙盒外跑（bin/thinkcut_broker.py）；“安全规矩”是故意留的差别。
+# 2026-11-30 用户：“把他的权限跟你一样高就可以了”——后台 AI 不再进沙盒、不再经审片台代办：命令、写文件、联网、程序读钥匙串都和本地一样。
+# 每行：能力、本地对话怎么做、后台怎么做、差别（一样／护栏／规矩）、凭什么说能做（实测或测试）。“规矩”是用户定的、和权限高低无关的那几条。
 CAPABILITIES = [
     ('读技能说明和项目文件', '直接读', '一样：7 个技能（插件／技能文件夹）', '一样', '后台 init 事件里 7 个技能都在（实测）'),
-    ('审片台：读意见、回复、发布到栏、交文稿改写、放素材', 'thinkcut_edit.py workbench …', '一样：AI 那边直接跑', '一样', 'workbench --list 两边沙盒实测'),
-    ('剪口播：识别、精修、交付达芬奇、修音', 'edit_project.py、transcribe_video.py（豆包）', '同一条命令，交给代办（钥匙、达芬奇在那边）', '代办', '代办名单测试；261114 真记录里后台跑过 deliver、broll'),
-    ('豆包合成占位配音', 'doubao_tts.py', '同一条命令，代办', '代办', '两边沙盒实测'),
-    ('配 B-roll（含主线没空轨时加轨）', 'broll.py plan／apply／adjust／add-track', '同一条命令，代办', '代办', 'test_add_track；真达芬奇只读演练'),
-    ('花字音效、人挡字', 'fx.py', '同一条命令，代办', '代办', '代办名单测试'),
-    ('动画成片：init、字时间、卡点、字幕、导航、审核线、检查、截图', 'thinkcut_edit.py 各命令', '同一条命令，代办（workbench 回写那几种留在 AI 这边）', '代办', 'doctor、status、resolve-status 两边沙盒实测'),
-    ('HyperFrames 镜头：写镜头、检查', '改 镜头/*.html，hyperframes check', '一样：AI 那边直接跑（含浏览器检查）', '一样', 'hyperframes check 两边沙盒实测'),
-    ('HyperFrames 出样张、出片', '出片.py --样张／--shot', '同一条命令，代办（程序自己的文件和模板一字不差）', '代办', '代办测试'),
-    ('Blender 镜头：改 场景.py、冒烟、样张、出片', '改 场景.py，出片.py --冒烟／--样张／--shot', '同一条命令，代办在专用沙盒里跑（能用显卡，不联网、读不到钥匙、只写项目）', '代办', '真 Claude 改 场景.py 后冒烟通过；test_broker_sandbox'),
-    ('直接开 Blender 跑别的脚本', 'blender --background --python …', '做不到：AI 自己的沙盒挡显卡，Blender 起不来；改用 出片.py', '安全规矩', '两边沙盒实测（崩在显卡检测）'),
-    ('直接开 Chrome 截图、hyperframes preview 开窗口看', '开浏览器', '后台没人看：截图用 出片.py --样张、thinkcut_edit.py anim-stills／snap（代办），发到审片台给你看', '代办', 'Chrome 直接截图两边沙盒都起不来（实测）'),
-    ('ffmpeg、ffprobe、Node、Python 包', '直接跑', '一样（PATH 和你终端里一样）', '一样', '两边沙盒实测'),
-    ('导航条：准备字幕、核对、确认单', 'navigation.py prepare／validate／outline／confirm', '一样：AI 那边直接跑', '一样', 'navigation doctor 两边沙盒实测'),
-    ('导航条出片、存样式预设', 'navigation.py render／preset-save', '同一条命令，代办（Codex 沙盒里 swift 跑不了；预设在程序文件夹）', '代办', '路由两边沙盒实测'),
-    ('封面（Codex 生图）', 'thinkcut_cover.py', '同一条命令，代办', '代办', '两边沙盒实测'),
-    ('建项目、整理素材、素材检查、存档', 'project.py', '同一条命令，代办（首页对话也能）', '代办', 'AI对话分支实测开项、materials-check'),
-    ('素材库：找素材', 'library.py find', '一样：AI 那边直接跑', '一样', '两边沙盒实测'),
-    ('素材库：写本期索引、素材说明', 'library.py add-project／notes／build', '同一条命令，代办（索引在程序文件夹）', '代办', '两边沙盒实测'),
-    ('交反馈单给架构审查', '写进 internal/经验/待审', 'thinkcut_feedback.py submit（代办；本地也用这条）', '代办', '两边沙盒实测'),
-    ('IP 配置：读规矩', 'thinkcut_config.py rules／show', '一样', '一样', '两边沙盒实测'),
-    ('IP 配置：新建、删除、迁移', 'thinkcut_config.py new／remove／migrate', '同一条命令，代办（配置档在项目以外）', '代办', '路由两边沙盒实测'),
-    ('看达芬奇、小改', '达芬奇 MCP；resolve-status', '一样：达芬奇 MCP 经护栏；查状态 resolve-status（代办）', '护栏', '真 Claude、真 Codex 经护栏读时间线'),
-    ('达芬奇里渲染导出、删除、切换工程、装插件', '达芬奇 MCP 全开', '护栏拦', '安全规矩', '护栏测试；真跑 export 被拦'),
-    ('整片导出', '对话里说了 AI 去跑', '只认审片栏点“定稿”后的导出', '安全规矩', '代办照样过闸（测试）'),
-    ('上传蚁小二草稿', '对话里说“上传”', '提交 AI 能存草稿（代办）；对话栏只认发布栏按钮；正式发布都由你在蚁小二客户端点', '安全规矩', 'chat_policy 测试'),
-    ('删除文件', '挪进回收站', '只能挪进回收站（thinkcut_trash.py，代办），不用 rm', '安全规矩', '两边沙盒实测'),
-    ('钥匙（豆包、蚁小二）', '程序用', '后台 AI 读不到原文，要用钥匙的程序在代办那边跑', '安全规矩', '钥匙测试'),
-    ('联网查资料', 'WebSearch／浏览器', '后台命令不联网', '安全规矩', '沙盒实测'),
+    ('写文件（Write、Edit）', '直接写', '一样（程序文件夹不用 Write／Edit 改：做项目的会话不改程序和说明）', '一样', 'test_engine 权限测试'),
+    ('ThinkCut 的程序：剪口播、B-roll、花字音效、动画、字幕、导航、审核线、建项目、存档、素材库、反馈单', 'python3 各程序', '一样：AI 那边直接跑，不再交给审片台代办', '一样', '试验项目真跑 broll apply（2026-11-30）'),
+    ('达芬奇脚本接口', '程序直接连', '一样', '一样', '试验项目真跑 broll apply（2026-11-30）'),
+    ('豆包识别／合成、蚁小二存草稿（要钥匙）', '程序自己读钥匙串', '一样：程序自己读；AI 不打印、不转述 Key', '一样', '钥匙测试'),
+    ('联网查资料', 'WebSearch／WebFetch', '一样', '一样', 'test_engine 权限测试'),
+    ('Blender、Chrome、HyperFrames、ffmpeg、Node', '直接跑', '一样（PATH 和你终端里一样）', '一样', '沙盒去掉后同本地'),
+    ('看达芬奇、小改', '达芬奇 MCP', '达芬奇 MCP 经护栏；改时间线优先用程序命令（MCP 每改一次多一条 _archived 备份）', '护栏', '真 Claude、真 Codex 经护栏读时间线'),
+    ('达芬奇里渲染导出、删除、切换工程、装插件', '达芬奇 MCP 全开', '护栏拦', '规矩', '护栏测试；真跑 export 被拦'),
+    ('整片导出、定稿、确认', '对话里说了 AI 去跑', '只认你在页面上点（程序里的闸）；对话侧栏里程序入口也不跑导出', '规矩', '导出闸测试；enforce 测试'),
+    ('上传蚁小二', '对话里说“上传”', '提交 AI 能存草稿；对话侧栏里程序入口不跑上传，只认发布栏按钮；正式发布都由你在蚁小二客户端点（禁止 yxer publish）', '规矩', 'chat_policy 测试'),
+    ('删除文件', '挪进回收站', '只能挪进回收站（thinkcut_trash.py），Claude 拒绝 rm', '规矩', '拒绝名单测试'),
+    ('钥匙原文', '—', '不打印、不转述、不写进文件：Claude 拒绝 security 命令和读钥匙文件；改钥匙只认设置页', '规矩', '钥匙测试'),
+    ('别的项目', '—', '只动这个项目（固定提示）', '规矩', '固定提示测试'),
 ]
 
 

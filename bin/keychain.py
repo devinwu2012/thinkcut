@@ -13,8 +13,8 @@ NOT_FOUND = -25300      # errSecItemNotFound
 
 
 def enabled():
-    # 后台 AI（审片台起的 Claude Code／Codex）里也当作没有钥匙串（2026-11-26）：要用钥匙的事交给审片台代办（bin/thinkcut_broker.py）
-    return sys.platform == 'darwin' and not os.environ.get('THINKCUT_NO_KEYCHAIN') and not os.environ.get('THINKCUT_AI_BACKGROUND')
+    # 2026-11-30 起后台 AI（审片台起的 Claude Code／Codex）里程序也照常读钥匙串（和本地一样）；改钥匙只认设置页（put 拦后台 AI）
+    return sys.platform == 'darwin' and not os.environ.get('THINKCUT_NO_KEYCHAIN')
 
 
 def _lib():
@@ -61,6 +61,7 @@ def get(service, account):
 def put(service, account, value):
     """新建或改写这一条。"""
     if not enabled(): raise RuntimeError('钥匙串没开（THINKCUT_NO_KEYCHAIN 或不是 macOS）')
+    if os.environ.get('THINKCUT_AI_BACKGROUND'): raise RuntimeError('后台 AI 不能改钥匙：请用户在 ThinkCut 设置页里配')
     raw = value.encode('utf-8')
     lib = _lib()
     old, item = _find(lib, service, account)

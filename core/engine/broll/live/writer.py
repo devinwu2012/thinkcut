@@ -1,7 +1,7 @@
 """Transactional SDK writes with exact ownership guards and compensating undo."""
 from copy import deepcopy
 from engine.fx.ledger import digest, verify_delta
-from engine.fx.resolve_io import objects
+from engine.fx.resolve_io import objects, short_name
 from .ledger import exact_state, match_identity, save_ledger
 from .timeline import build_model, record_to_source, select_main_track
 from .arrange import zero_flash
@@ -106,7 +106,7 @@ def _rollback(io, before, deleted, added, new_tracks, new_timelines):
 
 def _failed_copies(io, before, run_id, tracked):
     """Include partial copies whose creator failed before returning its handle."""
-    names={'B-roll历史_'+io.main_name+'_'+run_id, 'B-roll审核_'+io.main_name+'_'+run_id}
+    names={'B-roll历史_'+short_name(io.main_name)+'_'+run_id, 'B-roll审核_'+short_name(io.main_name)+'_'+run_id}
     known={t.GetUniqueId() for t in tracked}
     original={t['id'] for t in before.get('timelines',[])}
     for n in range(1,io.p.GetTimelineCount()+1):
@@ -208,14 +208,14 @@ def _execute_locked(io, plan, ledger, ledger_path, before, local):
         for state in ([old] if isinstance(old,dict) else old):_matched(state,before)
     try:
         if any(op.get('old') for op in plan['operations']):
-            duplicate = io.history('B-roll历史_'+io.main_name+'_'+run_id)
+            duplicate = io.history('B-roll历史_'+short_name(io.main_name)+'_'+run_id)      # B-roll历史_v4_<批次>（2026-12-01 起短名）
             new_timelines.append(duplicate)
             current_expected = io.snapshot()
             _check(before,current_expected,new_timelines=[duplicate.GetUniqueId()])
+        # 每处只整条读回一次（2026-11-30 提速：以前每处读 4 遍整条时间线——开头、放之前、放之后、核对，41 处就是 160 多遍，
+        # 每遍几百个片段×十几个属性；现在上一处放完读回的那份就是下一处的现场）。中途有人手动改时间线，最后保存重开的整体核对照样拦下、回滚。
         for op in plan['operations']:
-            live = io.snapshot()
-            if snapshot_hash(live)!=snapshot_hash(current_expected):
-                raise ValueError('时间线在写入间发生变化（哈希不符），停止')
+            live = current_expected
             old = op.get('old',[])
             if isinstance(old,dict):old=[old]
             rows = [_matched(s,live) for s in old]
@@ -244,9 +244,10 @@ def _execute_locked(io, plan, ledger, ledger_path, before, local):
                 if placement['type']=='audio':
                     track,created = io.ensure_track('audio','B-roll 原声')
                     if created:new_tracks.append(('audio',track))
-                ids_before = {r['id'] for r in io.snapshot()['timeline']['items']}
+                ids_before = {r['id'] for r in live['timeline']['items']}
+                op_after = None
                 try:
-                    photo_before=io.snapshot() if placement.get('photo_fallback') and not placement.get('generated') else None
+                    photo_before=(io.snapshot() if rows else live) if placement.get('photo_fallback') and not placement.get('generated') else None
                     try:
                         item = io.append_clip(media,placement['type'],track,placement['start'],placement['offset'],placement['end']-placement['start'])
                     except PhotoDurationMismatch as error:
@@ -274,7 +275,8 @@ def _execute_locked(io, plan, ledger, ledger_path, before, local):
                 finally:
                     # Append may have inserted even when returning bad data. Record
                     # actual new items so compensation removes them as well.
-                    for row in io.snapshot()['timeline']['items']:
+                    op_after = io.snapshot()
+                    for row in op_after['timeline']['items']:
                         if row['id'] not in ids_before:
                             added.append(deepcopy(row));op_added.append(deepcopy(row))
                 if len(op_added)!=1:
@@ -301,14 +303,14 @@ def _execute_locked(io, plan, ledger, ledger_path, before, local):
                 if op.get('reserve'):
                     spans=op.get('reserve_ranges') or [[r['start'],r['end']] for r in rows if r['type']=='video']
                     result.setdefault('reserved',[]).extend({'source_ranges':record_to_source(model,a,b),'reason':'用户点名保留','lineage':result['lineage'],'spot':op['spot']} for a,b in spans)
-            current_expected = io.snapshot()
+            current_expected = op_after if placement else io.snapshot()       # 放了新片段：放完那次读回之后没再动达芬奇，直接用
             _check(before,current_expected,[r['id'] for r in deleted],[r['id'] for r in added],[t.GetUniqueId() for t in new_timelines],new_tracks)
         if _flashes(current_expected,result,before):
             raise RuntimeError('逐帧读回存在1–3帧闪缝，停止交付')
         if local and touched:
             from .review_live import review_ranges
             ranges = review_ranges(touched,before['timeline']['start'],before['timeline']['end'])
-            review = io.create_review('B-roll审核_'+io.main_name+'_'+run_id,ranges)
+            review = io.create_review('B-roll审核_'+short_name(io.main_name)+'_'+run_id,ranges)
             new_timelines.append(review)
             result.setdefault('reviews',{})[review.GetName()] = {'id':review.GetUniqueId(),'ranges':ranges,'main':io.main_name}
             current_expected = io.snapshot()
@@ -339,7 +341,13 @@ def _execute_locked(io, plan, ledger, ledger_path, before, local):
                 'existing_flashes':existing,'run':run_id,'ledger':result,'count':len(plan['operations']),'photo_fallbacks':photo_fallbacks}
     except (Exception,KeyboardInterrupt) as exc:
         # 写到一半被 Ctrl-C 也要回滚：以前中断不走这里，新片段留在时间线上却没进台账，成了无主片段。
-        _failed_copies(io,before,run_id,new_timelines)
+        try:
+            # 工程被关着（保存重开没开成、别处关了它）：先重开同一个工程再回滚；在关掉的旧工程对象上调方法只会报“'NoneType' object is not callable”（2026-11-30 261114）
+            if getattr(io,'closed',lambda:False)():io.reopen()
+            _failed_copies(io,before,run_id,new_timelines)
+        except Exception as reopen:
+            raise RuntimeError('写入失败（run '+run_id+'）：'+str(exc)+'；达芬奇里的工程「'+io.name+'」现在是关着的，没能自动重开（'+str(reopen)+'），所以还没回滚。'
+                               '下一步：请在达芬奇里手动打开工程「'+io.name+'」，再用 broll.py status 看现场；写到一半的片段要回滚就重新演练后处理') from exc
         try:
             restored = _rollback(io,before,deleted,added,new_tracks,new_timelines)
             # Compensation changes IDs; update ledger identity hints/S0 while
@@ -381,7 +389,7 @@ def undo(io, ledger, ledger_path, *, run=None, apply=False, config=None, lock_pa
         if snapshot_hash(io.snapshot())!=snapshot_hash(current):raise ValueError('撤销前时间线已变化')
         deleted,added=[],[];new_timelines=[]
         try:
-            history=io.history('B-roll历史_'+io.main_name+'_undo_'+target['id'])
+            history=io.history('B-roll历史_'+short_name(io.main_name)+'_撤销_'+target['id'])
             new_timelines.append(history)
             history_snap=io.snapshot();_check(current,history_snap,new_timelines=[history.GetUniqueId()])
             for row in rows:

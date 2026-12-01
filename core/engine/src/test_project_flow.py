@@ -111,7 +111,7 @@ class ProjectFlowTests(unittest.TestCase):
         package = Path(json.loads(out.strip().splitlines()[-1])['package'])
         manifest = json.loads((package / 'delivery_manifest.json').read_text())
         self.assertEqual(manifest['version'], 'mvp-v3')
-        self.assertRegex(manifest['timeline_name'], r'^Clip_主线_\d{4}-\d{4}_[0-9a-f]{4}$')
+        self.assertRegex(manifest['timeline_name'], r'^Clip_主线_\d{4}-\d{4}$')
         srt = (package / manifest['srt_name']).read_text()
         self.assertIn('我们今天聊直出', srt)
         self.assertNotIn('支', srt)

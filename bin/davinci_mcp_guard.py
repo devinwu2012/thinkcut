@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """达芬奇 MCP 护栏（2026-11-28）：后台 AI（Claude、Codex）启动的是它，它再启动用户装的达芬奇 MCP，把调用一条条转过去。
 规矩在 bin/davinci_mcp_policy.py：不列出、也不转整个禁用的工具；按动作名拒删除、渲染导出这类动作；写操作先拿达芬奇写入锁（和代办同一把），
-拿不到就拒；第一次写之前开一个批次，同一次 AI 处理只多一条 _archived 备份时间线。
+拿不到就拒（后台 AI 里排队等，2026-12-01 子任务并行）；第一次写之前开一个批次，同一次 AI 处理只多一条 _archived 备份时间线。
 用达芬奇 MCP 自己的 Python 跑（要它装的 mcp 包）：<那个 python> davinci_mcp_guard.py [--server davinci-resolve]
 测试：THINKCUT_DV_UPSTREAM 给一段 JSON（command、args、env）就不读 Codex 配置。
 """
@@ -27,14 +27,42 @@ def refuse(text):
     return types.CallToolResult(content=[types.TextContent(type='text', text='ThinkCut 护栏拦下：' + text)], isError=True)
 
 
-@contextlib.contextmanager
-def write_lock():
-    """拿达芬奇写入锁（不等）：别的会话、代办正在写达芬奇就返回 None。"""
+WAIT = {'s': None}           # 命令行 --wait 秒（后台 AI 起护栏时 aitools 加的）
+
+
+def wait_limit():
+    """后台 AI 起的护栏（--wait 秒，或环境变量 THINKCUT_DV_WAIT，2026-12-01 子任务并行）：拿不到写入锁就排队等；都没有就不等、直接拒（老做法）。"""
+    try: return max(0.0, float(WAIT['s'] if WAIT['s'] is not None else os.environ.get('THINKCUT_DV_WAIT') or 0))
+    except ValueError: return 0.0
+
+
+async def acquire(f, limit, tick=0.5):
+    """拿写入锁：先试一次；拿不到且 limit>0 就每 tick 秒再试，等的时候写 THINKCUT_DV_WAIT_FILE（子任务卡片显示“等达芬奇”）。拿到 True，等到时限 False。"""
+    def once():
+        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); return True
+        except BlockingIOError: return False
+    if once(): return True
+    if limit <= 0: return False
+    mark = os.environ.get('THINKCUT_DV_WAIT_FILE'); t0 = time.time()
+    if mark:
+        with contextlib.suppress(OSError): Path(mark).write_text(json.dumps({'等': '达芬奇', '什么': '达芬奇 MCP 写操作', '进程': os.getpid(), '开始': time.strftime('%F %T')}, ensure_ascii=False), encoding='utf-8')
+    try:
+        while time.time() - t0 < limit:
+            await asyncio.sleep(tick)
+            if once(): return True
+        return False
+    finally:
+        if mark:
+            with contextlib.suppress(OSError): Path(mark).unlink()
+
+
+@contextlib.asynccontextmanager
+async def write_lock(limit=None):
+    """拿达芬奇写入锁：别的会话、代办正在写达芬奇时，后台 AI 里排队等（最多 THINKCUT_DV_WAIT 秒），别处不等；没拿到就返回 None。"""
     path = P.lock_file(); path.parent.mkdir(parents=True, exist_ok=True)
     f = open(path, 'a+', encoding='utf-8')
     try:
-        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not await acquire(f, wait_limit() if limit is None else limit):
             yield None; return
         try:
             f.seek(0); f.truncate(); f.write(json.dumps({'谁': '后台 AI 经达芬奇 MCP', '进程': os.getpid(), '开始': time.strftime('%Y-%m-%d %H:%M:%S')}, ensure_ascii=False)); f.flush()
@@ -66,8 +94,8 @@ async def run(name):
             ok, why, write = P.check(tool, arguments.get('action'))
             if not ok: return refuse(f'{tool} {arguments.get("action") or ""}：{why}')
             if not write: return await up_s.call_tool(tool, arguments)
-            with write_lock() as held:
-                if held is None: return refuse('另一处正在写达芬奇（审片台代办或别的会话），等它做完再试')
+            async with write_lock() as held:
+                if held is None: return refuse('另一处正在写达芬奇（审片台代办或别的会话），等它做完再试' + (f'（已经排队等了 {int(wait_limit() // 60)} 分钟）' if wait_limit() else ''))
                 if not state['run']:                   # 同一次处理的修改并成一批：只多一条备份时间线
                     with contextlib.suppress(Exception):
                         await up_s.call_tool('timeline_versioning', {'action': 'begin_run', 'params': {'label': 'ThinkCut 后台 AI', 'initiator': 'thinkcut'}})
@@ -84,6 +112,7 @@ async def run(name):
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
     name = a[a.index('--server') + 1] if '--server' in a else P.NAME
+    if '--wait' in a: WAIT['s'] = a[a.index('--wait') + 1]
     asyncio.run(run(name))
 
 

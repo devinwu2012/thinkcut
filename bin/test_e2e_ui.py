@@ -7,6 +7,7 @@
   1. 审片台：达芬奇开错 → 提示条 → 播放被拦 → “切到审核线” → 播放、空格、点字跳转；章节导航条入口；对话侧栏（说话、导出被拦）；
      文稿栏（贴稿分标题、版本浮层、对全文提意见、提交 AI、AI 小卡不挡按钮）。
   2. 换口播以后：“审核线要重建”提示和“让 AI 重建审核线”；没有导航条时“添加章节导航条”。
+     封面栏、动画栏没开始：“开始做…”主按钮，总对话忙时也能点、点了开子任务（对话栏切到子任务、总对话里一张卡片）；排队的“现在发”；“以前的对话”翻看做完的子任务（2026-12-01）。
   3. 首页：看得到项目、看板／列表、新建项目后进文稿栏；在空文稿里贴稿自动分标题、版本浮层。
 
   python3 bin/test_e2e_ui.py              跑（约 1 分钟）
@@ -69,8 +70,10 @@ def bench_steps(base):
         # —— 章节导航条入口（有文字初稿、还没出条） ——
         {'name': '导航条：显示“文字初稿 N 章”', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('navst'))&&document.getElementById('navst').textContent.includes('文字初稿')"},
         {'name': '点“确认文字，出导航条”', 'do': 'click', 'sel': '#navadd', 'text': '确认文字，出导航条'},
-        {'name': '对话侧栏自己打开，里面是替用户说的那句话', 'do': 'wait', 'expr': f"document.getElementById('tcChat').classList.contains('open')&&{MSGS}.includes('章节导航条的文字我看过了')"},
-        {'name': 'AI 回了话', 'do': 'wait', 'expr': f"{MSGS}.includes('还在撰稿')", 'ms': 30000},
+        {'name': '对话侧栏自己打开，切到“出章节导航条”子任务', 'do': 'wait', 'expr': f"document.getElementById('tcChat').classList.contains('open')&&document.getElementById('tcScope').innerText.includes('子任务：出章节导航条')&&{MSGS}.includes('出章节导航条（审片台按钮）')"},
+        {'name': '子任务里 AI 回了话', 'do': 'wait', 'expr': f"[...document.querySelectorAll('#tcMsgs .ai')].some(x=>!x.querySelector('.caret')&&x.querySelector('.txt'))", 'ms': 30000},
+        {'name': '点“← 总对话”', 'do': 'click', 'sel': '#tcScope [data-back]'},
+        {'name': '总对话里有这个子任务的卡片', 'do': 'wait', 'expr': f"{VIS}(document.querySelector('#tcMsgs .tcard'))&&document.querySelector('#tcMsgs .tcard').innerText.includes('出章节导航条')"},
         # —— 对话侧栏：导出只认页面 ——
         {'name': '点对话输入框', 'do': 'click', 'sel': '#tcText'},
         {'name': '在对话里说“导出吧”', 'do': 'type', 'text': '导出吧'},
@@ -104,6 +107,48 @@ def rebuild_steps(base):
         {'name': '关对话侧栏', 'do': 'click', 'sel': '#tcChatBtn'},
         {'name': '点“添加章节导航条”', 'do': 'click', 'sel': '#navadd', 'text': '添加章节导航条'},
         {'name': '对话里是“给这个项目加章节导航条…”', 'do': 'wait', 'expr': f"{MSGS}.includes('给这个项目加章节导航条')"},
+    ]
+
+
+def colstart_steps(base):
+    """封面栏、动画栏没开始：中间“开始做…”主按钮；总对话忙时也能点，点了开子任务（2026-12-01 子任务并行），对话栏切到子任务；
+    回到总对话：原来的话都在、多一张卡片；排队的一条“现在发”当插话送进去；做完的子任务在“以前的对话”里翻。"""
+    btn = "document.querySelector('.pane[data-col=\"动画\"] .colstart')"
+    return [
+        {'name': '打开动画栏（还没开始）', 'do': 'open', 'url': base + '/#动画'},
+        {'name': '动画栏中间有“开始做动画”主按钮，写明开子任务', 'do': 'wait', 'expr': f"{VIS}({btn})&&{btn}.textContent==='开始做动画'&&{btn}.classList.contains('primary')&&!{btn}.disabled&&document.querySelector('.pane[data-col=\"动画\"] .emptycol').innerText.includes('子任务')"},
+        {'name': '截图', 'do': 'shot', 'file': '动画栏_开始做动画.jpg'},
+        {'name': '打开对话侧栏', 'do': 'click', 'sel': '#tcChatBtn'},
+        {'name': '点对话输入框', 'do': 'click', 'sel': '#tcText'},
+        {'name': '说一句让总对话忙着', 'do': 'type', 'text': '慢慢看看素材'},
+        {'name': '回车发送', 'do': 'key', 'key': 'Enter', 'code': 'Enter'},
+        {'name': '总对话在回复', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('tcStop'))", 'ms': 20000},
+        {'name': '总对话忙时“开始做动画”照样能点', 'do': 'wait', 'expr': f"{btn}&&!{btn}.disabled"},
+        {'name': '点输入框', 'do': 'click', 'sel': '#tcText'},
+        {'name': '再写一句', 'do': 'type', 'text': '先别管素材'},
+        {'name': '回车＝排队', 'do': 'key', 'key': 'Enter', 'code': 'Enter'},
+        {'name': '排队条上有“现在发”', 'do': 'wait', 'expr': f"{VIS}(document.querySelector('#tcQueue [data-now]'))&&document.getElementById('tcQueue').innerText.includes('先别管素材')"},
+        {'name': '截图', 'do': 'shot', 'file': '对话栏_排队现在发.jpg'},
+        {'name': '点“现在发”', 'do': 'click', 'sel': '#tcQueue [data-now]'},
+        {'name': '这句当插话送进去了，排队条空了', 'do': 'wait', 'expr': f"document.getElementById('tcQueue').hidden&&{MSGS}.includes('先别管素材')&&{MSGS}.includes('插话')"},
+        {'name': '点“开始做动画”', 'do': 'click', 'sel': '.pane[data-col="动画"] .colstart'},
+        {'name': '对话栏切到“做动画”子任务，第一句是固定的话', 'do': 'wait', 'expr': f"document.getElementById('tcScope').innerText.includes('子任务：做动画')&&{MSGS}.includes('做动画（审片台按钮）')&&!{MSGS}.includes('慢慢看看素材')"},
+        {'name': '子任务里 AI 回了话', 'do': 'wait', 'expr': f"[...document.querySelectorAll('#tcMsgs .ai')].some(x=>!x.querySelector('.caret')&&x.querySelector('.txt'))", 'ms': 30000},
+        {'name': '截图', 'do': 'shot', 'file': '对话栏_子任务做动画.jpg'},
+        {'name': '点“← 总对话”', 'do': 'click', 'sel': '#tcScope [data-back]'},
+        {'name': '总对话原样（刚才的话都在），多一张“做动画”卡片和一句结果', 'do': 'wait', 'expr': f"{MSGS}.includes('慢慢看看素材')&&[...document.querySelectorAll('#tcMsgs .tcard')].some(x=>x.innerText.includes('做动画'))&&{MSGS}.includes('子任务「做动画」')"},
+        {'name': '截图', 'do': 'shot', 'file': '对话栏_总对话里的子任务卡片.jpg'},
+        {'name': '点“停止”（总对话）', 'do': 'click', 'sel': '#tcStop'},
+        {'name': '顶部出现“以前的对话”按钮', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('tcHist'))", 'ms': 20000},
+        {'name': '点“以前的对话”', 'do': 'click', 'sel': '#tcHist'},
+        {'name': '列出做完的子任务', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('tcArch'))&&document.getElementById('tcArch').innerText.includes('子任务：做动画')"},
+        {'name': '点那一段', 'do': 'click', 'sel': '#tcArch [data-arch]'},
+        {'name': '只读翻看：看得到子任务的话', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('tcBack'))&&{MSGS}.includes('做动画（审片台按钮）')"},
+        {'name': '点“回到现在的对话”', 'do': 'click', 'sel': '#tcBack'},
+        {'name': '回到总对话', 'do': 'wait', 'expr': f"{MSGS}.includes('慢慢看看素材')"},
+        {'name': '切到封面栏', 'do': 'js', 'code': "(location.hash='#封面',true)"},
+        {'name': '封面栏中间有“开始做封面”', 'do': 'wait', 'expr': f"{VIS}(document.querySelector('.pane[data-col=\"封面\"] .colstart'))&&document.querySelector('.pane[data-col=\"封面\"] .colstart').textContent==='开始做封面'"},
+        {'name': '截图', 'do': 'shot', 'file': '封面栏_开始做封面.jpg'},
     ]
 
 
@@ -177,6 +222,10 @@ def main(argv):
         t0 = time.time()
         while srv.chat.busy() and time.time() - t0 < 30: time.sleep(0.2)
         run('换口播以后', rebuild_steps(base))
+        t0 = time.time()
+        while srv.chat.busy() and time.time() - t0 < 30: time.sleep(0.2)
+        run('栏目开始按钮', colstart_steps(base))
+        check(not (job.dir / '审片工作台' / '对话存档').exists() and any(t['kind'] == '动画' for t in srv.tasks.cards()), '栏目开始按钮｜点了“开始做动画”：开的是子任务，总对话没存档')
 
         ports = free_ports(4); hs = HM.make_server(root, 0, ports); srvs.append(hs); threading.Thread(target=hs.serve_forever, daemon=True).start()
         run('首页', home_steps(f'http://127.0.0.1:{hs.server_address[1]}'))
@@ -186,6 +235,7 @@ def main(argv):
         for d in made:
             with contextlib.suppress(Exception), contextlib.redirect_stdout(io.StringIO()): W.stop(W.open_film(d))      # 首页新建时起的审片台（真的后台进程）
         for s in srvs:
+            with contextlib.suppress(Exception): s.tasks.stop_all()
             for x in (getattr(s, 'chat', None), getattr(s, 'runner', None)):
                 with contextlib.suppress(Exception): x and x.stop()
             with contextlib.suppress(Exception): s.shutdown(); s.server_close()

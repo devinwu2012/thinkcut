@@ -38,6 +38,16 @@ DEFAULTS = {
 }
 
 
+def render_slot(what):
+    """CPU 重的本地渲染拿一个名额（2026-12-01 子任务并行）：只在后台 AI 里（THINKCUT_RENDER_GATE 指着 bin/render_gate.py，engine.Adapter.env 设），
+    同时最多“渲染并发”个，多的排队；别处（人在终端里跑、测试）什么也不做。"""
+    import importlib.util
+    g = os.environ.get('THINKCUT_RENDER_GATE')
+    if not g or not Path(g).is_file(): return contextlib.nullcontext()
+    spec = importlib.util.spec_from_file_location('render_gate', g); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m.slot(what)
+
+
 def say(*a):
     print(*a, flush=True)
 
@@ -111,8 +121,9 @@ def probe(path, entries='stream=width,height,r_frame_rate,nb_frames,pix_fmt,code
 
 
 def nframes(path):
-    s = probe(path, 'stream=nb_read_frames', count=True)
-    return int(s.get('nb_read_frames', 0))
+    """视频帧数：数包、不解码（见 packets）。以前用 -count_frames 整片解码：261114 导航整帧.mov（2160×2880 ProRes 4444、5.6GB、15915 帧）单线程 4 分钟以上，
+    数包 30 秒、数一样（2026-12-01）。"""
+    return packets(path)
 
 
 def packets(path):

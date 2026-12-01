@@ -3,7 +3,7 @@
 不碰钥匙串（THINKCUT_NO_KEYCHAIN）、不调付费接口（豆包识别换成假的）。run_tests.sh 会跑。
 走通：提交 → 后台处理 → 结果回到栏里 → 用户采纳；接着上次的会话；换引擎新开会话；停止；AI 提问；出错说人话；
 未装／未登录的提示和登录按钮；对话里挂着 --wait 时交给它（老办法）；权限参数收住；钥匙不回显、不进文件和 AI 的环境。"""
-import contextlib, json, os, shutil, stat, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import contextlib, json, os, shutil, stat, subprocess, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -38,6 +38,7 @@ if mode == 'fail':
     sys.exit(1)
 if mode == 'keyprobe':
     prog = Path(m[1]).resolve().parents[4]; sys.path.insert(0, str(prog / 'bin')); sys.path.insert(0, str(prog / 'core' / 'bin')); sys.path.insert(0, str(prog / 'projects' / 'bin'))
+    fprog = Path(os.environ.get('FAKE_PROG') or prog)          # 要钥匙的程序用替身（不真调豆包、蚁小二）
     res = {}
     try: import doubao_credentials; res['load_key'] = repr(doubao_credentials.load_key())
     except Exception as e: res['load_key'] = '拒绝：' + str(e)
@@ -46,14 +47,14 @@ if mode == 'keyprobe':
     except Exception as e: res['yxer'] = '拒绝：' + str(e)
     sec = Path(os.environ.get('THINKCUT_SECRETS_DIR', '')); res['secrets_files'] = sorted(x.name for x in sec.iterdir()) if sec.is_dir() else []
     def run(*a): r = subprocess.run([sys.executable, *a], capture_output=True, text=True, timeout=60); return {'code': r.returncode, 'out': r.stdout, 'err': r.stderr}
-    res['tts'] = run(str(prog / 'core' / 'bin' / 'doubao_tts.py'), '--project', os.getcwd(), '--out', os.path.join(os.getcwd(), '合成.txt'))
-    res['tts_outside'] = run(str(prog / 'core' / 'bin' / 'doubao_tts.py'), '--project', os.getcwd(), '--out', '/tmp/../Users/逃出去.txt')
-    res['yxer_safe'] = run(str(prog / 'projects' / 'bin' / 'yxer_secure.py'), 'draft', 'save', '--dry-run')
+    res['tts'] = run(str(fprog / 'core' / 'bin' / 'doubao_tts.py'), '--project', os.getcwd(), '--out', os.path.join(os.getcwd(), '合成.txt'))
+    res['yxer_safe'] = run(str(fprog / 'projects' / 'bin' / 'yxer_secure.py'), 'draft', 'save', '--dry-run')
     Path(os.environ['FAKE_PROBE']).write_text(json.dumps(res, ensure_ascii=False), encoding='utf-8')
 if mode == 'davinci':
     prog = Path(m[1]).resolve().parents[4]; ed = str(prog / 'studio/skill/thinkcut-edit/scripts/thinkcut_edit.py')
+    fprog = Path(os.environ.get('FAKE_PROG') or prog); fed = str(fprog / 'studio/skill/thinkcut-edit/scripts/thinkcut_edit.py')      # 达芬奇、生图用替身
     def run(*a, cwd=None): r = subprocess.run([sys.executable, *a], capture_output=True, text=True, timeout=120, cwd=cwd); return {'code': r.returncode, 'out': r.stdout, 'err': r.stderr}
-    res = {'review': run(ed, 'review', m[2]), 'cover': run(str(prog / 'cover/skill/thinkcut-cover/scripts/thinkcut_cover.py'), 'gen', os.getcwd(), 'portrait'),
+    res = {'review': run(fed, 'review', m[2]), 'cover': run(str(fprog / 'cover/skill/thinkcut-cover/scripts/thinkcut_cover.py'), 'gen', os.getcwd(), 'portrait'),
            'list_local': run(ed, 'workbench', m[2], '--list'),
            'export': run(ed, 'export', m[2]), 'upload': run(str(prog / 'projects/bin/project.py'), 'upload', os.getcwd())}
     for k, f in (os.environ.get('FAKE_CHUPIAN') or '{}') and json.loads(os.environ.get('FAKE_CHUPIAN') or '{}').items():
@@ -80,7 +81,7 @@ FAKE_TTS = '''import json, os, sys
 sys.path.insert(0, %r); import doubao_credentials
 a = sys.argv[1:]; out = a[a.index('--out') + 1]; k = doubao_credentials.load_key()
 open(out, 'w', encoding='utf-8').write('合成好了')
-print(json.dumps({'代办里拿到钥匙': bool(k), '后台标记': bool(os.environ.get('THINKCUT_AI_BACKGROUND')), '原文': k}, ensure_ascii=False))
+print(json.dumps({'拿到钥匙': bool(k), '后台标记': bool(os.environ.get('THINKCUT_AI_BACKGROUND'))}, ensure_ascii=False))
 '''
 FAKE_YX = '''import sys
 print('蚁小二替身：' + ' '.join(sys.argv[1:]))
@@ -179,14 +180,18 @@ class FlowTests(Base):
         self.assertIn('## 标题\n\n新标题\n', (self.pd / '03_成片' / 'P1.md').read_text(encoding='utf-8'))
         c = self.runs()[0]; argv = c['argv']
         self.assertEqual(Path(c['cwd']).resolve(), self.pd.resolve())                                         # 工作目录＝项目文件夹
-        self.assertIn('--sandbox', argv); self.assertEqual(argv[argv.index('--sandbox') + 1], 'workspace-write')
+        self.assertIn('--sandbox', argv); self.assertEqual(argv[argv.index('--sandbox') + 1], 'danger-full-access')      # 2026-11-30 和用户自己的 Codex 一样
         self.assertIn('approval_policy="never"', argv); self.assertFalse(any('dangerously' in x or 'bypass' in x.lower() for x in argv))
-        self.assertIn('thinkcut-edit/SKILL.md', argv[-1]); self.assertIn('不发布', argv[-1]); self.assertIn('稿1', argv[-1]); self.assertEqual(c['env']['THINKCUT_AI_BACKGROUND'], '1')
+        self.assertFalse(any('network_access' in x or 'writable_roots' in x for x in argv), '不再关网、不再限写')
+        p = argv[-1]; self.assertIn('thinkcut-edit/SKILL.md', p); self.assertIn('稿1', p); self.assertEqual(c['env']['THINKCUT_AI_BACKGROUND'], '1')
+        for rule in ('禁止 yxer publish', '只认用户在页面上亲手点', '不打印、不转述', '挪进回收站', '不碰别的项目', 'thinkcut-private 不公开', '反馈记录.md'):
+            self.assertIn(rule, p)                                                                          # 留下的规矩、先读用户定的事
+        self.assertEqual(c['env']['THINKCUT_AI_SCOPE'], 'submit'); self.assertNotIn('THINKCUT_BROKER_DIR', c['env'])
         self.assertEqual(E.load(self.job)['sessions']['codex']['id'], 'T-123')
         # 第二次提交接着用同一条会话
         nid2 = self.note('封面文字也改一下'); self.do(['--reply', nid2, '--note', '封面文字我觉得可以不改'])
         self.submit(); argv = self.runs()[-1]['argv']; self.assertEqual(argv[:3], ['exec', 'resume', 'T-123'])
-        self.assertIn('sandbox_mode="workspace-write"', argv); self.assertEqual(self.run_rec()['state'], '完成')
+        self.assertIn('sandbox_mode="danger-full-access"', argv); self.assertEqual(self.run_rec()['state'], '完成')
 
     def test_switch_engine_new_session_and_claude_permissions(self):
         E.choose('codex'); nid = self.note(); self.do(['--reply', nid, '--note', '收到'])
@@ -195,17 +200,15 @@ class FlowTests(Base):
         nid2 = self.note('再看看'); self.do(['--reply', nid2, '--note', '好'])
         self.submit(); c = self.runs()[-1]; argv = c['argv']; self.assertEqual(c['name'], 'claude')
         self.assertIn('--session-id', argv); self.assertNotIn('--resume', argv)                     # 换了引擎：新开会话
-        self.assertEqual(argv[argv.index('--permission-mode') + 1], 'dontAsk'); self.assertNotIn('bypassPermissions', argv)
+        self.assertEqual(argv[argv.index('--permission-mode') + 1], 'acceptEdits'); self.assertNotIn('bypassPermissions', argv)      # 不是会拒写的 dontAsk
         self.assertFalse(any('dangerously' in x for x in argv))
         deny = argv[argv.index('--disallowedTools') + 1: argv.index('--session-id')]
-        self.assertTrue(any('yxer publish' in x for x in deny) and any('security' in x for x in deny) and 'WebFetch' in deny, deny)
+        for d in ('Bash(*yxer publish*)', 'Bash(security *)', 'Bash(rm *)', 'Read(~/.yxer/**)', 'Read(**/secrets/**)', f'Edit(/{E.PROGRAM}/**)', f'Write(/{E.PROGRAM}/**)'):
+            self.assertIn(d, deny)                                                                              # 规矩：不发布、不碰 Key、不永久删、不改程序
+        self.assertNotIn('WebFetch', deny)
         allow = argv[argv.index('--allowedTools') + 1: argv.index('--disallowedTools')]
-        self.assertIn('Edit(./**)', allow); self.assertNotIn('Bash', allow)                             # 不放开所有命令
-        sb = json.loads(argv[argv.index('--settings') + 1])['sandbox']                                        # Claude 自带沙盒：开着、不许退回无沙盒、挡钥匙串、程序文件夹不能写
-        self.assertTrue(sb['enabled'] and sb['failIfUnavailable']); self.assertFalse(sb['allowUnsandboxedCommands'])
-        self.assertIn('~/Library/Keychains', sb['filesystem']['denyRead']); self.assertIn(str(E.PROGRAM), sb['filesystem']['denyWrite'])
-        self.assertNotIn('network', sb); self.assertNotIn('--add-dir', argv)                                    # 不放行任何网络域名；程序文件夹不加进可写
-        self.assertNotIn('Application Support', ' '.join(sb['filesystem']['allowWrite']))
+        for a in ('Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch'): self.assertIn(a, allow)               # 和本地一样：命令、写文件、联网
+        st = json.loads(argv[argv.index('--settings') + 1]); self.assertFalse(st['sandbox']['enabled']); self.assertEqual(st['language'], '简体中文')
         rec = E.load(self.job); self.assertEqual(rec['engine_last'], 'claude'); self.assertNotIn('codex', rec['sessions'])
         self.assertEqual(rec['sessions']['claude']['id'], argv[argv.index('--session-id') + 1]); self.assertEqual(self.run_rec()['state'], '完成')
         # 再提交：Claude 接着用它自己的会话
@@ -276,56 +279,63 @@ class FlowTests(Base):
         self.assertEqual(self.run_rec()['state'], '完成'); self.assertEqual(X.note(X.load(self.job), nid)['status'], '已回')
 
 
-class BrokerTests(Base):
+class DirectTests(Base):
+    """2026-11-30 权限和本地一样：后台 AI 直接跑我们的程序（不经代办），要钥匙的程序自己读钥匙；导出、上传的闸照旧在程序里。"""
     engines = ('codex',)
-    SECRET = 'sk-BROKER-TEST-KEY-0987654321abcdefXYZ'
+    SECRET = 'sk-DIRECT-TEST-KEY-0987654321abcdefXYZ'
 
-    def test_ai_cannot_read_keys_but_broker_runs_for_it(self):
+    def test_programs_run_directly_and_read_keys_themselves(self):
         sys.path.insert(0, str(E.PROGRAM / 'core' / 'bin')); import doubao_credentials as dc
-        self.assertEqual(dc.save_key(self.SECRET), '文件')                 # 服务这边有钥匙（测试里是受限文件）
-        os.environ.update(FAKE_AI_MODE='keyprobe', FAKE_PROBE=str(self.tmp / 'probe.json'), THINKCUT_BROKER_PROGRAM=str(fake_program(self.tmp / '替身程序')))
+        self.assertEqual(dc.save_key(self.SECRET), '文件')                 # 测试里钥匙在受限文件（不碰真钥匙串）
+        os.environ.update(FAKE_AI_MODE='keyprobe', FAKE_PROBE=str(self.tmp / 'probe.json'), FAKE_PROG=str(fake_program(self.tmp / '替身程序')))
         E.choose('codex'); self.note(); self.submit()
         r = json.loads((self.tmp / 'probe.json').read_text(encoding='utf-8'))
-        self.assertTrue(r['load_key'].startswith('拒绝：后台 AI 不直接读豆包钥匙'), r['load_key'])
-        self.assertFalse(r['keychain_enabled']); self.assertEqual(r['keychain_get'], 'None')
-        self.assertTrue(r['yxer'].startswith('拒绝：'), r['yxer']); self.assertEqual(r['secrets_files'], [])
-        t = r['tts']; self.assertEqual(t['code'], 0, t); self.assertIn('交给审片台代办', t['err'])
-        got = json.loads(t['out'].strip().splitlines()[-1]); self.assertTrue(got['代办里拿到钥匙']); self.assertFalse(got['后台标记'])
-        self.assertEqual(got['原文'], '[已隐藏]')                                                                # 万一程序打印了钥匙，代办也抹掉
+        self.assertIn(self.SECRET, r['load_key'], '程序在后台 AI 里照常读到钥匙（和本地一样）')
+        t = r['tts']; self.assertEqual(t['code'], 0, t); self.assertNotIn('代办', t['err'])
+        got = json.loads(t['out'].strip().splitlines()[-1]); self.assertTrue(got['拿到钥匙']); self.assertTrue(got['后台标记'], '在 AI 自己这边跑的')
         self.assertEqual((self.pd / '合成.txt').read_text(encoding='utf-8'), '合成好了')
-        self.assertEqual(r['tts_outside']['code'], 2); self.assertIn('不在项目文件夹里', r['tts_outside']['err'])
         self.assertEqual(r['yxer_safe']['code'], 0); self.assertIn('蚁小二替身：draft save --dry-run', r['yxer_safe']['out'])
-        blob = json.dumps(r, ensure_ascii=False) + (self.tmp / 'fake.log').read_text(encoding='utf-8')
-        self.assertNotIn(self.SECRET, blob)                                                                     # AI 那边任何地方都没出现过钥匙原文
-        c = self.runs()[-1]; self.assertEqual(c['env']['THINKCUT_NO_KEYCHAIN'], '1'); self.assertTrue(c['env']['THINKCUT_BROKER_DIR'].endswith('代办'))
-        self.assertIn('sandbox_workspace_write.network_access=false', c['argv'])
-        self.assertEqual(list(Path(c['env']['THINKCUT_BROKER_DIR']).glob('*.json')), [])                      # 单子都处理完、收干净了
+        c = self.runs()[-1]; self.assertNotIn('THINKCUT_BROKER_DIR', c['env']); self.assertEqual(c['env']['THINKCUT_AI_SCOPE'], 'submit')
+        self.assertFalse((self.job.dir / '审片工作台' / '代办').exists(), '没有往代办文件夹放单子')
+        with self.assertRaises(RuntimeError): self.put_key_as_ai(dc)                                        # 改钥匙只认设置页
 
-    def test_davinci_and_image_gen_go_through_broker(self):
-        """替身达芬奇、替身生图：后台 AI 照常跑我们的程序，自动交给审片台代办；workbench 回写留在 AI 那边跑。"""
-        os.environ.update(FAKE_AI_MODE='davinci', FAKE_PROBE=str(self.tmp / 'probe.json'), THINKCUT_BROKER_PROGRAM=str(fake_program(self.tmp / '替身程序')))
+    def put_key_as_ai(self, dc):
+        os.environ['THINKCUT_AI_BACKGROUND'] = '1'
+        try: dc.save_key('sk-new')
+        finally: os.environ.pop('THINKCUT_AI_BACKGROUND', None)
+
+    def test_davinci_and_image_gen_run_directly(self):
+        """替身达芬奇、替身生图：后台 AI 直接跑，不再交给审片台代办。"""
+        os.environ.update(FAKE_AI_MODE='davinci', FAKE_PROBE=str(self.tmp / 'probe.json'), FAKE_PROG=str(fake_program(self.tmp / '替身程序')))
         E.choose('codex'); self.note(); self.submit()
         r = json.loads((self.tmp / 'probe.json').read_text(encoding='utf-8'))
-        self.assertEqual(r['review']['code'], 0, r['review']); self.assertIn('达芬奇替身：review｜后台标记：False', r['review']['out'])
-        self.assertIn('交给审片台代办', r['review']['err'])
+        self.assertEqual(r['review']['code'], 0, r['review']); self.assertIn('达芬奇替身：review｜后台标记：True', r['review']['out'])
+        self.assertNotIn('代办', r['review']['err'])
         self.assertEqual(r['cover']['code'], 0, r['cover']); self.assertIn('生图替身', r['cover']['out']); self.assertTrue((self.pd / '封面' / '生图.png').is_file())
-        self.assertEqual(r['list_local']['code'], 0, r['list_local']); self.assertNotIn('代办', r['list_local']['err'])     # 回写、读清单不走代办
-        self.assertNotIn('达芬奇替身', r['list_local']['out'])
+        self.assertEqual(r['list_local']['code'], 0, r['list_local'])
 
-    def test_broker_keeps_export_and_upload_gates(self):
-        """真程序走代办：整片导出、上传照样只认用户在审片台点的定稿（代办不绕过 export_gate／final_gate）；项目里改过的 出片.py 不代跑。"""
-        tpl = E.SKILL / 'assets' / 'hyperframes_template'; good = self.pd / '动画' / '出片.py'; bad = self.pd / '动画改' / '出片.py'
-        good.parent.mkdir(parents=True); bad.parent.mkdir(parents=True)
-        shutil.copy(tpl / '出片.py', good); bad.write_text((tpl / '出片.py').read_text(encoding='utf-8') + '\nimport os  # AI 改过\n', encoding='utf-8')
-        os.environ.update(FAKE_AI_MODE='davinci', FAKE_PROBE=str(self.tmp / 'probe.json'), FAKE_CHUPIAN=json.dumps({'chupian_ok': str(good), 'chupian_bad': str(bad)}))
-        os.environ.pop('THINKCUT_BROKER_PROGRAM', None)
+    def test_export_and_upload_gates_still_hold(self):
+        """真程序直接跑：整片导出、上传照样只认用户在审片台点的定稿（export_gate／final_gate 在程序里）。"""
+        os.environ.update(FAKE_AI_MODE='davinci', FAKE_PROBE=str(self.tmp / 'probe.json'), FAKE_PROG=str(fake_program(self.tmp / '替身程序')))      # review、生图用替身；export、upload 用真程序（见 FAKE）
         E.choose('codex'); self.note(); self.submit()
         r = json.loads((self.tmp / 'probe.json').read_text(encoding='utf-8'))
-        self.assertNotEqual(r['export']['code'], 0); self.assertIn('交给审片台代办', r['export']['err'])
-        self.assertIn('还没在审片台点审片栏“定稿”', r['export']['err'] + r['export']['out'])
+        self.assertNotEqual(r['export']['code'], 0); self.assertIn('还没在审片台点审片栏“定稿”', r['export']['err'] + r['export']['out'])
         self.assertNotEqual(r['upload']['code'], 0); self.assertIn('没有用户确认过的导出记录', r['upload']['err'] + r['upload']['out'])
-        self.assertEqual(r['chupian_ok']['code'], 0, r['chupian_ok']); self.assertIn('HyperFrames', r['chupian_ok']['out'] + r['chupian_ok']['err'])
-        self.assertEqual(r['chupian_bad']['code'], 2); self.assertIn('和程序里的模板不一样', r['chupian_bad']['err'])
+
+    def test_chat_scope_blocks_export_upload_at_program_entry(self):
+        """对话侧栏里的后台 AI：程序入口拦导出、上传（项目对话），首页对话只跑开项存档这几个；提交 AI 和不是后台 AI 的不拦。"""
+        sys.path.insert(0, str(E.PROGRAM / 'bin')); import thinkcut_broker as TB
+        ed = str(E.SCRIPT); proj = str(E.PROGRAM / 'projects/bin/project.py')
+        chat = {'THINKCUT_AI_BACKGROUND': '1', 'THINKCUT_AI_SCOPE': 'chat'}
+        self.assertIn('只认你在页面上亲手点', TB.enforce(ed, ['export', 'x'], chat))
+        self.assertIn('只认你在页面上亲手点', TB.enforce(proj, ['upload', 'x'], chat))
+        self.assertEqual(TB.enforce(ed, ['review', 'x'], chat), '')
+        home = {'THINKCUT_AI_BACKGROUND': '1', 'THINKCUT_AI_SCOPE': 'home'}
+        self.assertIn('首页对话只跑', TB.enforce(ed, ['review', 'x'], home)); self.assertEqual(TB.enforce(proj, ['init', 'x'], home), '')
+        self.assertEqual(TB.enforce(ed, ['export', 'x'], {'THINKCUT_AI_BACKGROUND': '1', 'THINKCUT_AI_SCOPE': 'submit'}), '')       # 提交 AI：闸在程序里
+        self.assertEqual(TB.enforce(ed, ['export', 'x'], {'THINKCUT_AI_SCOPE': 'chat'}), '')                                   # 不是后台 AI
+        r = subprocess.run([sys.executable, ed, 'export', str(self.job.dir)], capture_output=True, text=True, timeout=60, env={**os.environ, **chat})
+        self.assertEqual(r.returncode, 2); self.assertIn('停止：导出整片只认你在页面上亲手点', r.stderr)
 
     def test_broker_checks(self):
         sys.path.insert(0, str(E.PROGRAM / 'bin')); import thinkcut_broker as TB
@@ -481,7 +491,7 @@ class AiTools(Base):
         os.environ['PATH'] = '/usr/bin:/bin'                                                 # 从程序坞打开时 PATH 很短
         env = self.submit_as('codex')['env']; path = env['PATH'].split(os.pathsep)
         for d in ('/opt/homebrew/bin', str(self.home / '.local/bin'), str(self.home / '.local/node-system/bin')): self.assertIn(d, path)
-        self.assertEqual(env['PYTHONUTF8'], '1'); self.assertEqual(env['HYPERFRAMES_NO_TELEMETRY'], '1'); self.assertEqual(env['THINKCUT_NO_KEYCHAIN'], '1')
+        self.assertEqual(env['PYTHONUTF8'], '1'); self.assertEqual(env['HYPERFRAMES_NO_TELEMETRY'], '1')
 
     def test_whitelist_is_one_list_for_both(self):
         A = self.A
@@ -522,7 +532,7 @@ class BackendHelp(Base):
         return self.runs()[-1]['argv']
 
     def check_tools(self, text):
-        for k in ('简体中文', 'resolve-status', 'add-track', 'python3 - <<EOF', 'Write'): self.assertIn(k, text, k)
+        for k in ('简体中文', 'resolve-status', 'add-track', '一次把整份匹配写进去', 'Write', '反馈记录.md', '禁止 yxer publish'): self.assertIn(k, text, k)
 
     def test_claude_submit_chinese_in_system_prompt_and_tool_hints(self):
         argv = self.submit_as('claude')
@@ -570,28 +580,25 @@ class BackendHelp(Base):
         self.assertEqual(out['工程'], '261114 示例'); self.assertEqual(out['当前时间线'], 'v4_主线'); self.assertEqual(out['音频轨数'], 2)
         self.assertEqual(out['画面轨'], [{'第几条': 1, '名字': '视频 1', '开着': True, '锁着': False, '片段数': 3}])
         self.assertIn('没开', R.live_status(is_running=lambda: False)['说明'])
-        sys.path.insert(0, str(E.PROGRAM / 'bin')); import thinkcut_broker as BK                  # 走代办（AI 沙盒里连不上达芬奇、看不到进程）
-        self.assertFalse(BK.local_ok('thinkcut_edit.py', ['resolve-status'])); self.assertIn('broll.py', BK.SCRIPTS)
 
 
 class Capabilities(unittest.TestCase):
-    """本地对话能做 vs 后台能做（2026-11-28）：表里说“代办”的程序都真在代办名单里，要代办的子命令真会被交出去；差别只剩“安全规矩”。"""
-    def test_table_matches_broker(self):
+    """本地对话能做 vs 后台能做（2026-11-28；2026-11-30 权限和本地一样）：差别只剩“护栏”和“规矩”，没有“代办”了；后台 AI 的环境不设代办文件夹。"""
+    def test_table_has_no_broker_rows(self):
         from thinkcut import aitools as A
-        sys.path.insert(0, str(E.PROGRAM / 'bin')); import thinkcut_broker as BK
-        rows = A.capabilities(); self.assertTrue(len(rows) >= 25)
-        self.assertEqual({r['kind'] for r in rows} - {'一样', '代办', '护栏', '安全规矩'}, set())
-        import re as _re
-        for r in rows:
-            if r['kind'] != '代办': continue
-            for name in set(_re.findall(r'[A-Za-z0-9_]+\.py|出片\.py', r['local'] + ' ' + r['backend'])):          # 场景.py 是 AI 改的工程文件，不是命令
-                self.assertTrue(name in BK.SCRIPTS or name in BK.TEMPLATES, f"{r['what']}：{name} 不在代办名单里")
-        for name, argv, local in (('library.py', ['find', 'x'], True), ('library.py', ['--index', '/p/i', 'add-project', '/p'], False), ('library.py', ['notes', '/p'], False),
-                                  ('navigation.py', ['validate', 'a'], True), ('navigation.py', ['render', 'a'], False), ('navigation.py', ['preset-save'], False),
-                                  ('thinkcut_config.py', ['rules'], True), ('thinkcut_config.py', ['new', 'x'], False), ('thinkcut_feedback.py', ['submit', 'f'], False),
-                                  ('thinkcut_edit.py', ['workbench', 'd', '--list'], True), ('thinkcut_edit.py', ['resolve-status'], False)):
-            self.assertEqual(BK.local_ok(name, argv), local, (name, argv))
+        rows = A.capabilities(); self.assertTrue(len(rows) >= 10)
+        self.assertEqual({r['kind'] for r in rows} - {'一样', '护栏', '规矩'}, set())
+        rules = ' '.join(r['backend'] for r in rows if r['kind'] == '规矩')
+        for k in ('导出', 'yxer publish', '回收站', '不打印', '只动这个项目'): self.assertIn(k, rules)
         t = A.report(); self.assertEqual(len(t['capabilities']), len(rows))
+        env = E.ENGINES['claude'].env(Path(sys.executable))
+        self.assertNotIn('THINKCUT_BROKER_DIR', env); self.assertEqual(env['THINKCUT_AI_SCOPE'], 'submit')
+        sys.path.insert(0, str(E.PROGRAM / 'bin')); import thinkcut_broker as BK
+        old = {k: os.environ.pop(k, None) for k in ('THINKCUT_BROKER_DIR',)}
+        try:
+            os.environ['THINKCUT_AI_BACKGROUND'] = '1'; self.assertFalse(BK.active(), '没设代办文件夹：程序照常在 AI 那边跑')
+        finally:
+            os.environ.pop('THINKCUT_AI_BACKGROUND', None); os.environ.update({k: v for k, v in old.items() if v})
 
     def test_feedback_submit(self):
         sys.path.insert(0, str(E.PROGRAM / 'bin')); import thinkcut_feedback as F

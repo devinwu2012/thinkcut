@@ -82,12 +82,12 @@ class ArollPolishTests(unittest.TestCase):
             R.lines[0].DuplicateTimeline = duplicate
             old = resolve.project; resolve.project = lambda job: (R, R, R); self.addCleanup(setattr, resolve, 'project', old)
             out, said = quiet(voice.aroll_cmd, a)
-            self.assertEqual([x.name for x in R.lines], ['v4_主线_1127-1211_e67a', 'v4_主线_1127-1211_e67a_修音'])
+            self.assertEqual([x.name for x in R.lines], ['v4_主线_1127-1211_e67a', 'v4_修音_1127-1211'])      # 2026-12-01 起修音副本短名
             main, copy = R.lines
             self.assertTrue(main.tracks['audio'][0]['enabled']); self.assertEqual(len(main.tracks['audio']), 3)     # 主线不动
             self.assertFalse(copy.tracks['audio'][0]['enabled']); self.assertEqual(copy.tracks['audio'][-1]['name'], resolve.POLISH_TRACK)
             j = rj(a / '修音' / 'job.json')
-            self.assertEqual((j['main_timeline'], j['review_timeline'], j['aroll']), ('v4_主线_1127-1211_e67a', 'v4_主线_1127-1211_e67a_修音', str(a.resolve())))
+            self.assertEqual((j['main_timeline'], j['review_timeline'], j['aroll']), ('v4_主线_1127-1211_e67a', 'v4_修音_1127-1211', str(a.resolve())))
             self.assertEqual(j['voice_polish']['file'], str(out)); self.assertIn('gain_db', j['voice_polish'])
             self.assertFalse((root / '02_制作' / '自动剪辑').exists())     # 不要动画项目
             quiet(voice.aroll_cmd, a)                                       # 再跑：用已有的副本，不再复制

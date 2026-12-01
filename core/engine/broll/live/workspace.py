@@ -4,6 +4,7 @@ from pathlib import Path
 import fcntl
 import json
 import os
+import sys
 from .ledger import save_ledger
 from ._util import digest
 
@@ -53,6 +54,32 @@ def infer_work_dir(model, project_dir=None):
     return project_work_dir(roots.pop())
 
 
+def _dv_wait(handle):
+    """后台 AI 里（THINKCUT_DV_WAIT＝最多等几秒）拿不到达芬奇写入锁就排队等，等的时候写 THINKCUT_DV_WAIT_FILE（2026-12-01 子任务并行；和 thinkcut resolve.dv_wait 同一个做法）。
+    不在后台 AI 里、或等到时限：照旧抛出 BlockingIOError。"""
+    import fcntl,time,json as _j
+    try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
+    except BlockingIOError:
+        try:limit=float(os.environ.get('THINKCUT_DV_WAIT') or 0)
+        except ValueError:limit=0
+        if limit<=0:raise
+    t0=time.time();mark=os.environ.get('THINKCUT_DV_WAIT_FILE')
+    print(f'达芬奇正被别的命令写着，排队等它做完（最多等 {int(limit//60)} 分钟）…',file=sys.stderr,flush=True)
+    if mark:
+        try:Path(mark).write_text(_j.dumps({'等':'达芬奇','进程':os.getpid(),'开始':time.strftime('%F %T')},ensure_ascii=False),encoding='utf-8')
+        except OSError:pass
+    try:
+        while True:
+            time.sleep(0.5)
+            try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
+            except BlockingIOError:
+                if time.time()-t0>limit:raise
+    finally:
+        if mark:
+            try:Path(mark).unlink()
+            except OSError:pass
+
+
 @contextmanager
 def write_lock(path=None):
     # 没指定路径时：环境变量 THINKCUT_RESOLVE_LOCK（测试换成临时文件；bin/edit_project.py 的 resolve_write_lock 认同一个名字），再到本机默认锁
@@ -60,7 +87,7 @@ def write_lock(path=None):
     path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('a+') as handle:
         try:
-            fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            _dv_wait(handle)
         except BlockingIOError as exc:
             raise RuntimeError('另一处正在写达芬奇，请等待后重试') from exc
         try:

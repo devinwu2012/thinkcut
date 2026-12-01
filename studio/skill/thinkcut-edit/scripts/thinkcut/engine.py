@@ -7,10 +7,13 @@
 - 适配层：每种命令行 AI 一个 Adapter（找程序、查登录、拼命令、读它吐出来的 JSON 事件）。以后加别的 AI 照样加一个类、登记进 ENGINES。
 - 每个项目记住自己那条会话（`审片工作台/AI引擎.json` 的 sessions），下次提交接着用；换了引擎就新开一条（新引擎不知道上一个说过什么，项目文件照常读）。
 - 工作目录＝项目文件夹；提示里带上 thinkcut-edit 技能和审片台说明的位置。
-- 权限收住（硬规矩：整片导出只认用户在审片台亲手点的定稿，发布由用户在蚁小二客户端点，AI 不能替用户确认）：
-  Claude：--permission-mode dontAsk（没列在允许里的一律拒绝、不弹问）＋ --allowedTools 白名单 ＋ --disallowedTools 黑名单，只读用户设置以外的项目设置；
-  Codex：--sandbox workspace-write（只能写项目文件夹、ThinkCut 程序数据文件夹、系统临时目录）、approval never（不卡在等批准）。
-  两边都不用 --dangerously-bypass-approvals-and-sandbox / bypassPermissions。确认、采纳、定稿、发布只收审片台页面带口令（HttpOnly cookie，只在服务内存里）的请求，AI 拿不到。
+- 权限和你在终端里直接用 Claude Code／Codex 一样（2026-11-30 用户：“把他的权限跟你一样高就可以了”“就按照你做达芬奇那种效率来做”）：
+  不进沙盒、能联网、能写文件、程序自己读钥匙串；ThinkCut 的程序、达芬奇脚本接口都在 AI 自己这边直接跑，不再交给审片台代办（以前代办一条条排队，
+  还常报“审片台没有接这张代办单”）。Claude：--permission-mode acceptEdits ＋ 宽的允许名单（ALLOW）＋ 保留规矩的拒绝名单（DENY）；
+  Codex：sandbox danger-full-access、approval never（和用户自己 ~/.codex/config.toml 一样）。
+  留下的规矩（和权限高低无关，用户历来定的）：整片导出、发布、定稿只认用户在页面上点（程序里的闸 export_gate／final_gate，确认、采纳只收页面带口令的请求）；
+  禁止 yxer publish；豆包、蚁小二 Key 不打印、不转述、不写进文件（拒绝名单挡 security、读钥匙文件）；删除一律挪进回收站（拒绝 rm）；不碰别的项目；
+  对话侧栏里导出、上传也不跑（thinkcut_broker.enforce 按 THINKCUT_AI_SCOPE 在程序入口拦）。写在固定提示 KEEP_RULES 里，两个引擎、提交 AI 和对话侧栏共用。
 - 旧的 `workbench … --wait` 挂对话方式照旧：对话里的 AI 挂着等时，提交的事交给它，不起后台 AI。
 测试：THINKCUT_AI_PATH 指一个放假命令行的文件夹（空字符串＝一个 AI 都没装）；全套测试（test_all、studio/bin/run_tests.sh）都设 THINKCUT_AI_PATH，不会真起 AI。不能拿 THINKCUT_NO_OPEN 当测试标记：Mac 程序起的服务都带着它。
 """
@@ -47,6 +50,35 @@ def settings_file():
     sys.path.insert(0, str(PROGRAM / 'bin'))
     import thinkcut_config
     return thinkcut_config.app_dir() / 'AI引擎设置.json'
+
+
+DV_WAIT = 1800                             # 后台 AI 写达芬奇拿不到锁时最多排队等几秒（30 分钟：一次导航放轨、配 B-roll 几分钟；等太久就照旧报“被占用”）
+
+
+def task_limit():
+    """AI 子任务最多同时几个（2026-12-01 用户：以效率和速度为先）。默认 逻辑核数/2：每个子任务是一个 Claude Code／Codex 进程，本身大多在等网络（几百 MB 内存、CPU 很少），
+    真正吃 CPU 的是它跑的渲染，那部分另有渲染闸门（render_slots）；18 核 → 9。设置文件里“子任务上限”可改。"""
+    return _limit('子任务上限', max(1, (os.cpu_count() or 4) // 2))
+
+
+def render_slots():
+    """CPU 重的本地渲染同时最多几个（bin/render_gate.py）。默认 逻辑核数/4：一个出片（几路 Chrome 或 ffmpeg 多线程）自己就吃满四五个核，18 核 → 4。设置文件里“渲染并发”可改。"""
+    return _limit('渲染并发', max(1, (os.cpu_count() or 4) // 4))
+
+
+def _limit(key, default):
+    try: n = int(read_settings().get(key) or 0)
+    except (TypeError, ValueError): n = 0
+    return n if 0 < n <= 64 else default
+
+
+def english(text):
+    """一句给用户看的话是不是英文（没有一个汉字、有三个以上英文词）。2026-12-01：后台 AI 干活中途的短句常是英文（“Rendered (15915 frames). Checking a few frames…”）。"""
+    t = str(text or '')
+    return not re.search(r'[\u4e00-\u9fff]', t) and len(re.findall(r'[A-Za-z]{2,}', t)) >= 3
+
+
+ZH_NUDGE = '（ThinkCut 提醒：你刚才那句是英文。给用户看的话一律用简体中文——干活中途的短句、说明、待办都是；接着做，不用道歉、不用重说。）'
 
 
 def read_settings():
@@ -87,18 +119,18 @@ class Adapter:
             if f.is_file() and os.access(f, os.X_OK): return f
         return None
 
-    def env(self, exe, job=None, broker=None):
-        """给 AI 子进程的环境：程序所在文件夹放进 PATH（node 写的命令行要找得到 node）；标明是后台 AI。
-        拿不到钥匙（2026-11-26）：钥匙串当作没有、老位置的钥匙文件指到一个空文件夹；豆包识别／合成、蚁小二存草稿由审片台代办（bin/thinkcut_broker.py）。
-        broker：代办文件夹（不给＝这个项目“提交 AI”用的那个；对话用自己的，2026-11-27）。"""
-        e = {k: v for k, v in os.environ.items() if k not in ('THINKCUT_SECRETS_DIR', 'THINKCUT_BROKER_PROGRAM') and not inherited_agent_var(k)}
-        e['PATH'] = os.pathsep.join([str(exe.parent), e.get('PATH', '/usr/bin:/bin')]); e['THINKCUT_AI_BACKGROUND'] = '1'; e['THINKCUT_NO_KEYCHAIN'] = '1'
+    def env(self, exe, job=None, scope='submit'):
+        """给 AI 子进程的环境：程序所在文件夹放进 PATH（node 写的命令行要找得到 node）；标明是后台 AI（THINKCUT_AI_BACKGROUND）和是哪一种
+        （THINKCUT_AI_SCOPE：submit 提交 AI／chat 项目对话／home 首页对话，程序入口按它拦导出、上传，见 thinkcut_broker.enforce）。
+        2026-11-30 起和本地一样：不再强设 THINKCUT_NO_KEYCHAIN（程序自己读 Key）、THINKCUT_SECRETS_DIR 照传（开发版靠它找使用版的钥匙），不再设代办文件夹。"""
+        e = {k: v for k, v in os.environ.items() if k not in ('THINKCUT_BROKER_PROGRAM', 'THINKCUT_BROKER_DIR') and not inherited_agent_var(k)}      # THINKCUT_NO_KEYCHAIN 服务有才有（测试设，不碰真钥匙串）
+        e['PATH'] = os.pathsep.join([str(exe.parent), e.get('PATH', '/usr/bin:/bin')]); e['THINKCUT_AI_BACKGROUND'] = '1'; e['THINKCUT_AI_SCOPE'] = scope
         from . import aitools
-        aitools.env_extra(e)
-        e.setdefault('MCP_TIMEOUT', '120000')        # 达芬奇 MCP 起得慢（Claude 默认等 30 秒；Codex 用配置里的 startup_timeout_sec）                         # 和平时一样找得到 ffmpeg、node、hyperframes、blender（2026-11-28）
-        if broker is None and job is not None: broker = broker_dir(job)
-        if broker is not None:
-            e['THINKCUT_BROKER_DIR'] = str(broker); e['THINKCUT_SECRETS_DIR'] = str(Path(broker) / '没有钥匙')
+        aitools.env_extra(e)                         # 和平时一样找得到 ffmpeg、node、hyperframes、blender（2026-11-28）
+        e.setdefault('MCP_TIMEOUT', '120000')        # 达芬奇 MCP 起得慢（Claude 默认等 30 秒；Codex 用配置里的 startup_timeout_sec）
+        # 2026-12-01 子任务并行：几件活同时跑——写达芬奇排队等（不是被拒），CPU 重的本地渲染过闸门（bin/render_gate.py）
+        e['THINKCUT_DV_WAIT'] = str(DV_WAIT)
+        e['THINKCUT_RENDER_GATE'] = str(PROGRAM / 'bin' / 'render_gate.py'); e['THINKCUT_RENDER_SLOTS'] = str(render_slots())
         return e
 
     def logged_in(self, exe):
@@ -137,11 +169,13 @@ class Claude(Adapter):
     login_args = ('auth', 'login')
     live_input = True           # 2026-11-30 实测 2.1.316：--input-format stream-json 时，干活中途写进标准输入的话，它跑完手上这个工具就读到、在同一轮里改口；
                                 # 加 --replay-user-messages 它读到时会回显一条（程序靠这个知道插话被读到了）；插得太晚（这一轮已做完）它另起一轮接着回。
-    ALLOW = ['Read', 'Glob', 'Grep', 'Edit(./**)', 'Skill', 'TodoWrite',
-             'Bash(python3 *)', 'Bash(ls *)', 'Bash(ffprobe *)', 'Bash(ffmpeg *)', 'Bash(mkdir *)', 'Bash(yxer-safe *)',
-             'Bash(wc *)', 'Bash(grep *)', 'Bash(rg *)', 'Bash(head *)', 'Bash(tail *)', 'Bash(sed -n *)', 'Bash(cat *)', 'Bash(find *)']      # 只读的；命令都在沙盒里跑
-    DENY = ['Bash(*yxer publish*)', 'Bash(*yxer-safe publish*)', 'Bash(* publish *)', 'Bash(security *)', 'Bash(*security find*)', 'Bash(*keychain*)',
-            'Bash(curl *)', 'Bash(wget *)', 'Bash(rm *)', 'WebFetch', 'Read(~/.ssh/**)', 'Read(~/.yxer/**)', 'Read(**/secrets/**)']
+    # 2026-11-30 和本地一样：命令、写文件、联网都放开（Bash 不带括号＝所有命令，Write/Edit 不带括号＝所有位置）。
+    ALLOW = ['Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'Skill', 'TodoWrite', 'Task', 'Agent',
+             'WebFetch', 'WebSearch', 'BashOutput', 'KillShell']
+    # 拒绝名单只管用户定的规矩（拒绝比允许优先，拼起来的命令每一段都查）：不发布、不碰 Key 原文、不永久删除。
+    DENY = ['Bash(*yxer publish*)', 'Bash(*yxer-safe publish*)', 'Bash(* publish *)', 'Bash(security *)', 'Bash(*security find*)', 'Bash(*security dump*)',
+            'Bash(rm *)', 'Bash(*/rm *)', 'Bash(sudo rm *)', 'Bash(*rm -rf*)', 'Bash(*shred *)', 'Bash(*srm *)',
+            'Read(~/.ssh/**)', 'Read(~/.yxer/**)', 'Read(**/secrets/**)', 'Read(~/Library/Keychains/**)', 'Read(/Library/Keychains/**)', 'Read(~/.codex/auth.json)']
 
     def logged_in(self, exe):
         r = _run([str(exe), 'auth', 'status'], self.env(exe))
@@ -150,29 +184,24 @@ class Claude(Adapter):
         if d.get('loggedIn'): return True, ''
         return False, 'Claude Code 的命令行还没登录（Claude 桌面端的登录它用不了）：点“登录”，在弹出的终端里登录你的 Claude 账号。'
 
-    # Claude Code 自带沙盒（2026-11-26 实测 2.1.316）：命令放进 macOS 沙盒、不联网（外网、本机回环都不通）、只能写工作目录和下面列的；
-    # 钥匙串靠 denyRead 钥匙串文件夹挡住（实测 AI 自己用 ctypes 读返回 -25300“找不到”）。不开沙盒就起不来时直接失败（failIfUnavailable），不退回没沙盒的跑法。
-    DENY_READ = ['~/Library/Keychains', '/Library/Keychains', '~/.ssh', '~/.yxer', '~/.codex/auth.json']
-
-    def sandbox(self, writable):
+    def settings(self):
+        """不开 Claude Code 的沙盒（2026-11-30 和本地一样：要联网、连本机达芬奇、程序读钥匙串）。"""
         return {'language': '简体中文',                                                    # Claude Code 自己的“回复语言”设置（2026-11-28：只靠提示，接着英文的旧会话时仍回英文）
-                'sandbox': {'enabled': True, 'failIfUnavailable': True, 'allowUnsandboxedCommands': False,
-                            'filesystem': {'denyRead': self.DENY_READ, 'allowWrite': [str(x) for x in writable],
-                                           'denyWrite': [str(PROGRAM), str(PROGRAM.resolve())]}}}      # 程序文件夹不能写：代办在沙盒外跑的就是它
+                'sandbox': {'enabled': False}}
 
     @staticmethod
-    def edit_rules(writable):
-        """能写的文件夹再按完整路径放行一遍写文件（Write、Edit）。只有 Edit(./**) 时，AI 用 Bash cd 到子文件夹以后“./”跟着变，
-        之后写项目里别处的文件（比如 审片工作台/tmp/ 里的脚本）全被拒，这次处理就干不下去了
-        （2026-11-29 QA走查实测：对话里让它整理素材，cd 进 01_原始素材 后 Write 被拒；用真 Claude Code 复现、加这条后通过）。范围没变大：还是这几个文件夹。"""
+    def program_rules():
+        """程序文件夹不用 Write/Edit 改（做项目的会话不改程序和说明，AGENTS.md 规矩 1；素材库索引、反馈单、导航预设这些数据照旧用程序命令写）。"""
         out = []
-        for w in writable:
-            r = f'Edit(/{Path(w).resolve()}/**)'            # //开头＝完整路径（Claude Code 权限规则的写法）
-            if r not in out: out.append(r)
+        for p in (PROGRAM, PROGRAM.resolve()):
+            for t in ('Edit', 'Write'):
+                r = f'{t}(/{p}/**)'                         # //开头＝完整路径（Claude Code 权限规则的写法）
+                if r not in out: out.append(r)
         return out
 
     def command(self, exe, prompt, cwd, session, writable, model='', stream=False, system='', plugins=(), images=(), live=False):
-        """图片：给完整路径让它用 Read 看（Read 本来就放行，只读）。技能和 MCP 两边一样（aitools，2026-11-28）：ThinkCut 技能插件总是带上（提交 AI 以前没带），MCP 只用白名单（--strict-mcp-config）。"""
+        """图片：给完整路径让它用 Read 看。技能和 MCP 两边一样（aitools，2026-11-28）：ThinkCut 技能插件总是带上，MCP 只用白名单（--strict-mcp-config）。
+        writable 不再用来限写（2026-11-30 和本地一样），参数留着给老调用。"""
         from . import aitools
         plugins = list(dict.fromkeys([aitools.plugin_dir(), *plugins]))
         new = None
@@ -180,9 +209,9 @@ class Claude(Adapter):
         if images: prompt = with_images(prompt, images)
         head = [str(exe), '-p', '--input-format', 'stream-json', '--replay-user-messages'] if live else [str(exe), '-p', prompt]
         argv = [*head, '--output-format', 'stream-json', '--verbose',
-                '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--setting-sources', 'project',
-                '--settings', json.dumps(self.sandbox(writable), ensure_ascii=False),
-                '--allowedTools', *self.ALLOW, *self.edit_rules(writable), *aitools.claude_allow(), '--disallowedTools', *self.DENY, *aitools.claude_deny(),
+                '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--setting-sources', 'project',
+                '--settings', json.dumps(self.settings(), ensure_ascii=False),
+                '--allowedTools', *self.ALLOW, *aitools.claude_allow(), '--disallowedTools', *self.DENY, *self.program_rules(), *aitools.claude_deny(),
                 *(['--session-id', session] if new else ['--resume', session]), *(['--model', model] if model else []),
                 *(['--include-partial-messages'] if stream else []), *aitools.claude_args(),
                 *(['--append-system-prompt', system] if system else []), *[x for d in plugins for x in ('--plugin-dir', str(d))]]
@@ -231,13 +260,12 @@ class Codex(Adapter):
         """图片用 Codex 自己的图片参数（--image=路径，一张一个；写成 = 的形式免得把后面的话当成图片），话里也写上路径。"""
         if images: prompt = with_images(prompt, images)
         if system: prompt = system + '\n\n用户说：' + prompt          # Codex exec 没有系统提示参数，规矩照旧放在前面（它本来也不认斜杠命令）
-        cfg = [*(['-m', model] if model else []), '-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="never"', '-c', 'sandbox_workspace_write.network_access=false',
-               '-c', 'sandbox_workspace_write.writable_roots=' + json.dumps([str(x) for x in writable], ensure_ascii=False)]
+        cfg = [*(['-m', model] if model else []), '-c', 'sandbox_mode="danger-full-access"', '-c', 'approval_policy="never"']      # 和用户自己的 Codex 配置一样（2026-11-30）
         from . import aitools
         cfg += aitools.codex_args()                  # 只带白名单技能和 MCP，关掉插件、连接器、浏览器、操控电脑（2026-11-28）
         cfg += [f'--image={x}' for x in images]
         if session: return [str(exe), 'exec', 'resume', session, '--json', '--skip-git-repo-check', *cfg, prompt], None
-        return [str(exe), 'exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', str(cwd), *cfg, prompt], None
+        return [str(exe), 'exec', '--json', '--skip-git-repo-check', '--sandbox', 'danger-full-access', '-C', str(cwd), *cfg, prompt], None
 
     def parse(self, ev):
         t = ev.get('type'); it = ev.get('item') or {}; k = it.get('type') or it.get('item_type'); out = []
@@ -283,7 +311,7 @@ def cmd_step(cmd):
 
 
 def tool_step(name, inp):
-    if name == 'Bash': return inp.get('description') or cmd_step(inp.get('command', ''))
+    if name == 'Bash': return d if (d := inp.get('description')) and not english(d) else cmd_step(inp.get('command', ''))      # 说明写成英文的不显示原文（2026-12-01）
     if name in ('Read', 'Glob', 'Grep'): return '读了 ' + (Path(str(inp.get('file_path') or inp.get('path') or inp.get('pattern') or '')).name or '项目文件')
     if name in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'): return '改了 ' + Path(str(inp.get('file_path') or '')).name
     if name == 'Skill': return f"看了技能说明 {inp.get('skill') or inp.get('name') or ''}".strip()
@@ -460,8 +488,7 @@ def workdir(job):
 
 
 def writable_dirs(job):
-    """后台 AI 能写的：项目文件夹、系统临时目录。不给程序文件夹和 ~/Library/Application Support/ThinkCut（环境运行副本在那里，
-    代办在沙盒外跑的就是它们；要写那里的程序都经代办跑）。"""
+    """这个项目的文件夹和系统临时目录（2026-11-30 起不再拿来限写——权限和本地一样；还用来认“这个项目”的范围）。"""
     out = [workdir(job), job.dir, Path(tempfile.gettempdir())]
     seen = []
     for x in out:
@@ -473,8 +500,7 @@ RULES = """你是 ThinkCut · 思刻 审片台的后台 AI（{name}）。用户�
 规矩（必须照做）：
 1. 只处理下面清单里的事；逐项处理、逐项用命令回写（--reply／--rewrite／--publish），回写后页面上马上能看到。
 2. 要问用户：用 --reply 编号 --status 问你 --note "问题" --options "A …|B …"（文稿栏是 --reply 稿N --status 问你 …），问完这一件就算处理了，接着做别的，不要等回答。用户在审片台回答后会再提交给你。
-3. 不能替用户确认（可以／选这个／定稿／采纳）；不导出整片；不发布（禁止 yxer publish，上传只存蚁小二草稿，正式发布由用户在蚁小二客户端点）；不读、不打印、不改任何钥匙和密钥（钥匙串、secrets 文件夹）；不用 curl 冒充审片台页面。
-   你这里拿不到钥匙、命令不联网、连不上本机达芬奇：我们自己的程序照常运行就行——豆包识别／合成（transcribe_video.py、doubao_tts.py、doubao_direct_asr.py）、yxer-safe、要连达芬奇的（thinkcut_edit.py 除 workbench 回写以外的命令、edit_project.py、broll.py、fx.py、project.py）、生图（thinkcut_cover.py）、项目里的 出片.py（HyperFrames 的没改过；Blender 的 场景.py 可以改）——它们会自动交给审片台代办、把结果给你。不要想办法自己去读钥匙、自己连达芬奇或联网；你自己写的临时脚本连不上这些。代办拒绝了的（比如 出片.py 被改过），--reply 告诉用户原因，接着做别的。
+3. {keep}不用 curl 冒充审片台页面。
 4. 不直接改文案文件 03_成片/*.md：文稿的改写一律用 --rewrite 交建议，用户点“采纳”才写进去。
 5. 先读剪辑技能说明 {skill}/SKILL.md，和 {skill}/references/审片工作台.md 里“每一栏怎么用”“文稿栏”两节；涉及哪一步再读那一步的说明。{helpers}
 6. 审片台命令：python3 "{script}" workbench "{jobdir}" <参数>（工作目录就是项目文件夹 {cwd}）。临时文件（比如 --rewrite 用的改写 JSON）放 {tmp}，别放在项目文件夹别处。
@@ -482,24 +508,51 @@ RULES = """你是 ThinkCut · 思刻 审片台的后台 AI（{name}）。用户�
 8. {lang}
 9. {tools}
 10. {nav}
+11. {decided}
+12. {habit}
 """
 
 
-LANG = ('语言：给用户看的文字一律用简体中文——最后的回复、做事过程中说的每一句话、运行命令附的说明（description）、列的待办都是；'
-        '不要用英文（2026-11-28 用户反馈后台 AI 常回英文）。命令、文件名、代码照原样写。')
+LANG = ('语言：给用户看的文字一律用简体中文——最后的回复、做事过程中说的每一句话（包括两个命令之间顺口说的短句，比如“渲染完了，抽几帧看看”，不要写成“Rendered… Checking a few frames”）、'
+        '运行命令附的说明（description）、TodoWrite 列的待办、交给子助手（Task／Agent）的说明都是；前面对话里有英文也照样用中文。'
+        '不要用英文（2026-11-28、2026-12-01 用户两次反馈后台 AI 的进度常是英文）。命令、文件名、代码照原样写。')
+
+
+def keep_rules():
+    """权限放开后留下的规矩（2026-11-30）：提交 AI、项目对话、首页对话的固定提示都带这一段；能拦的程序里也拦（导出闸、拒绝名单、对话里不跑导出上传）。"""
+    trash = PROGRAM / 'bin' / 'thinkcut_trash.py'
+    return ('权限：你和用户在终端里直接用的 Claude Code／Codex 一样——ThinkCut 的程序（thinkcut_edit.py、broll.py、edit_project.py、fx.py、project.py、出片.py……）、'
+            '达芬奇脚本接口、ffmpeg、联网都直接跑，能用 Write／Edit 写文件，要钥匙的程序自己会读钥匙串。用户定的规矩照旧，必须照做：'
+            '①整片导出、发布、定稿、确认（可以／选这个／采纳）只认用户在页面上亲手点，你不替他做（程序里也有闸）；'
+            '②禁止 yxer publish：上传只存蚁小二草稿，正式发布由用户在蚁小二客户端点；'
+            '③豆包、蚁小二的 Key 不打印、不转述、不写进任何文件（不用 security 命令，不读钥匙文件；程序要用自己会读）；'
+            f'④删除一律挪进回收站：python3 "{trash}" 路径（回收站在 /Volumes/work/#recycle/），不用 rm，不永久删；'
+            '⑤只动这个项目，不碰别的项目的文件和达芬奇工程；'
+            '⑥thinkcut-private 不公开（不推送、不发到外面）；'
+            '⑦达芬奇同一时间只让一个命令写：连达芬奇的命令（broll.py apply、fx.py、edit_project.py、thinkcut_edit.py review／subfix 等、project.py resolve-*）一条做完再跑下一条，'
+            '不要放到后台同时跑两条（2026-11-30 261114：broll apply 和别的命令一起跑，达芬奇工程被关、写到一半停）。')
+
+
+def decided_note(project_dir, jobdir=None):
+    """用户定过的事每轮先读（2026-11-30 261114：后台 AI 不知道用户下午定的“去掉播放键”，又把导航条改回蓝色 caret）。"""
+    if not project_dir: return ''
+    f = Path(project_dir) / '02_制作' / '反馈记录.md'
+    return (f'用户定过的事：每轮开始先读这个项目的反馈记录 {f}（没有就跳过）——“用户”那几行是用户定的，越靠后越新，照着做，'
+            f'不要把用户改掉的样子改回去（比如导航条的颜色、播放头）；用户在这次对话里新定了事，用 python3 "{SCRIPT}" note "{jobdir or project_dir}" --step <哪一步> --who 用户 --what "原话" --how "怎么做的" 记进去。')
 
 
 def tools_note(tmp):
-    """后台 AI 常卡住的三件事给现成办法（2026-11-28 查 261114 真记录：沙盒里 pgrep 拿不到进程、带三引号的 python3 - <<EOF 被权限拒、主线没空画面轨时自己写脚本连达芬奇连不上）。"""
+    """后台 AI 常卡住的事给现成办法（2026-11-28 起；2026-11-30 权限和本地一样后去掉代办、沙盒的说法）。"""
     broll = PROGRAM / 'core' / 'bin' / 'broll.py'
     return ('这几件事有现成办法，别自己另想：'
-            f'①多行 Python：先用 Write 把脚本写到 {tmp} 里（比如 {tmp}/核对.py），再 python3 -I "那个文件"；不要用 python3 - <<EOF 或很长的 python3 -c（带三引号、括号的会被权限规则直接拒绝）。'
-            f'②查达芬奇开没开、当前工程和时间线、有几条画面轨：python3 "{SCRIPT}" resolve-status（只读，交给审片台代办）；沙盒里 pgrep、ps 看不到进程，别用；也别自己写脚本连达芬奇（沙盒里连不上）。'
-            f'③配 B-roll 时 apply 报“没有叠加层下方的空闲主选轨”（主线只有口播一条画面轨）：python3 "{broll}" add-track --project-dir <B-roll 工程> --timeline <主线>，'
-            '先不加 --apply 看演练，再加 --apply（只加一条空画面轨并保存工程，交给代办），然后重新 apply；它说上面有花字等叠加轨不能加，就照它说的请用户手动插。'
-            + '⑤Blender：AI 这边直接开 Blender 起不来（沙盒挡显卡）。改好 场景.py（布局.json、标签.json）后用 出片.py --冒烟／--样张／--shot，会交给代办在专用沙盒里跑；'
-            '别改 出片.py、worker.py、布局检查.py（改了代办不跑）。截图同理：用 出片.py --样张、thinkcut_edit.py anim-stills／snap（代办），沙盒里直接开 Chrome 起不来。'
-            '⑥写程序文件夹或配置档的都有命令：素材库写索引 library.py add-project／notes，交反馈单 thinkcut_feedback.py submit，导航条出片 navigation.py render，新建 IP thinkcut_config.py new——照常运行，会自动交给代办。'
+            f'①多行 Python：先用 Write 把脚本写到 {tmp} 里（比如 {tmp}/核对.py），再 python3 "那个文件"；不要用很长的 python3 -c。'
+            f'②查达芬奇开没开、当前工程和时间线、有几条画面轨：python3 "{SCRIPT}" resolve-status（只读）。'
+            f'③配 B-roll：plan 出匹配稿后 python3 "{broll}" apply … --matches <匹配稿>（先不加 --apply 演练），再加 --apply 一次把整份匹配写进去——程序一次写完、保存重开读回，'
+            f'不要拆成一个镜头一个镜头写；apply 报“没有叠加层下方的空闲主选轨”（主线只有口播一条画面轨）：python3 "{broll}" add-track --project-dir <B-roll 工程> --timeline <主线>，'
+            '先演练再 --apply（只加一条空画面轨并保存工程），然后重新 apply；它说上面有花字等叠加轨不能加，就照它说的请用户手动插。'
+            + '⑤Blender：改好 场景.py（布局.json、标签.json）后用 出片.py --冒烟／--样张／--shot；别改 出片.py、worker.py、布局检查.py。'
+            '截图用 出片.py --样张、thinkcut_edit.py anim-stills／snap，发到审片台给用户看。'
+            '⑥写程序文件夹或配置档的用命令，不用 Write／Edit 改程序文件夹：素材库写索引 library.py add-project／notes，交反馈单 thinkcut_feedback.py submit，导航条出片 navigation.py render，新建 IP thinkcut_config.py new。'
             + davinci_note())
 
 
@@ -509,9 +562,11 @@ def davinci_note():
     try: on = aitools._policy().NAME in aitools.allowed_mcp()
     except Exception: on = False
     if not on: return ''
-    return ('④达芬奇 MCP（davinci-resolve）开着，经 ThinkCut 护栏：看工程、时间线、轨道、片段、标记、媒体池直接用它（只读的随时可以）；'
-            '改动尽量少、做完说清改了什么——它每改一次时间线会自动多存一条“<名字>_archived_vNN”备份时间线（同一次处理并成一条），别去删，下次交付或建审核线时程序会收掉。'
-            '设速度、交付口播、配 B-roll、花字音效、建审核线、导出这些一律走 ThinkCut 程序（会交给代办），不用 MCP 做；'
+    return ('④达芬奇 MCP（davinci-resolve）开着，经 ThinkCut 护栏：看工程、时间线、轨道、片段、标记、媒体池用它（只读的随时可以）。'
+            '改时间线能用 ThinkCut 程序命令就用程序命令（加空画面轨 broll.py add-track，配 B-roll broll.py apply，换导航 thinkcut_edit.py nav／review，设速度、交付口播、花字音效、建审核线、导出都有命令），'
+            '不用 MCP 改——MCP 每改一次时间线会自动多存一条“<名字>_archived_vNN”备份时间线；实在没有程序命令才用 MCP 改，改动尽量少、做完说清改了什么，备份时间线别去删（这一轮做完审片台会收）。'
+            '不要另建或复制时间线留底（改动前程序／MCP 已有备份）；实在要建临时线，用完不必删（MCP 删不了），这一轮新建的线做完审片台会先存 DRT 再一并收走，做完说一句建了哪条。'
+            '必须新建时间线（含 review --name 起审核线名）时名字要短、写清做什么或改了什么（如 v4_审核_换导航），不带日期哈希这类对用户没意义的字。'
             '渲染导出、删除、切换工程或项目库、装插件被护栏拦，不要想办法绕；别处正在写达芬奇时写操作会被拒，等一会儿再试或告诉用户。')
 
 
@@ -527,12 +582,23 @@ def nav_note():
             '用户让“加上”就从①做到④；用户在审片栏点的“添加章节导航条”只做①，等用户点“确认文字，出导航条”再做②③④。')
 
 
-HELPERS_NOTE = '另外带了 hyperframes、hyperframes-cli 两个技能，只当 HyperFrames 网页写法的参考：和 ThinkCut 的说明、模板冲突时照 ThinkCut 的；不跑 npx、hyperframes init／add／usage／events 这类联网或改模板的命令。'
+def habit_note(project=None, ip=None):
+    """这个 IP 的规矩和用户采纳过的经验（我的经验，2026-11-30；见 bin/thinkcut_experience.py）。提交 AI、对话侧栏两处固定提示都带。"""
+    import sys
+    sys.path.insert(0, str(PROGRAM / 'bin'))
+    try:
+        import thinkcut_experience
+        return thinkcut_experience.note(ip, project)
+    except Exception: return ''
+
+
+HELPERS_NOTE = '另外带了 hyperframes、hyperframes-cli 两个技能，只当 HyperFrames 网页写法的参考：和 ThinkCut 的说明、模板冲突时照 ThinkCut 的；不跑 npx、hyperframes init／add 这类改模板的命令。'
 
 
 def prompt(job, eid, brief):
     tmp = job.dir / '审片工作台' / 'tmp'; tmp.mkdir(parents=True, exist_ok=True)
-    return RULES.format(name=ENGINES[eid].name, skill=SKILL, script=SCRIPT, jobdir=job.dir, cwd=workdir(job), tmp=tmp, helpers=HELPERS_NOTE, lang=LANG, tools=tools_note(tmp), nav=nav_note()) + '\n清单：\n' + brief
+    return RULES.format(name=ENGINES[eid].name, skill=SKILL, script=SCRIPT, jobdir=job.dir, cwd=workdir(job), tmp=tmp, helpers=HELPERS_NOTE, lang=LANG, tools=tools_note(tmp), nav=nav_note(),
+                        keep=keep_rules(), decided=decided_note(workdir(job), job.dir), habit=habit_note(workdir(job))) + '\n清单：\n' + brief
 
 
 # ---------- 后台处理（审片台服务里一个项目一个） ----------
@@ -645,7 +711,7 @@ class Runner:
             elif kind == 'step' and val: got['said'] = True; self._step('step', val)
             elif kind == 'say': got['said'] = True; got['final'] = val; self._step('say', val)
             elif kind == 'final': got['final'] = val
-        code, err, tail = run_once(a, argv, workdir(self.job), a.env(exe, self.job), log, on, lambda p: setattr(self, 'proc', p))
+        code, err, tail = run_once(a, argv, workdir(self.job), a.env(exe, self.job, 'submit'), log, on, lambda p: setattr(self, 'proc', p))
         final, said = got['final'], got['said']
         if code is None: return '出错', humane(eid, err), '', False
         if self.stopping: return '已停止', '你点了“停止”：没处理完的已退回“待提交”，改好可以再提交。', final, said

@@ -512,6 +512,25 @@ class Tmcd1122Tests(unittest.TestCase):
             anim._join([src, src2], dst, '30000/1001', 50); self.assertEqual(anim._ffprobe_frames(dst), 50)   # 拼接读宽高也走 JSON
 
 
+@unittest.skipUnless(shutil.which('ffmpeg'), '需要 ffmpeg')
+class NframesNoDecode1201Tests(unittest.TestCase):
+    """出片核对帧数数包、不整片解码（2026-12-01 261114：导航整帧.mov 5.6GB 用 -count_frames 单线程 4 分钟以上）：和逐帧解码数的一样。"""
+    def test_same_as_count_frames(self):
+        from thinkcut.common import nframes
+        with tempfile.TemporaryDirectory() as t:
+            mov = Path(t) / '整帧.mov'; h264 = Path(t) / '带B帧.mp4'
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=96x128:r=30000/1001:d=1.5,format=yuva444p10le',
+                            '-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', str(mov)], check=True)
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=96x128:r=30000/1001:d=1.5', '-c:v', 'libx264', '-bf', '3', '-pix_fmt', 'yuv420p', str(h264)], check=True)
+            for p in (mov, h264):
+                slow = subprocess.run(['ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'json', str(p)],
+                                      capture_output=True, text=True).stdout
+                self.assertEqual(nframes(p), int(json.loads(slow)['streams'][0]['nb_read_frames']), p.name)
+                self.assertEqual(nframes(p), 45, p.name)
+        src = (Path(__file__).resolve().parent / 'common.py').read_text(encoding='utf-8').split('def nframes')[1].split('def packets')[0]
+        self.assertNotIn('count=True', src)
+
+
 class Overwrite1122Tests(unittest.TestCase):
     """新3：覆盖当前审核线引用的文件前停下（合成/审核线引用.json 由 review 建好时记）；--force 放行；换了新一版审核线不拦。"""
     def setUp(self):
@@ -741,6 +760,73 @@ class FinalName1122Tests(unittest.TestCase):
             self.assertEqual(stem, '261122_' + name)
             self.assertEqual(pm.check_final_video_name(f'03_成片/{stem}.{ext}', name), f'{stem}.{ext}')
             with self.assertRaises(RuntimeError): pm.check_final_video_name(f'03_成片/{name}.mp4', name)   # 成片名＝项目名：现在的登记规则不收
+
+
+
+class NavPrune1201Tests(unittest.TestCase):
+    """导航整帧只留两版（2026-12-01 用户同意：一版约 5GB，261114 攒了 4 个）：最新一版＋上一版留着，更旧的挪进回收站；正在用的不管多旧都不动；读不清达芬奇在用哪个就这次不挪。"""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.d = film(self.tmp.name, review_timeline='审核线_v2', main_timeline='v4_主线_1201-2111'); self.nav = self.d / '合成' / '导航'; self.nav.mkdir(parents=True)
+        self.box = Path(self.tmp.name) / '回收站'; self.box.mkdir()
+        old = os.environ.get('THINKCUT_RECYCLE_ROOT'); os.environ['THINKCUT_RECYCLE_ROOT'] = str(self.box)
+        self.addCleanup(lambda: os.environ.pop('THINKCUT_RECYCLE_ROOT') if old is None else os.environ.__setitem__('THINKCUT_RECYCLE_ROOT', old))
+        now = time.time(); self.f = {}
+        for i, n in enumerate(('导航整帧_半透明_1130.mov', '导航整帧_新外观_1130.mov', '导航整帧_聚焦放大_1201.mov', '导航整帧_精装房的坑_1201.mov', '导航整帧.mov')):
+            p = self.nav / n; p.write_bytes(b'x' * (1000 + i)); os.utime(p, (now - 3600 * (5 - i), now - 3600 * (5 - i))); self.f[n] = p
+        (self.nav / '别的.mov').write_bytes(b'y'); os.utime(self.nav / '别的.mov', (now - 99999, now - 99999))
+        self.job = Job(self.d)
+
+    def test_keeps_two_newest_and_used_moves_rest(self):
+        from thinkcut import overlay
+        used = {str(self.f['导航整帧_半透明_1130.mov'].resolve())}                           # 最旧的这个审核线／主线正用着
+        moved, out = quiet(overlay.prune_nav, self.job, in_use=lambda job: (used, None))
+        left = sorted(p.name for p in self.nav.iterdir())
+        self.assertEqual(left, ['别的.mov', '导航整帧.mov', '导航整帧_半透明_1130.mov', '导航整帧_精装房的坑_1201.mov'])   # 不是 导航整帧*.mov 的不管
+        self.assertEqual(sorted(Path(m['原位置']).name for m in moved), ['导航整帧_新外观_1130.mov', '导航整帧_聚焦放大_1201.mov'])
+        got = sorted((self.box / 'ThinkCut' / '旧导航整帧').iterdir()); self.assertEqual(len(got), 2)       # 挪进回收站，没永久删
+        self.assertTrue(all(g.name.startswith('导航整帧_') and g.stat().st_size > 1000 for g in got))
+        self.assertIn('挪进了回收站 ' + str(self.box / 'ThinkCut' / '旧导航整帧'), out); self.assertIn('导航整帧_新外观_1130.mov', out); self.assertIn('GB', out)
+        self.assertIn('导航整帧_半透明_1130.mov 比较旧，但主线或审核线正用着，没挪', out)
+        self.assertEqual(quiet(overlay.prune_nav, self.job, in_use=lambda job: (used, None))[0], [])         # 再来一次：没有可挪的
+
+    def test_unsure_moves_nothing(self):
+        from thinkcut import overlay
+        moved, out = quiet(overlay.prune_nav, self.job, in_use=lambda job: (set(), '达芬奇没回话（多半在播放）'))
+        self.assertEqual(moved, []); self.assertEqual(len(list(self.nav.glob('导航整帧*.mov'))), 5); self.assertIn('这次没清', out)
+
+    def test_in_use_reads_refs_and_open_timelines(self):
+        from thinkcut import overlay
+        wj(self.d / '合成' / '审核线引用.json', {'时间线': '审核线_v1', '文件': [str(self.f['导航整帧_半透明_1130.mov'])]})   # 旧审核线的引用记录也算
+        self.addCleanup(setattr, resolve, 'running', resolve.running); self.addCleanup(setattr, resolve, 'connect', resolve.connect)
+        resolve.running = lambda *a: False                                                                 # 达芬奇没开：只按引用记录
+        self.assertEqual(overlay.nav_in_use(self.job), ({str(self.f['导航整帧_半透明_1130.mov'].resolve())}, None))
+        F = self.f['导航整帧_新外观_1130.mov']
+        class MP:
+            def GetClipProperty(s, k): return str(F)
+        class It:
+            def GetMediaPoolItem(s): return MP()
+        class TL:
+            def __init__(s, n): s.n = n
+            def GetName(s): return s.n
+            def GetTrackCount(s, k): return 2
+            def GetItemListInTrack(s, k, i): return [It()] if (s.n, i) == ('v4_主线_1201-2111', 2) else []
+        class P:
+            name = 'p'
+            def GetName(s): return s.name
+            def GetTimelineCount(s): return 2
+            def GetTimelineByIndex(s, i): return TL(['v4_主线_1201-2111', '别的线'][i - 1])
+        p = P()
+        class R:
+            def GetProjectManager(s): return s
+            def GetCurrentProject(s): return p
+        resolve.running = lambda *a: True; resolve.connect = lambda: R()
+        used, why = overlay.nav_in_use(self.job); self.assertIsNone(why); self.assertIn(str(F.resolve()), used)      # AI 用 MCP 放进主线的也算在用
+        p.name = '别的工程'; self.assertEqual(overlay.nav_in_use(self.job)[0], {str(self.f['导航整帧_半透明_1130.mov'].resolve())})
+        resolve.connect = lambda: time.sleep(3)                                                           # 达芬奇在播放：不回话
+        used, why = overlay.nav_in_use(self.job, wait=0.2); self.assertIn('没回话', why)
+        def die(): raise SystemExit('停止：连不上达芬奇')
+        resolve.connect = die; self.assertIn('连不上', overlay.nav_in_use(self.job)[1])
 
 
 if __name__ == '__main__':

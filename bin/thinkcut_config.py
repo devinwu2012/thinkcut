@@ -399,6 +399,8 @@ def main(argv=None):
         f = cfg.rules_file
         print(f'当前 IP：{cfg.ip}　规矩文件：{f}\n')
         print(f.read_text(encoding='utf-8') if f.is_file() else '（这个 IP 还没写规矩文件：只按技能说明里的通用规矩做）')
+        import thinkcut_experience as X                     # 我的经验（2026-11-30）：启用的条目一起打印，冲突时以经验为准
+        print('\n' + X.note(cfg.ip))
         return 0
     out = cfg.get(a.key) if a.key else dict(cfg)
     print(json.dumps({'IP': cfg.ip, '值': out} if a.key else {'IP': cfg.ip, **out}, ensure_ascii=False, indent=1))

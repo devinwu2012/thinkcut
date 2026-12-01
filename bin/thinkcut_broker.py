@@ -2,6 +2,10 @@
 # -*- coding: utf-8 -*-
 """审片台代办（2026-11-26 架构审查定：后台 AI 不拿钥匙原文；Codex 命令关网，连本机回环也不通）。
 
+2026-11-30 起后台 AI 不再用代办（用户：“把他的权限跟你一样高就可以了”）：engine.py 不再给 AI 设 THINKCUT_BROKER_DIR，
+程序入口的 hook() 就照常在 AI 那边直接跑，只按 THINKCUT_AI_SCOPE 拦对话里不该跑的（enforce：项目对话不导出、不上传；首页对话只跑开项存档这几个）。
+下面代办的那一套（单子、服务这边照单跑、Blender 专用沙盒）留着，没人再往代办文件夹放单子；要退回去只要 engine.py 再设 THINKCUT_BROKER_DIR。
+
 后台 AI（审片台起的 Claude Code／Codex，环境里有 THINKCUT_AI_BACKGROUND）跑下面这些我们自己的程序时，程序入口不在 AI 那边跑，
 而是把“跑哪个程序、什么参数、在哪个文件夹”写成一张单子放进代办文件夹（THINKCUT_BROKER_DIR），
 审片台服务（不在 AI 的沙盒里：能读钥匙串、能连本机达芬奇、能联网）照单跑，把输出和退出码写回来，AI 只拿到结果。
@@ -85,9 +89,27 @@ def local_ok(name, argv):
 
 
 def hook(script):
-    """程序入口第一句：后台 AI 里就交给审片台代办并退出；不是后台 AI、或这一种不用代办，照常往下跑。"""
+    """程序入口第一句：设了代办文件夹就交给审片台代办并退出（2026-11-30 起不再设）；后台 AI 的对话里不该跑的（enforce）停下；其余照常往下跑。"""
     argv = sys.argv[1:]
     if active() and not local_ok(Path(script).resolve().name, argv): sys.exit(forward(script, argv))
+    msg = enforce(script, argv)
+    if msg: print('停止：' + msg, file=sys.stderr); sys.exit(2)
+
+
+SCOPE = 'THINKCUT_AI_SCOPE'
+
+
+def enforce(script, argv, environ=None):
+    """后台 AI 在对话侧栏里跑我们的程序时，按是哪种对话拦（2026-11-30，代替以前代办文件夹各自的 policy）：
+    项目对话（chat）不导出整片、不上传；首页对话（home）只跑开项存档这几个。提交 AI（submit）和不是后台 AI 的不拦（导出、上传的闸在程序里）。
+    返回拦下的原因，空串＝照常跑。"""
+    env = os.environ if environ is None else environ
+    if not background(env): return ''
+    pol = {'chat': chat_policy, 'task': task_policy, 'home': home_policy}.get(env.get(SCOPE) or '')
+    if not pol: return ''
+    try: pol({'script': Path(script).resolve().name, 'argv': [str(a) for a in argv]})
+    except ValueError as e: return str(e)
+    return ''
 
 
 def _write(f, data):
@@ -264,9 +286,18 @@ def chat_policy(req):
     if name == 'yxer_secure.py': raise ValueError('蚁小二' + PAGE_ONLY)
 
 
+def task_policy(req):
+    """子任务（2026-12-01，thinkcut/task.py）：和项目对话一样不导出、不上传；只多放行 project.py copy-apply——“写简介和标签”子任务要把字写进 项目.json
+    （这只是写字，存蚁小二草稿还是用户在发布栏点，正式发布在蚁小二客户端点）。"""
+    name = str(req.get('script') or ''); argv = [str(a) for a in req.get('argv') or []]
+    sub = next((a for a in argv if not a.startswith('-')), '')
+    if name == 'project.py' and sub == 'copy-apply': return
+    chat_policy(req)
+
+
 def home_policy(req):
     """首页的对话框：只代办建项目、整理、存档这些（project.py，除了上传）和挪进回收站；要剪辑、做封面先“接到”那个项目，用项目的对话。"""
     name = str(req.get('script') or '')
     if name not in ('project.py', 'thinkcut_trash.py', 'thinkcut_config.py', 'library.py'):
-        raise ValueError(f'首页对话只代办 project.py（开项、整理、存档）和挪进回收站；{name} 要在项目里做：先进那个项目，在审片台的对话里说')
+        raise ValueError(f'首页对话只跑 project.py（开项、整理、存档）、挪进回收站、IP 配置和素材库；{name} 要在项目里做：先进那个项目，在审片台的对话里说')
     chat_policy(req)

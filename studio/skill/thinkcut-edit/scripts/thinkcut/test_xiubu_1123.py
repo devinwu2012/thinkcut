@@ -237,6 +237,13 @@ class NavDraftTests(Base):
         with self.assertRaisesRegex(SystemExit, '已经有了'): quiet(status.nav_draft, job, ['开场@0'])
         quiet(status.nav_draft, job, ['开场@0', '结尾@20'], True); self.assertEqual(len(rj(out)['segments']), 2)
         self.assertEqual(len(list(out.parent.glob('project.旧_*.json'))), 1)
+        self.assertEqual(p['style']['layout'], 'focus')      # 2026-11-30 新稿默认聚焦放大；重写老稿跟原来的版式（老稿没写＝等比例）
+        old = rj(out); old['style'].pop('layout'); wj(out, old); quiet(status.nav_draft, job, ['开场@0', '结尾@20'], True)
+        self.assertEqual(rj(out)['style']['layout'], 'proportional')
+        # 2026-11-30 261114：旧外观的播放头覆盖（蓝 caret、细 caret）不带进新稿，并说一句别再加回去
+        old = rj(out); old['style'] = {**(old.get('style') or {}), 'caret': '#64A9E8', 'caret_width_ratio': 0.0009}; wj(out, old)
+        _, said = quiet(status.nav_draft, job, ['开场@0', '结尾@20'], True)
+        self.assertNotIn('caret', rj(out)['style']); self.assertIn('旧外观的播放头覆盖', said); self.assertIn('caret_width_ratio', said)
         with self.assertRaisesRegex(SystemExit, '找不到'): quiet(status.nav_draft, job, ['开场@0', '乱写@口播里没有的话'], True)
         with self.assertRaisesRegex(SystemExit, '按先后顺序'): quiet(status.nav_draft, job, ['开场@0', '二@20', '三@10'], True)
         nav = Path(os.environ.get('THINKCUT_NAV') or here / 'chapters' / 'scripts' / 'navigation.py')

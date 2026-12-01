@@ -109,5 +109,51 @@ class Guard(unittest.TestCase):
             self.assertEqual(calls, [['timeline', 'list'], ['timeline_versioning', 'begin_run'], ['timeline', 'add_track'], ['timeline', 'set_name'], ['timeline', 'get_tracks']])
 
 
+WAITER = '''
+import asyncio, os, sys, json, time
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+async def main():
+    p = StdioServerParameters(command=sys.executable, args=[sys.argv[1], "--wait", sys.argv[2]], env={**os.environ})
+    async with stdio_client(p) as (r, w), ClientSession(r, w) as s:
+        await s.initialize()
+        t0 = time.time(); res = await s.call_tool("timeline", {"action": "add_track"})
+        print(json.dumps({"err": res.isError, "secs": time.time() - t0, "text": res.content[0].text}))
+asyncio.run(main())
+'''
+HOLD = '''
+import fcntl, sys, time
+f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); print("held", flush=True); time.sleep(float(sys.argv[2]))
+'''
+
+
+class GuardWaits(unittest.TestCase):
+    """2026-12-01 子任务并行：后台 AI 起的护栏（--wait 秒）写操作拿不到写入锁时排队等（不是被拒），等的时候写 THINKCUT_DV_WAIT_FILE；等到时限才拒。"""
+
+    def run_waiter(self, d, py, wait, hold):
+        env = {**os.environ, 'FAKE_DV_LOG': str(d / 'log'), 'THINKCUT_RESOLVE_LOCK': str(d / 'lock'), 'THINKCUT_DV_WAIT_FILE': str(d / '等达芬奇.json'),
+               'THINKCUT_DV_UPSTREAM': json.dumps({'command': py, 'args': [str(d / 'up.py')]})}
+        h = subprocess.Popen([sys.executable, str(d / 'hold.py'), str(d / 'lock'), str(hold)], stdout=subprocess.PIPE, text=True)
+        self.assertEqual(h.stdout.readline().strip(), 'held')
+        w = subprocess.Popen([py, str(d / 'waiter.py'), str(P.GUARD), str(wait)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        saw = False; t0 = __import__('time').time()
+        while w.poll() is None and __import__('time').time() - t0 < 60:
+            saw = saw or (d / '等达芬奇.json').is_file(); __import__('time').sleep(0.1)
+        out, err = w.communicate(timeout=60); h.wait(10)
+        self.assertEqual(w.returncode, 0, err[-1500:])
+        return json.loads(out.strip().splitlines()[-1]), saw
+
+    def test_waits_then_writes(self):
+        py = mcp_python()
+        if not py: print('（没有装了 mcp 包的 Python：护栏排队这段没跑）'); return
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); (d / 'up.py').write_text(FAKE_UP, encoding='utf-8'); (d / 'waiter.py').write_text(WAITER, encoding='utf-8'); (d / 'hold.py').write_text(HOLD, encoding='utf-8')
+            out, saw = self.run_waiter(d, py, 30, 3)
+            self.assertFalse(out['err'], out); self.assertGreater(out['secs'], 1.5, '别处拿着锁时排队等它放')
+            self.assertTrue(saw, '等的时候写了“等达芬奇”记号（子任务卡片显示）'); self.assertFalse((d / '等达芬奇.json').exists(), '拿到锁就删记号')
+            out, _ = self.run_waiter(d, py, 1, 6)
+            self.assertTrue(out['err']); self.assertIn('另一处正在写达芬奇', out['text'], '等到时限才拒')
+
+
 if __name__ == '__main__':
     unittest.main()

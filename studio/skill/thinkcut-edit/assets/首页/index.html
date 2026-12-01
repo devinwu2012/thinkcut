@@ -51,7 +51,11 @@ button:disabled{opacity:.45}button:focus-visible,.card:focus-visible,tr:focus-vi
 .binlist{max-height:46vh;overflow:auto;margin:var(--sp-2) 0 var(--sp-1);border-radius:var(--r-m);background:var(--card);box-shadow:var(--sh-card)}
 .binlist .g{font-size:var(--fs-11);font-weight:var(--fw-b);color:var(--t3);padding:8px 12px 4px}.binlist .it{display:flex;align-items:center;gap:10px;padding:7px 12px;border-top:var(--hairline)}
 .binlist .it .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--fw-b)}.binlist .it .w{font-size:var(--fs-11);color:var(--t3);white-space:nowrap}
-.binlist .it .tbtn{height:24px;padding:0 10px}.binlist .none{padding:18px 12px;text-align:center;color:var(--t3)}
+.binlist .it .tbtn{height:24px;padding:0 10px}/* 我的经验（2026-11-30）：IP 菜单“我的经验…” */
+.sheet.wide{width:680px}.explist .it{align-items:flex-start}.explist .it .tx{flex:1;min-width:0;line-height:var(--lh-13)}.explist .it .tx small{display:block;font-size:var(--fs-11);color:var(--t3)}
+.explist .it.off .tx>span{color:var(--t3)}.explist .it.del .tx>span{color:var(--t3);text-decoration:line-through}.explist textarea{display:block;width:100%;min-height:48px;resize:vertical;padding:6px 8px;border-radius:var(--r-s)}
+.expadd{display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-2)}.expadd .field{flex:1 1 auto;min-width:0;width:auto;margin:0}.expadd select.field{flex:0 0 112px}.expadd .tbtn{flex:none}.exptools{display:flex;gap:var(--sp-2);align-items:center;flex-wrap:wrap}
+.binlist .none{padding:18px 12px;text-align:center;color:var(--t3)}
 select.field{-webkit-appearance:none;appearance:none;padding-right:28px}
 .selwrap{position:relative}.selwrap::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;margin-top:-5px;border-right:1.5px solid var(--t3);border-bottom:1.5px solid var(--t3);transform:rotate(45deg);pointer-events:none}
 /* 程序名（2026-11-25 用户：“这里应该有应用名字 thinkcut 思刻”）：像 Mac 应用标题，IP 菜单在它右边，中间细分隔；窄窗口只留 ThinkCut */
@@ -304,9 +308,9 @@ setInterval(()=>{if(document.visibilityState==='visible'&&$('sheet').hidden)refr
 function setIP(ip){IP=ip;$('ipname').textContent=ip;document.title=ip+' · ThinkCut';LAST=store.get(lastKey());$('newtitle').placeholder='新项目归入「'+ip+'」，例如：卫生间防水到底刷多高'}
 async function ipMenu(){const r=await get('/api/ips').catch(()=>null);if(!r)return;if(r.current!==IP)setIP(r.current);
   $('ipbody').innerHTML=r.pinned?`<div class="cap">IP</div><button disabled><span class="ck">✓</span><span>${esc(r.current)}</span></button><div class="note">首页以 --root 方式打开，只显示这一个文件夹，不能切换 IP</div><hr><button data-bin="1"><span class="ck"></span><span>回收站…</span></button>`
-    :`<div class="cap">切换 IP</div>${r.ips.map(n=>`<button role="menuitemradio" aria-checked="${n===r.current}" data-ip="${esc(n)}"><span class="ck">${n===r.current?'✓':''}</span><span>${esc(n)}</span></button>`).join('')}<hr><button data-new="1"><span class="ck"></span><span>新建 IP…</span></button>${r.ips.some(n=>n!==r.default)?'<button data-del="1" class="red"><span class="ck"></span><span>删除 IP…</span></button>':''}<hr><button data-bin="1"><span class="ck"></span><span>回收站…</span></button>`;IPS=r}
+    :`<div class="cap">切换 IP</div>${r.ips.map(n=>`<button role="menuitemradio" aria-checked="${n===r.current}" data-ip="${esc(n)}"><span class="ck">${n===r.current?'✓':''}</span><span>${esc(n)}</span></button>`).join('')}<hr><button data-new="1"><span class="ck"></span><span>新建 IP…</span></button>${r.ips.some(n=>n!==r.default)?'<button data-del="1" class="red"><span class="ck"></span><span>删除 IP…</span></button>':''}<hr><button data-exp="1"><span class="ck"></span><span>我的经验…</span></button><button data-bin="1"><span class="ck"></span><span>回收站…</span></button>`;IPS=r}
 $('ippop').addEventListener('toggle',()=>{if($('ippop').open)ipMenu().then(()=>$('ipbody').querySelector('[aria-checked="true"]')?.focus())});
-$('ipbody').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;$('ippop').open=false;if(b.dataset.new)return askNewIP();if(b.dataset.del)return askDelIP();if(b.dataset.bin)return showBin();if(b.dataset.ip!==IP)switchIP(b.dataset.ip)};
+$('ipbody').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;$('ippop').open=false;if(b.dataset.new)return askNewIP();if(b.dataset.del)return askDelIP();if(b.dataset.bin)return showBin();if(b.dataset.exp)return showExp();if(b.dataset.ip!==IP)switchIP(b.dataset.ip)};
 $('ipbody').onkeydown=e=>{const b=[...$('ipbody').querySelectorAll('button:not(:disabled)')],i=b.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();b[(i+1)%b.length]?.focus()}else if(e.key==='ArrowUp'){e.preventDefault();b[(i-1+b.length)%b.length]?.focus()}};
 async function switchIP(name,msg){const r=await post('/api/ip',{name});if(!r.ok)return say('未能切换：'+r.error,1);
   $('toast').className='';setIP(r.ip);FILMS=[];ST={};SEL=null;loaded=false;$('main').innerHTML='';await refresh();say(msg||'当前显示「'+r.ip+'」的项目')}
@@ -332,6 +336,36 @@ function askDelIP(){const can=(IPS?.ips||[]).filter(n=>n!==IPS.default);if(!can.
     if(!r.ok){$('ipderr').hidden=false;$('ipderr').textContent=r.error;return}
     closeSheet();const moved=r.ip!==IP;setIP(r.ip);if(moved){FILMS=[];ST={};SEL=null;loaded=false;$('main').innerHTML=''}await refresh();
     say(`已将「${r.name}」移入回收站`+(moved?`，当前显示「${r.ip}」`:''),0,async()=>{const b=await post('/api/ip-undel',{to:r.to});if(!b.ok)return say('未能还原：'+b.error,1);say('「'+b.name+'」已还原')})}}
+// —— 我的经验（2026-11-30）：这个 IP 在复盘里采纳的经验，以后 AI 开工都照做；能改、停用、删除（能恢复）、导出给别人、导入别人的 ——
+let EXP=null,EXPED=null,EXPALL=false;
+async function showExp(){openSheet(`<div class="sh">${ICON_EDIT}<div style="flex:1;min-width:0"><h2>我的经验</h2><p class="muted" id="expnote">…</p>
+<div class="exptools"><label class="muted"><input type="checkbox" id="expall"> 显示停用和已删的</label><span style="flex:1"></span><button class="tbtn plain" id="expimp">导入…</button><button class="tbtn plain" id="expexp">导出</button><input type="file" id="expfile" accept=".md,.txt,text/markdown,text/plain" hidden></div>
+<div id="expl" class="binlist explist"><div class="none">…</div></div>
+<div class="expadd"><select id="expcat" class="field" aria-label="类别"></select><input id="exptx" class="field" maxlength="300" placeholder="自己加一条：一句能照做的规矩" aria-label="新经验"><button class="tbtn plain" id="expadd">加上</button></div><p id="experr" class="err" hidden></p></div></div>
+<div class="btns"><button class="tbtn plain go" id="no">关闭</button></div>`);
+  $('sheet').classList.add('wide');$('no').onclick=()=>{$('sheet').classList.remove('wide');closeSheet()};$('expall').onchange=e=>{EXPALL=e.target.checked;drawExp()};
+  $('expexp').onclick=async()=>{const r=await post('/api/exp/export',{ip:IP});if(!r.ok)return expErr(r.error);say('已导出（去掉了片名、来源和路径），在访达里：'+r.file.split('/').slice(-2).join('/'))};
+  $('expimp').onclick=()=>$('expfile').click();
+  $('expfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const text=await f.text();e.target.value='';const r=await post('/api/exp/import',{ip:IP,text,name:f.name.replace(/\.[^.]+$/,'')});
+    if(!r.ok)return expErr(r.error);say(`导入了 ${r.added} 条`+(r.skipped?`，${r.skipped} 条已经有了`:''));drawExp()};
+  const add=async()=>{const text=$('exptx').value.trim();if(!text)return;const r=await post('/api/exp/add',{ip:IP,text,cat:$('expcat').value});if(!r.ok)return expErr(r.error);$('exptx').value='';drawExp()};
+  $('expadd').onclick=add;$('exptx').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)add()});EXPED=null;await drawExp()}
+function expErr(m){const e=$('experr');if(e){e.hidden=false;e.textContent=human(m)}}
+async function drawExp(){const r=await get('/api/exp').catch(()=>null),el=$('expl');if(!el)return;
+  if(!r||!r.ok){el.innerHTML=`<div class="none">${esc(r?.error?human(r.error):'无法读取经验')}</div>`;return}EXP=r;$('experr').hidden=true;
+  const on=r.items.filter(x=>x.state==='启用').length;$('expnote').innerHTML=`IP「${esc(r.ip)}」启用 ${on} 条：AI 每次开工都照做，和规矩冲突时以这里为准。在项目审片台点“复盘”采纳的会记到这里。<br><span title="${esc(r.file)}">存在这个 IP 的配置档里（${esc(r.file.split('/').slice(-3).join('/'))}），程序更新不碰；换电脑把配置档整个带走就行。</span>`;
+  if(!$('expcat').options.length)$('expcat').innerHTML=r.cats.map(c=>`<option>${esc(c)}</option>`).join('');
+  const show=r.items.filter(x=>EXPALL||x.state==='启用');
+  const row=x=>{const ed=EXPED===x.id;return `<div class="it${x.state==='停用'?' off':x.state==='已删'?' del':''}" data-id="${esc(x.id)}"><div class="tx">${ed?`<textarea id="exped">${esc(x.text)}</textarea><select id="expedc">${r.cats.map(c=>`<option${c===x.cat?' selected':''}>${esc(c)}</option>`).join('')}</select>`:`<span>${esc(x.text)}</span>`}
+<small>${esc(x.id)} · ${esc(x.cat)}${x.state!=='启用'?' · '+esc(x.state):''}${x.src?' · 来源：'+esc(x.src):''}${x.checks.length?' · 回查：'+esc(x.checks[x.checks.length-1]):''}</small></div>`
+    +(ed?`<button class="tbtn primary" data-a="save">存</button><button class="tbtn plain" data-a="cancel">取消</button>`
+      :x.state==='已删'?`<button class="tbtn plain" data-a="restore">恢复</button>`
+      :`<button class="tbtn plain" data-a="edit">改</button><button class="tbtn plain" data-a="${x.state==='启用'?'off':'on'}">${x.state==='启用'?'停用':'启用'}</button><button class="tbtn plain red" data-a="del">删除</button>`)+'</div>'};
+  el.innerHTML=show.length?show.map(row).join(''):`<div class="none">${r.items.length?'没有启用的经验（勾上“显示停用和已删的”看全部）':'还没有经验：项目做完在审片台点“复盘”，采纳的会出现在这里；也可以在下面自己加一条'}</div>`;
+  el.onclick=async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const id=b.closest('.it').dataset.id,a=b.dataset.a;
+    if(a==='edit'){EXPED=id;await drawExp();$('exped')?.focus();return}if(a==='cancel'){EXPED=null;return drawExp()}
+    const q={ip:IP,id};if(a==='save'){q.text=$('exped').value;q.cat=$('expedc').value}else q.state={off:'停用',on:'启用',del:'已删',restore:'启用'}[a];
+    b.disabled=true;const res=await post('/api/exp/edit',q);if(!res.ok){b.disabled=false;return expErr(res.error)}EXPED=null;if(a==='del')say('已删除（勾上“显示停用和已删的”能恢复）');await drawExp()}}
 // —— 回收站：删掉的片子和 IP，点“还原”放回原处 ——
 const stamp=a=>`${+a.slice(4,6)}月${+a.slice(6,8)}日 ${a.slice(9,11)}:${a.slice(11,13)}`;
 async function showBin(){openSheet(`<div class="sh">${ICON_TRASH}<div style="flex:1;min-width:0"><h2>回收站</h2><p class="muted">已删除的项目和 IP 都在 NAS 回收站中，点“还原”放回原处。如需彻底清除，请在访达中打开回收站手动删除。</p>

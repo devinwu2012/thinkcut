@@ -85,12 +85,22 @@ def timeline_names(signature, meta=None):
     """(final, base, srt). mvp-v3: one readable main line per save; older packages keep their names."""
     if meta is None or meta.get('version') == 'mvp-v3':
         label = (meta or {}).get('timeline_label', '')
-        if meta is not None and not re.fullmatch(r'\d{4}-\d{4}_' + signature[:4], label):
+        if meta is not None and not re.fullmatch(r'\d{4}-\d{4}(\d{2})?|\d{4}-\d{4}_' + signature[:4], label):      # 2026-12-01 起不带哈希；老包带 _<签名前 4 位>
             raise ValueError('Invalid timeline label')
         final = NAME + '_主线_' + label
         return final, NAME + '_无字幕_' + signature, final + '.srt'
     base = NAME + '_紧剪_' + signature
     return base + '_含字幕', base + '_无字幕', base + '.srt'
+
+
+def main_label(deliveries, now=None):
+    """主线名里的时间：月日-时分（2026-12-01 用户：“尽量名字短一些”，去掉对用户没意义的哈希）。同一工程里已有交付包用了这个时间（同一分钟又存一版）就加上秒。"""
+    now = now or datetime.now(); label = now.strftime('%m%d-%H%M')
+    used = set()
+    for f in Path(deliveries).glob('*/delivery_manifest.json'):
+        try: used.add(json.loads(f.read_text(encoding='utf-8')).get('timeline_label', '').split('_')[0])
+        except (OSError, ValueError): pass
+    return now.strftime('%m%d-%H%M%S') if label in used else label
 
 
 def delivery_signature(checksums, builders, cuts, source, order=None):
@@ -214,7 +224,7 @@ def _prepare_locked():
         for name, data in snapshot.items():
             (staging / name).write_bytes(data)
         (staging / 'trial_keep_segments.json').write_text(json.dumps({**mapping, 'source_fps': [30000, 1001]}, ensure_ascii=False, indent=2), encoding='utf-8')
-        label = datetime.now().strftime('%m%d-%H%M') + '_' + signature[:4]
+        label = main_label(package.parent)
         timeline_name, base_timeline, srt_name = timeline_names(signature, {'version': 'mvp-v3', 'timeline_label': label})
         (staging / 'tight_manifest.json').write_text(json.dumps({'timeline_name': base_timeline}, ensure_ascii=False), encoding='utf-8')
         node = shutil.which('node')

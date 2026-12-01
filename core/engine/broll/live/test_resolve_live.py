@@ -73,7 +73,7 @@ class LiveTests(unittest.TestCase):
         def snap():
             nonlocal calls
             calls+=1
-            if calls==7:self.t.items[0].SetClipColor('Red')
+            if calls==2:self.t.items[0].SetClipColor('Red')      # 2026-11-30 每处只读回一次：第 2 次读回就是第一处放完时，用户这时改了片子要拦下
             return orig()
         with patch.object(self.io,'snapshot',side_effect=snap),self.assertRaises(RuntimeError):self.write(p)
         self.assertEqual(self.t.items[0].GetClipColor(),'Red')
@@ -95,6 +95,39 @@ class LiveTests(unittest.TestCase):
         self.r.manager.change_folder=True
         with self.assertRaisesRegex(RuntimeError,'文件夹'):self.io.save_reopen()
         self.assertEqual(self.r.manager.loaded,0)
+    def test_save_reopen_retries_when_first_load_fails(self):
+        # 2026-11-30 261114：达芬奇刚关完工程，第一次 LoadProject 常拿不到；以前只试一次，没开成就停在空的 Untitled Project
+        m=self.r.manager;real=m.LoadProject;tries=[]
+        def flaky(name):
+            tries.append(name)
+            return None if len(tries)==1 else real(name)
+        m.LoadProject=flaky
+        self.io.save_reopen()
+        self.assertEqual(len(tries),2);self.assertIs(m.current,self.p)
+    def test_write_whose_reopen_never_works_says_so_plainly(self):
+        # 一直重开不了：报清楚“工程关着、请手动打开”，不再报 'NoneType' object is not callable、也不在关掉的工程上乱回滚
+        m=self.r.manager;m.LoadProject=lambda name:None
+        with self.assertRaises(RuntimeError) as got:self.write()
+        self.assertIn('手动打开',str(got.exception));self.assertNotIn('NoneType',str(got.exception))
+    def test_high_fps_source_in_point_rounding_is_accepted(self):
+        # 2026-11-30 261114：60 帧手机原片直接引用，达芬奇按时间线帧记入点，读回的源帧号差一点取整（不到一个时间线帧），以前整批回滚
+        m=self.p.pool.find('/media/product.mov');m.props['FPS']='60.000';pool=self.p.pool;real=pool.AppendToTimeline
+        def converting(rows):
+            r=dict(rows[0]);ratio=60/29.97;n=r['endFrame']-r['startFrame'];r['endFrame']=r['startFrame']+int(n/ratio)
+            got=real([r]);got[0].row['source_start']=rows[0]['startFrame']-1;return got
+        pool.AppendToTimeline=converting
+        item=self.io.append_clip(m,'video',2,100,1930,80);self.assertEqual(item.GetSourceStartFrame(),1929)
+        def far(rows):
+            got=converting(rows);got[0].row['source_start']=rows[0]['startFrame']//2;return got
+        pool.AppendToTimeline=far
+        with self.assertRaisesRegex(RuntimeError,'源帧率÷时间线帧率'):self.io.append_clip(m,'video',2,300,1930,80)
+    def test_each_spot_reads_the_timeline_back_once(self):
+        # 2026-11-30 提速：41 处写入以前每处整条读 4 遍；现在每处 1 遍（另加开头、保存重开后的核对）
+        orig=self.io.snapshot;calls=[]
+        def snap():
+            calls.append(1);return orig()
+        with patch.object(self.io,'snapshot',side_effect=snap):out=self.write(self.plan((100,200)))
+        self.assertTrue(out['applied']);self.assertLessEqual(len(calls),2+4)      # 以前是 2×4+4
     def test_delete_only_exact_equal_name_color_zoom_offset_enabled_volume(self):
         out=self.write();book=out['ledger'];state=book['spots']['B0']['placement'];item=next(i for i in self.t.items if i.GetUniqueId()==state['id'])
         original=deepcopy(item.row)

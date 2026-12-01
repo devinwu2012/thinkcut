@@ -104,6 +104,21 @@ def preset(name=None):
         return preset(read(config)["default_preset"])
     return read(ROOT / "assets/blue.json")
 
+LEGACY_CARET = ("caret", "caret_width_ratio", "caret_height_ratio")
+
+
+def legacy_caret_note(project):
+    """project.json 的 style 里留着旧外观的播放头覆盖（蓝色 caret、细 caret）时给一句提醒（2026-11-30 261114：
+    新外观里 caret 是正在播那一章的圆点颜色，后台 AI 把下午旧外观“去掉播放键”的蓝 caret 又抄回来，圆点变蓝，新外观被改回去）。没有就空串。"""
+    style = project.get("style") or {}
+    keys = [k for k in LEGACY_CARET if k in style]
+    if not keys:
+        return ""
+    return ("提醒：project.json 的 style 里写着 " + "、".join(f"{k}={style[k]}" for k in keys) +
+            "——这是旧外观为了去掉播放键加的覆盖。新外观（2026-11-30）里 caret 是正在播那一章圆点的颜色，写了会把新外观改掉；"
+            "用户没在反馈记录里明说要这样，就把这几项从 style 里删掉再出条。")
+
+
 def validate(project, base):
     if project.get("schema_version") != 1:
         raise ValueError("不支持的项目版本")
@@ -154,6 +169,13 @@ def validate(project, base):
             raise ValueError(f"非法布局比例：{key}")
     if style["title_ratio"] <= style["question_ratio"]:
         raise ValueError("第一行字号必须大于第二行")
+    if style["layout"] not in ("focus", "proportional"):
+        raise ValueError(f"layout 只能是 focus（正在讲的那章放大）或 proportional（按时长等比例），现在是 {style['layout']!r}")
+    if style["segment"] not in ("fill", "text", "duration", "mix"):
+        raise ValueError(f"segment 只能是 fill（正在讲的章占约 focus_ratio）、text（段长跟字走）、duration（段长按时长）或 mix（字宽＋按时长分剩下的），现在是 {style['segment']!r}")
+    for key, low, high in (("segment_min_chars", 0, 10), ("focus_scale", 1, 3), ("focus_near_scale", 1, 3), ("focus_min_chars", 0, 10), ("focus_seconds", 0, 3)):
+        if not isinstance(style[key], (int, float)) or isinstance(style[key], bool) or not low <= style[key] <= high:
+            raise ValueError(f"{key} 必须在 {low} 到 {high} 之间")
     def frame(t):
         return math.floor(Fraction(str(t)) * fps + Fraction(1, 2))
     first, last = frame(start), frame(end)
@@ -205,7 +227,14 @@ def validate(project, base):
         bar(style, w, unit, last-first, chapters)
         font = round(unit*style["label_ratio"])
         smin, pad = style["label_squeeze_min"], squeeze_pad(unit)
+        focus = style["layout"] == "focus"
+        if focus:      # 聚焦放大：检查的是这一章正在讲、放大到位时的宽度和字号（别的时候字被压窄或裁掉也不出界）
+            for i, c in enumerate(chapters):
+                widths, fonts, *spaces = focus_target(style, w, unit, chapters, i)
+                c["x"], c["w"] = place(style, w, unit, widths, i, *spaces)[i]
+                c["font"] = round(fonts[i])
         for n, c in enumerate(chapters, 1):
+            font = c.get("font", font)
             c["max_chars"] = max(0, int(c["w"] // font))
             c["squeeze"] = 1.0
             wide = label_width(c["label"], font) if c["label"] else 0      # 空标签不占宽度，极短的段也能写
@@ -267,6 +296,126 @@ def bar(style, w, unit, count, chapters):
         c["w"] = max(0, edges[i+1] - (gap//2 if i < len(chapters)-1 else 0) - c["x"])      # 比段间小缝还窄的段宽度记 0
     return margin, tw, gap, edges
 
+# ---- 聚焦放大（2026-11-30 用户：“到这个时间段的时间线的时候，就给它放大一些，然后把它整体的文字也放大一些”）----
+# style 的 layout：focus＝正在讲的那章占约 focus_ratio 的宽、字放大 focus_scale 倍，相邻两章字 focus_near_scale 倍，其它章按时长分剩下的宽、
+# 每章至少 focus_min_chars 个字宽；换章时宽度和字号用 focus_seconds 秒 ease-out 过渡。proportional＝老的按时长等比例（不写 layout 就是它，老项目不变）。
+def focus_target(style, w, unit, chapters, now):
+    """第 now 章正在讲、放大到位时每章的宽度（浮点，不含段间小缝）和字号（浮点）。
+    别的章至少给到“标签压窄到下限能放下”的宽（不少于 focus_min_chars 个字宽）；地方不够时先让正在讲的章让出一些（不少于它的标签不压窄的宽），
+    还不够才把别的章按比例缩、字被裁。"""
+    margin = round(w*style["margin_ratio"])
+    gap, n = max(2, round(unit*style["label_gap_ratio"])), len(chapters)
+    avail = w - 2*margin - gap*(n-1)
+    font, pad, smin = round(unit*style["label_ratio"]), squeeze_pad(unit), style["label_squeeze_min"]
+    fonts = [font*(style["focus_scale"] if i == now else style["focus_near_scale"] if abs(i-now) == 1 else 1) for i in range(n)]
+    d = [c["frame_end"]-c["frame_start"] for c in chapters]
+    if style["segment"] != "fill":
+        return segment_target(style, avail, fonts, d, chapters, now, pad)
+    mins = [0.0 if i == now else max(fonts[i]*style["focus_min_chars"], label_width(c["label"], fonts[i])*smin+pad if c["label"] else 0)
+            for i, c in enumerate(chapters)]
+    need = label_width(chapters[now]["label"], fonts[now])+pad if chapters[now]["label"] else 0
+    focus = max(style["focus_ratio"]*avail, avail*d[now]/sum(d))      # 本来就长过 42% 的章不缩
+    if focus+sum(mins) > avail:
+        focus = max(avail-sum(mins), min(focus, need))
+    if focus+sum(mins) > avail:
+        mins = [m*(avail-focus)/sum(mins) for m in mins]
+    widths = [0.0]*n
+    widths[now] = focus
+    left, free = avail-focus, [i for i in range(n) if i != now]
+    while free:      # 按时长分剩下的；分到不足最小宽度的给最小宽度，其余再按时长分
+        share = sum(d[i] for i in free)
+        small = [i for i in free if left*d[i]/share < mins[i]]
+        if not small:
+            for i in free:
+                widths[i] = left*d[i]/share
+            left = 0
+            break
+        for i in small:
+            widths[i] = mins[i]
+            left -= mins[i]
+            free.remove(i)
+    widths[now] += left      # 别的章都只拿到最小宽度时，剩的给正在讲的
+    return widths, fonts
+
+# segment：聚焦放大时每章那段进度条多长（2026-12-01 用户看 261114：“底下对应的时间线我觉得跟文字一样长……要不然观众看不出来每个章节时间长短的区别”）。
+# fill＝老样子（正在讲的占约 focus_ratio，别的按时长分剩下的）；text＝段长跟字走（字宽，短字至少 segment_min_chars 个字宽，多出来的地方匀进段间空隙）；
+# duration＝段长按时长（正在讲的章按 focus_scale 倍时长算、相邻 focus_near_scale 倍），最短不短于字宽；mix＝字宽＋剩下的地方按时长分。
+def segment_target(style, avail, fonts, d, chapters, now, pad):
+    n = len(chapters)
+    short = style["segment_min_chars"] if style["segment"] == "text" else 0      # 只有 text 给短字多留一点；duration、mix 的下限就是字宽，好把地方让给时长
+    text = [max(label_width(c["label"], fonts[i])+pad, fonts[i]*short) if c["label"] else fonts[i] for i, c in enumerate(chapters)]
+    weight = [d[i]*(style["focus_scale"] if i == now else style["focus_near_scale"] if abs(i-now) == 1 else 1) for i in range(n)]
+    if sum(text) >= avail:      # 字宽加起来都放不下：按字宽比例缩（字压窄，压到下限裁掉），空隙不加
+        return [t*avail/sum(text) for t in text], fonts, [0.0]*(n-1)
+    left = avail-sum(text)
+    if style["segment"] == "text":
+        return text, fonts, [left/(n-1)]*(n-1) if n > 1 else []
+    if style["segment"] == "mix":
+        return [t+left*weight[i]/sum(weight) for i, t in enumerate(text)], fonts, [0.0]*(n-1)
+    widths, left, free = [0.0]*n, avail, list(range(n))      # duration：按时长分，分到比字宽短的给字宽，其余再按时长分
+    while free:
+        share = sum(weight[i] for i in free)
+        small = [i for i in free if left*weight[i]/share < text[i]]
+        if not small:
+            for i in free:
+                widths[i] = left*weight[i]/share
+            break
+        for i in small:
+            widths[i] = text[i]
+            left -= text[i]
+            free.remove(i)
+    return widths, fonts, [0.0]*(n-1)
+
+def place(style, w, unit, widths, now, spaces=None):
+    """把每章宽度（浮点）排成整数像素的 (x, 宽)：每章宽度各自四舍五入（宽度跟着浮点单调变，过渡时不抖 1 像素），
+    零头归正在讲的那章；最后一章右沿正好在条尾。"""
+    margin = round(w*style["margin_ratio"])
+    gap = max(2, round(unit*style["label_gap_ratio"]))
+    ints = [round(x) for x in widths]
+    more = [round(x) for x in spaces] if spaces else [0]*(len(widths)-1)      # segment=text 时段间多出来的空隙（浮点，各自四舍五入）
+    ints[now] += w - 2*margin - gap*(len(widths)-1) - sum(ints) - sum(more)
+    out, x = [], margin
+    for i, wd in enumerate(ints):
+        out.append((x, max(0, wd)))
+        x += wd + gap + (more[i] if i < len(more) else 0)
+    return out
+
+def ease(k):
+    return 1-(1-k)**3      # ease-out：先快后慢
+
+def focus_pieces(spec):
+    """聚焦放大的整条时间安排：[{a, b, now, segs: [(x, 宽)], fonts: [整数字号]}]，a..b-1 帧画面不变。
+    每章稳定期一段；换章后的 focus_seconds 秒逐帧一段（宽度、字号从上一帧的样子按 ease-out 走到这章放大到位）。章比过渡还短时下一章从半路接着走。"""
+    s, w, u, chs = spec["style"], spec["width"], spec["unit"], spec["chapters"]
+    T = max(1, round(s["focus_seconds"]*float(Fraction(spec["fps"]))))
+    pieces, prev = [], None
+    def add(a, b, now, state):
+        pieces.append(dict(a=a, b=b, now=now, segs=place(s, w, u, state[0], now, state[2] if len(state) > 2 else None), fonts=[round(f) for f in state[1]]))
+    for i, c in enumerate(chs):
+        target = focus_target(s, w, u, chs, i)
+        a, b = c["frame_start"], c["frame_end"]
+        if prev is not None:
+            for f in range(a, min(b, a+T)):
+                k = ease((f-a+1)/T)
+                state = target if k >= 1 else tuple([p+(q-p)*k for p, q in zip(prev[j], target[j])] for j in range(len(target)))      # 最后一帧直接用到位的样子，免得浮点误差差 1 像素
+                add(f, f+1, i, state)
+            a, prev = min(b, a+T), (state if b < c["frame_start"]+T else target)
+        if a < b:
+            add(a, b, i, target)
+            prev = target
+    return pieces
+
+def focus_head(spec, piece, f):
+    """聚焦放大时第 f 帧的进度头 x（整数）：正在讲那章从左头走到右头，第一帧在左头、最后一帧在右头。返回 (进度头, 圆点贴图左上角 x 偏移)。"""
+    s, u = spec["style"], spec["unit"]
+    c = spec["chapters"][piece["now"]]
+    x, wd = piece["segs"][piece["now"]]
+    d = dot_size(s, u)
+    off = d//2 + max(2, round(d*0.25))
+    n = c["frame_end"]-c["frame_start"]-1
+    dot = math.floor((x-off) + wd*(f-c["frame_start"])/n + 0.5) if n > 0 else x+wd-off      # 和 overlay 表达式同一个算式，逐位一致
+    return dot+off, off
+
 def dot_size(style, u):
     """进度头小圆点的直径（比进度条粗，盖住进度的方头）。"""
     th = max(2, round(u*style["track_height_ratio"]))
@@ -274,12 +423,18 @@ def dot_size(style, u):
 
 def content_height(style, u):
     """短标签样式内容的总高：一行标签＋标签和条之间的空＋条的一半＋圆点的一半（圆点上下都比条凸出来）。"""
-    font, th = round(u*style["label_ratio"]), max(2, round(u*style["track_height_ratio"]))
+    font, th = biggest_font(style, u), max(2, round(u*style["track_height_ratio"]))
     return math.ceil(font*LABEL_LINE) + round(u*style["label_bar_gap_ratio"]) + th//2 + math.ceil(dot_size(style, u)/2)
 
-def rise(style, u, nh):
-    """短标签样式的纵向位置（2026-11-30 新样式：标签在上、进度条在下，整体上下居中）。返回 (进度条顶 y, 标签顶 y)。"""
+def biggest_font(style, u):
+    """标签最大的字号：等比例时就是 label_ratio 的字号，聚焦放大时是放大后的字号（高度按它留）。"""
     font = round(u*style["label_ratio"])
+    return round(font*style["focus_scale"]) if style.get("layout") == "focus" else font
+
+def rise(style, u, nh):
+    """短标签样式的纵向位置（2026-11-30 新样式：标签在上、进度条在下，整体上下居中）。返回 (进度条顶 y, 标签顶 y)。
+    聚焦放大时标签顶是最大那个字的顶；各章字号不同，每个标签的底都贴在条上方同一处。"""
+    font = biggest_font(style, u)
     label_top = max(0, (nh - content_height(style, u))//2)
     return label_top + math.ceil(font*LABEL_LINE) + round(u*style["label_bar_gap_ratio"]), label_top
 
@@ -478,6 +633,24 @@ def pngs(spec, out):
                           "pad": squeeze_pad(u), "squeeze_min": s["label_squeeze_min"],
                           "shadow": {"alpha": s["shadow_alpha"], "blur": max(1, round(u*s["shadow_blur_ratio"])), "dy": max(1, round(u*s["shadow_offset_ratio"]))}}
             row["labels"] = [{"text": c["label"], "x": c["x"], "w": c["w"], "state": state(i)} for i, c in enumerate(spec["chapters"])]
+        if s["layout"] == "focus":      # 聚焦放大：一张图管一段画面不变的帧（每章稳定期一张，换章过渡逐帧一张），不再按板块出图
+            gap = round(u*s["label_bar_gap_ratio"])
+            spec["pieces"] = focus_pieces(spec)
+            last = {}
+            images = []
+            for k, p in enumerate(spec["pieces"], 1):
+                c = spec["chapters"][p["now"]]
+                slug = re.sub(r"[^\w\u3400-\u9fff-]+", "_", c["label"] or c["title"])[:24]
+                p["image"] = last[c["chapter"]] = f"{k:03}_帧{p['a']}_{slug}.png"
+                state = lambda i: "past" if i < p["now"] else "current" if i == p["now"] else "future"
+                bar_ = dict(rows[0]["bar"], segments=[{"x": x, "w": wd, "state": state(i)} for i, (x, wd) in enumerate(p["segs"])])
+                labels = [{"text": c2["label"], "x": x, "w": wd, "state": state(i), "font": f, "line": math.ceil(f*LABEL_LINE),
+                           "top": ty-gap-math.ceil(f*LABEL_LINE), "clip": True}
+                          for i, (c2, (x, wd), f) in enumerate(zip(spec["chapters"], p["segs"], p["fonts"]))]
+                images.append({"png": str(out / p["image"]), "bar": bar_, "labels": labels})
+            for row in spec["rows"]:      # timeline.json 里每个板块记它那章最后一张图（稳定期那张）
+                row["image"] = last[row["chapter"]]
+            rows = images
     render = {"width": spec["width"], "height": spec["height"], "style": spec["style"], "rows": rows}
     write(out / "render-spec.json", render)
     if sys.platform == "darwin" and shutil.which("swift") and not spec["style"].get("font_title_path"):
@@ -505,18 +678,23 @@ def pngs(spec, out):
                     if seg["state"] == "current":
                         draw.ellipse([seg["x"], by, seg["x"]+bh-1, by+bh-1], fill=s["caret"])
                 for item in row["labels"]:
-                    field = "title" if item["state"] == "current" else "question"
-                    font = ImageFont.truetype(s[f"font_{field}_path"], row["bar"]["font"], index=s.get(f"font_{field}_index", 0))
-                    box = draw.textbbox((0, 0), item["text"], font=font, anchor="lt")
                     bar = row["bar"]
+                    size, top, line = item.get("font", bar["font"]), item.get("top", bar["label_top"]), item.get("line", bar["line"])      # 聚焦放大时每个标签字号、位置各不同
+                    if not item["text"] or (item.get("clip") and item["w"] <= 0):
+                        continue
+                    field = "title" if item["state"] == "current" else "question"
+                    font = ImageFont.truetype(s[f"font_{field}_path"], size, index=s.get(f"font_{field}_index", 0))
+                    box = draw.textbbox((0, 0), item["text"], font=font, anchor="lt")
                     k = 1.0 if box[2] <= item["w"] else (item["w"]-bar["pad"]) / box[2]      # 放不下就横向压窄（字高不变），压到下限还放不下才报错
-                    if k < bar["squeeze_min"] or box[3] > bar["line"] or bar["label_top"]+bar["line"] > h:
+                    if item.get("clip") and k < bar["squeeze_min"]:
+                        k = bar["squeeze_min"]      # 聚焦放大时没轮到的章太窄：压到下限后超出这一段的部分裁掉
+                    elif k < bar["squeeze_min"] or box[3] > line or top+line > h:
                         raise ValueError("短标签超宽（压窄到下限也放不下）或导航高度不足：" + item["text"])
                     color = s["label_dim" if item["state"] == "future" else "foreground"]
-                    if k == 1.0 and not bar["shadow"]["alpha"]:
-                        draw.text((item["x"], bar["label_top"]), item["text"], font=font, fill=color, anchor="lt")
+                    if k == 1.0 and not bar["shadow"]["alpha"] and not item.get("clip"):
+                        draw.text((item["x"], top), item["text"], font=font, fill=color, anchor="lt")
                         continue
-                    layer = Image.new("RGBA", (box[2]+8, bar["line"]+bar["shadow"]["blur"]*4), (0, 0, 0, 0))      # 单独画一层：先暗影后字，再压窄、叠上去
+                    layer = Image.new("RGBA", (box[2]+8, line+bar["shadow"]["blur"]*4), (0, 0, 0, 0))      # 单独画一层：先暗影后字，再压窄、叠上去
                     if bar["shadow"]["alpha"]:
                         shade = Image.new("RGBA", layer.size, (0, 0, 0, 0))
                         ImageDraw.Draw(shade).text((4, bar["shadow"]["blur"]*2+bar["shadow"]["dy"]), item["text"], font=font, fill=(0, 0, 0, round(255*bar["shadow"]["alpha"])), anchor="lt")
@@ -524,10 +702,12 @@ def pngs(spec, out):
                     ImageDraw.Draw(layer).text((4, bar["shadow"]["blur"]*2), item["text"], font=font, fill=color, anchor="lt")
                     if k < 1.0:
                         layer = layer.resize((max(1, round(layer.width*k)), layer.height), Image.LANCZOS)
+                    if item.get("clip"):
+                        layer = layer.crop((0, 0, min(layer.width, item["w"]+4), layer.height))
                     if translucent:
-                        img.alpha_composite(layer, (item["x"]-4, bar["label_top"]-bar["shadow"]["blur"]*2))
+                        img.alpha_composite(layer, (item["x"]-4, top-bar["shadow"]["blur"]*2))
                     else:
-                        img.paste(layer, (item["x"]-4, bar["label_top"]-bar["shadow"]["blur"]*2), layer)
+                        img.paste(layer, (item["x"]-4, top-bar["shadow"]["blur"]*2), layer)
             for field in () if spec["chapters"] else ("title", "question"):
                 if not row[field]:
                     continue
@@ -570,11 +750,12 @@ def render(project_path, output, ffmpeg=None):
     fps = float(Fraction(spec["fps"]))
     lines = ["ffconcat version 1.0"]
     # Generated ASCII aliases avoid concat quoting issues with user text and paths.
-    for row in spec["rows"]:
-        alias = f"frame-{row['index']:03}.png"
-        shutil.copyfile(out / row["image"], out / alias)
-        lines.extend([f"file '{alias}'", f"option framerate {spec['fps']}", f"duration {(row['frame_end']-row['frame_start'])/fps:.12f}"])
-    lines.append(f"file 'frame-{spec['rows'][-1]['index']:03}.png'")
+    pieces = spec.get("pieces") or [dict(a=r["frame_start"], b=r["frame_end"], image=r["image"]) for r in spec["rows"]]      # 聚焦放大时按画面不变的段，等比例时按板块
+    for k, piece in enumerate(pieces, 1):
+        alias = f"frame-{k:03}.png"
+        shutil.copyfile(out / piece["image"], out / alias)
+        lines.extend([f"file '{alias}'", f"option framerate {spec['fps']}", f"duration {(piece['b']-piece['a'])/fps:.12f}"])
+    lines.append(f"file 'frame-{len(pieces):03}.png'")
     lines.append(f"option framerate {spec['fps']}")
     (out / "frames.txt").write_text("\n".join(lines), encoding="utf-8")
     s, w, h, count = spec["style"], spec["width"], spec["height"], spec["frames"]
@@ -599,11 +780,18 @@ def render(project_path, output, ffmpeg=None):
         ty, th = rise(s, u, h)[0], max(2, round(u*s["track_height_ratio"]))
         margin, tw, gap, edges = bar(s, w, u, count, spec["chapters"])
         cmds, last_cmd = [], None
+        focus = spec.get("pieces")
+        at = {f: p for p in focus for f in range(p["a"], p["b"])} if focus else None
         for f in range(count):      # 每帧算进度头在哪；只在 x、宽有变化时发命令
-            head = round(margin + tw*f/(count-1))
-            c = next(c for c in spec["chapters"] if c["frame_start"] <= f < c["frame_end"] or c is spec["chapters"][-1])
-            x0 = c["x"] + th//2      # 左头的红圆头已画在图里，矩形从圆心接着画，右头被小圆点盖住
-            fw = min(head, c["x"]+c["w"]) - x0
+            if focus:      # 聚焦放大：正在讲那章当前的位置和宽度按这一帧所在的段取
+                p = at[f]
+                cx, cw = p["segs"][p["now"]]
+                head = focus_head(spec, p, f)[0]
+            else:
+                c = next(c for c in spec["chapters"] if c["frame_start"] <= f < c["frame_end"] or c is spec["chapters"][-1])
+                cx, cw, head = c["x"], c["w"], round(margin + tw*f/(count-1))
+            x0 = cx + th//2      # 左头的红圆头已画在图里，矩形从圆心接着画，右头被小圆点盖住
+            fw = min(head, cx+cw) - x0
             cmd = (x0, fw) if fw > 0 else (-th-10, 1)      # drawbox 的宽写 0 会变成整幅宽，没进度时挪到画外
             if cmd != last_cmd:
                 cmds.append(f"{f/fps:.12f} drawbox@progress x {cmd[0]}, drawbox@progress w {cmd[1]};")
@@ -614,10 +802,24 @@ def render(project_path, output, ffmpeg=None):
         if ty+th//2-d//2-g < 0:
             raise ValueError("进度头小圆点放不下：导航高度不够")
         # 帧号用 round(t×帧率) 算，不用 overlay 的 n：ffmpeg 9 里 n 从 1 数起，圆点会领先一帧；+0.5 让 overlay 取整变成四舍五入
-        place = f"overlay=format=rgb:x='{margin-d//2-g}+{tw}*round(t*{spec['fps']})/{count-1}+0.5':y={ty+th//2-d//2-g}"
+        if focus:      # 聚焦放大：圆点 x 按段分段写成一个表达式（每帧只有一项不为 0），和红色进度用同一个算式（focus_head）
+            terms = []
+            for p in focus:
+                c, (cx, cw) = spec["chapters"][p["now"]], p["segs"][p["now"]]
+                n, off = c["frame_end"]-c["frame_start"]-1, focus_head(spec, p, p["a"])[1]
+                if p["b"]-p["a"] == 1 or n <= 0:
+                    terms += [f"eq(ld(0),{f})*{focus_head(spec, p, f)[0]-off}" for f in range(p["a"], p["b"])]
+                else:
+                    terms.append(f"between(ld(0),{p['a']},{p['b']-1})*floor({cx-off}+{cw}*(ld(0)-{c['frame_start']})/{n}+0.5)")
+            def total(t):      # 两两加括号求和：ffmpeg 表达式一长串 a+b+c… 超过约 100 项会报错，平衡成树就只有 log 层
+                return t[0] if len(t) == 1 else f"({total(t[:len(t)//2])}+{total(t[len(t)//2:])})"
+            dot_x = f"st(0,round(t*{spec['fps']}));" + total(terms)
+        else:
+            dot_x = f"{margin-d//2-g}+{tw}*round(t*{spec['fps']})/{count-1}+0.5"
+        overlay_ = f"overlay=format=rgb:x='{dot_x}':y={ty+th//2-d//2-g}"
         disc(out / "dot.png", d, g, s["dot"])
         extra = ["-loop", "1", "-framerate", spec["fps"], "-i", "dot.png"]
-        graph = "[0:v]" + ",".join(filters) + f"[base];[base][1:v]{place},format={'yuva444p10le' if alpha else 'yuv420p'}[v]"
+        graph = "[0:v]" + ",".join(filters) + f"[base];[base][1:v]{overlay_},format={'yuva444p10le' if alpha else 'yuv420p'}[v]"
         (out / "filters.txt").write_text(graph, encoding="utf-8")
         graph_args = ["-filter_complex", graph, "-map", "[v]"]
     else:
@@ -750,6 +952,16 @@ def merge_subtitles(manifest_path, output):
     return {"output": str(output), "entries": len(entries), "duration": cursor / rate}
 
 
+def render_slot(what):
+    """后台 AI 里出导航条过渲染闸门（THINKCUT_RENDER_GATE 指着 bin/render_gate.py，2026-12-01 子任务并行）；别处什么也不做。"""
+    import contextlib
+    import importlib.util
+    g = os.environ.get("THINKCUT_RENDER_GATE")
+    if not g or not Path(g).is_file(): return contextlib.nullcontext()
+    spec = importlib.util.spec_from_file_location("render_gate", g); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m.slot(what)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -777,13 +989,18 @@ def main():
     elif args.command == "probe":
         print(json.dumps(probe(args.video, args.ffprobe), ensure_ascii=False, indent=2))
     elif args.command == "validate":
-        print(json.dumps(validate(read(args.project), Path(args.project).resolve().parent), ensure_ascii=False, indent=2))
+        project = read(args.project)
+        note = legacy_caret_note(project)
+        if note: print(note, file=sys.stderr)
+        print(json.dumps(validate(project, Path(args.project).resolve().parent), ensure_ascii=False, indent=2))
     elif args.command == "outline":
         print(json.dumps(outline(args.project), ensure_ascii=False, indent=2))
     elif args.command == "confirm":
         print(json.dumps(confirm(args.project), ensure_ascii=False, indent=2))
     elif args.command == "render":
-        render(args.project, args.output, args.ffmpeg)
+        note = legacy_caret_note(read(args.project))
+        if note: print(note, file=sys.stderr)
+        with render_slot('导航条 render'): render(args.project, args.output, args.ffmpeg)
     elif args.command == "preset-show":
         print(json.dumps(preset(args.name), ensure_ascii=False, indent=2))
     else:

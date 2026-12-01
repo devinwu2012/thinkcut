@@ -224,4 +224,18 @@ class PlanRuleTests(unittest.TestCase):
    self.assertEqual(len(forced['sound_rules']['violations']),1)                                   # 放行也保留违规记录
   p['effects'][0]['sounds'][0]['event']='';self.assertTrue(validate(p))
 
+
+
+class ShortNameTests(unittest.TestCase):
+    """派生线（审片_、B-roll历史_/审核_）里的原线简称（2026-12-01 用户：“时间线起名字……尽量名字短一些”）。"""
+    def test_short_name(self):
+        from engine.fx.resolve_io import short_name
+        self.assertEqual(short_name('v4_主线_1201-2111'), 'v4')
+        self.assertEqual(short_name('v4_主线_1130-2111_4088'), 'v4')
+        self.assertEqual(short_name('v4_审核_1201-2111'), 'v4_审核')
+        for n in ('main', '我自己的线', 'v4_审核线_导航新外观_1130'): self.assertEqual(short_name(n), n)
+        import re
+        self.assertTrue(re.search(r'^审片_.+_\d{4}', '审片_' + short_name('v4_主线_1201-2111') + '_1201-2130'))   # 收时间线照样认得（davinci_timelines.DERIVED）
+
+
 if __name__=='__main__':unittest.main()

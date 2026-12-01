@@ -60,6 +60,20 @@ def swift_widths(texts, size):
         out = subprocess.run(["swift", str(script), style["font_title"], style["font_question"], *texts], capture_output=True, text=True, check=True).stdout
     return [tuple(map(float, line.split())) for line in out.splitlines()]
 
+CHAPTERS_261114 = [("这套房", 0), ("电视墙", 65), ("吊顶", 120), ("基材", 155), ("隔音", 203), ("卫生间", 280), ("网络智能", 345), ("灯光", 432), ("总结", 472)]
+
+def nine_chapters(root, width=2160, height=2880, layout="focus", end=531, segment=None):
+    """261114 那 9 章的假字幕项目（每 5 秒一句）；end 小于 531 时按比例缩短，渲染测试用。"""
+    k = end / 531
+    srt = root / "nine.srt"
+    clock = lambda t: f"{int(t)//3600:02}:{int(t)//60%60:02}:{int(t)%60:02},{round(t%1*1000):03}"
+    srt.write_text("\n\n".join(f"{i+1}\n{clock(t*k)} --> {clock((t+4)*k)}\n第{i+1}句" for i, t in enumerate(range(0, 527, 5))) + "\n", encoding="utf-8")
+    segs = [dict(chapter=f"c{i+1}", title=l, label=l, question="", start=round(a*k, 3), end=round(CHAPTERS_261114[i+1][1]*k, 3) if i < 8 else end)
+            for i, (l, a) in enumerate(CHAPTERS_261114)]
+    return {"schema_version": 1, "source": {"subtitles": "nine.srt", "sha256": nav.digest(srt)},
+            "target": {"width": width, "height": height, "nav_height": 224, "fps": "30"}, "duration": end, "coverage": [0, end],
+            "style": ({"layout": layout} if layout else {}) | ({"segment": segment} if segment else {}), "segments": segs}
+
 class Checks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -68,6 +82,12 @@ class Checks(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_legacy_caret_override_is_flagged(self):
+        # 2026-11-30 261114：旧外观“去掉播放键”的蓝 caret 被抄回新外观，圆点变蓝；validate／render 要提醒
+        self.assertIn("旧外观", nav.legacy_caret_note({"style": {"caret": "#64A9E8", "caret_height_ratio": 0.0055}}))
+        self.assertEqual(nav.legacy_caret_note({"style": {"background_mode": "dim"}}), "")
+        self.assertEqual(nav.legacy_caret_note({}), "")
 
     def test_render_to_file_path(self):
         # 2026-11-21 新9：第二个参数写成 .mov/.mp4 时出的就是这个文件，不建同名文件夹
@@ -238,6 +258,105 @@ class Checks(unittest.TestCase):
         low = copy.deepcopy(self.p); low["target"]["nav_height"] = 100
         with self.assertRaisesRegex(ValueError, "导航高度不够"):
             nav.validate(low, self.root)
+
+    def test_focus_current_chapter_is_about_42_percent(self):
+        # segment=fill（2026-12-01 起不是默认，默认 duration）。2026-11-30 用户：正在讲的那章放大。16:9 地方宽，每章都正好 42%；3:4 九章挤，让出一点但不少于 38%，字号 1.8 倍、相邻 1.1 倍
+        for width, height, low in ((3840, 2160, 0.419), (2160, 2880, 0.38)):
+            spec = nav.validate(nine_chapters(self.root, width, height, segment="fill"), self.root)
+            s, chs = spec["style"], spec["chapters"]
+            avail = width - 2*round(width*s["margin_ratio"]) - max(2, round(2160*s["label_gap_ratio"]))*8
+            font = round(2160*s["label_ratio"])
+            for i in range(9):
+                widths, fonts = nav.focus_target(s, width, spec["unit"], chs, i)
+                self.assertTrue(low <= widths[i]/avail <= 0.421, (width, i, widths[i]/avail))
+                self.assertAlmostEqual(sum(widths), avail, places=6)
+                self.assertEqual(fonts[i], font*1.8)
+                self.assertEqual([fonts[j] for j in (i-1, i+1) if 0 <= j < 9], [font*1.1]*len([j for j in (i-1, i+1) if 0 <= j < 9]))
+            self.assertEqual(chs[1]["font"], round(font*1.8))      # validate 按放大后的字号查标签放不放得下
+
+    def test_focus_min_width(self):
+        # 没轮到的章至少给到标签压窄到下限能放下的宽（不少于 2 个字宽）；短章不会被挤没
+        spec = nav.validate(nine_chapters(self.root, 2160, 2880, segment="fill"), self.root)
+        s, chs = spec["style"], spec["chapters"]
+        font, pad = round(2160*s["label_ratio"]), nav.squeeze_pad(2160)
+        for i in range(9):
+            widths, fonts = nav.focus_target(s, 2160, 2160, chs, i)
+            for j, c in enumerate(chs):
+                if j != i:
+                    self.assertGreaterEqual(widths[j] + 1e-6, max(2*fonts[j], nav.label_width(c["label"], fonts[j])*s["label_squeeze_min"] + pad), (i, j))
+        crowd = nine_chapters(self.root, 1080, 1920, segment="fill")      # 很窄的画布：地方实在不够时别的章按比例缩（字被裁），正在讲的章标签仍放得下
+        crowd["target"]["nav_height"] = 224
+        spec = nav.validate(crowd, self.root)
+        for i, c in enumerate(spec["chapters"]):
+            self.assertGreaterEqual(c["w"], nav.label_width(c["label"], c["font"])*spec["style"]["label_squeeze_min"])
+
+    def test_focus_segment_modes(self):
+        # 2026-12-01 用户看 261114：段比字长很多、看不出时长。text 段长跟字走、duration 按时长不短于字宽、mix 字宽＋按时长分剩下的；都铺满整条、段不重叠
+        base = nine_chapters(self.root, 2160, 2880)
+        self.assertEqual(nav.validate(base, self.root)["style"]["segment"], "duration")      # 2026-12-01 用户选 B：focus 默认段长按时长
+        for mode in ("text", "duration", "mix"):
+            p = copy.deepcopy(base); p["style"]["segment"] = mode
+            spec = nav.validate(p, self.root)
+            s, chs, pad = spec["style"], spec["chapters"], nav.squeeze_pad(2160)
+            for i in range(9):
+                widths, fonts, spaces = nav.focus_target(s, 2160, 2160, chs, i)
+                segs = nav.place(s, 2160, 2160, widths, i, spaces)
+                self.assertEqual(segs[-1][0]+segs[-1][1], 2160-round(2160*s["margin_ratio"]), (mode, i))
+                self.assertTrue(all(a[0]+a[1] < b[0] for a, b in zip(segs, segs[1:])))
+                for j, c in enumerate(chs):
+                    text = nav.label_width(c["label"], fonts[j])+pad
+                    self.assertGreaterEqual(widths[j]+1e-6, text, (mode, i, j))
+                    if mode == "text":
+                        self.assertAlmostEqual(widths[j], max(text, fonts[j]*s["segment_min_chars"]))
+            if mode == "duration":      # 第一章讲着时：隔音（70 秒）比吊顶（35 秒）长，网络智能（87 秒）比电视墙（55 秒）长
+                w = nav.focus_target(s, 2160, 2160, chs, 0)[0]
+                self.assertGreater(w[4], w[2]*1.3); self.assertGreater(w[6], w[1])
+        bad = copy.deepcopy(base); bad["style"]["segment"] = "long"
+        with self.assertRaisesRegex(ValueError, "segment 只能是"):
+            nav.validate(bad, self.root)
+
+    def test_focus_transition_is_smooth_and_monotonic(self):
+        # 换章时宽度和字号用 0.45 秒（30fps 是 14 帧）ease-out 过渡：逐帧单调变化，最后一帧到位，不跳变
+        spec = nav.validate(nine_chapters(self.root, 2160, 2880), self.root)
+        spec["pieces"] = pieces = nav.focus_pieces(spec)
+        self.assertEqual([p["a"] for p in pieces][0], 0)
+        self.assertTrue(all(a["b"] == b["a"] for a, b in zip(pieces, pieces[1:])) and pieces[-1]["b"] == spec["frames"])      # 帧一帧不漏
+        s, chs = spec["style"], spec["chapters"]
+        for i in range(1, 9):
+            fs = chs[i]["frame_start"]
+            run = [next(p for p in pieces if p["a"] <= fs-1 < p["b"])] + [p for p in pieces if fs <= p["a"] <= fs+14]      # 换章前一帧、14 帧过渡、稳定期
+            self.assertEqual([p["b"]-p["a"] for p in run[1:15]], [1]*14)
+            for j in (i-1, i):
+                ws = [p["segs"][j][1] for p in run]
+                fonts = [p["fonts"][j] for p in run]
+                step = (lambda a, b: a <= b) if j == i else (lambda a, b: a >= b)
+                self.assertTrue(all(step(a, b) for a, b in zip(ws, ws[1:])), (i, j, ws))
+                self.assertTrue(all(step(a, b) for a, b in zip(fonts, fonts[1:])), (i, j, fonts))
+                self.assertGreater(abs(ws[1]-ws[0]), abs(ws[-1]-ws[-2]))      # ease-out：先快后慢
+            target = nav.place(s, 2160, 2160, nav.focus_target(s, 2160, 2160, chs, i)[0], i)
+            self.assertEqual(run[14]["segs"], target)
+            heads = [nav.focus_head(spec, p, f)[0] for p in pieces for f in range(p["a"], p["b"]) if p["now"] == i and f >= fs+14]
+            self.assertTrue(all(a <= b for a, b in zip(heads, heads[1:])))      # 稳定期进度头只往右走
+        for p in pieces:      # 每帧每章都在条里、不重叠
+            xs = p["segs"]
+            self.assertTrue(all(a[0]+a[1] < b[0] for a, b in zip(xs, xs[1:])) and xs[-1][0]+xs[-1][1] == 2160-round(2160*s["margin_ratio"]))
+
+    def test_proportional_layout_unchanged(self):
+        # 不写 layout＝按时长等比例：老项目的位置、字号、高度下限一个不变
+        self.assertEqual(nav.read(nav.ROOT / "assets/blue.json")["layout"], "proportional")
+        old = nine_chapters(self.root, 2160, 2880, layout=None)
+        spec = nav.validate(old, self.root)
+        self.assertEqual(spec["style"]["layout"], "proportional")
+        chapters = [dict(c) for c in spec["chapters"]]
+        nav.bar(spec["style"], 2160, 2160, spec["frames"], chapters)
+        self.assertEqual([(c["x"], c["w"]) for c in spec["chapters"]], [(c["x"], c["w"]) for c in chapters])
+        self.assertTrue(all("font" not in c for c in spec["chapters"]))
+        self.assertEqual(nav.content_height(spec["style"], 2160), 121)      # runtime.md：短边 2160 时下限 121
+        focus = nav.validate(nine_chapters(self.root, 2160, 2880), self.root)
+        self.assertGreater(nav.content_height(focus["style"], 2160), nav.content_height(spec["style"], 2160))
+        old["style"] = {"layout": "放大"}
+        with self.assertRaisesRegex(ValueError, "layout 只能是"):
+            nav.validate(old, self.root)
 
     def test_label_height_floor_matches_drawing(self):
         # 2026-11-20 审查：下限按 1.3 倍字号算，比 PingFang 真实行高 1.4 倍小，卡在下限时到 render 才失败
@@ -471,12 +590,22 @@ def caret_check(case):
     assert len(dot) == count and len(fill) == count, (len(dot), len(fill), count)
     found = []
     longest = max(spec["chapters"], key=lambda c: c["w"])      # 中间帧取最长一段的正中
-    for f in (0, (longest["frame_start"] + longest["frame_end"])//2, count-1):
+    frames = [0, (longest["frame_start"] + longest["frame_end"])//2, count-1]
+    if spec["style"]["layout"] == "focus":      # 聚焦放大：进度头按这一帧的布局算；另外量换章过渡中间、第二章正中、第七章正中
+        at = {f: p for p in nav.focus_pieces(spec) for f in range(p["a"], p["b"])}
+        chs = spec["chapters"]
+        frames += [chs[1]["frame_start"] + 6, (chs[1]["frame_start"] + chs[1]["frame_end"])//2, (chs[6]["frame_start"] + chs[6]["frame_end"])//2]
+    for f in frames:
         white = [x for x in range(w) if min(dot[f][3*x:3*x+3]) > 200]
         red = [x for x in range(w) if fill[f][3*x] > 200 and fill[f][3*x+1] < 150]
-        want, center = margin + tw*f/(count-1), (white[0] + white[-1] + 1)/2
-        c = next(c for c in spec["chapters"] if c["frame_start"] <= f < c["frame_end"] or c is spec["chapters"][-1])
-        edge = red[-1] + 1 if want > c["x"] + th else None
+        center = (white[0] + white[-1] + 1)/2
+        if spec["style"]["layout"] == "focus":
+            want = nav.focus_head(spec, at[f], f)[0]
+            cx = at[f]["segs"][at[f]["now"]][0]
+        else:
+            want = margin + tw*f/(count-1)
+            cx = next(c for c in spec["chapters"] if c["frame_start"] <= f < c["frame_end"] or c is spec["chapters"][-1])["x"]
+        edge = red[-1] + 1 if want > cx + th else None
         assert abs(center-want) <= 1 and (edge is None or abs(edge-want) <= 1), (case.name, f, want, center, edge)
         found.append((f, round(want, 2), center, edge))
     return found
@@ -497,6 +626,9 @@ def integration(root):
         ("labels-dim", 2160, 2880, 224, "30", False),      # 2026-11-21 新19：半透明深色底（ProRes 4444 带透明）
         ("labels-clear", 2160, 2880, 224, "30", False),      # 完全透明底
         ("labels-squeeze", 2160, 2880, 224, "30", False),      # 字多压窄（不透明底，出 mp4）
+        ("focus", 2160, 2880, 224, "30", False),      # 2026-11-30 聚焦放大：261114 那 9 章缩到 30 秒
+        ("focus-wide", 3840, 2160, 224, "30000/1001", False),
+        ("focus-dim", 2160, 2880, 224, "30", False),      # 聚焦放大＋半透明底
     ]:
         case = root / name
         case.mkdir()
@@ -508,6 +640,11 @@ def integration(root):
                 segment["question"] = "手順と確認 / 단계 확인"
         if name.startswith("labels"):
             project["segments"][0]["label"], project["segments"][1]["label"] = "选平台", "定方向"
+        if name.startswith("focus"):
+            project = nine_chapters(case, width, height, end=30)
+            project["target"]["fps"] = fps
+            if name == "focus-dim":
+                project["style"]["background_mode"] = "dim"
         if name in ("labels-dim", "labels-clear"):
             project["style"] = dict(background_mode=name.split("-")[1])
         if name == "labels-squeeze":
@@ -528,18 +665,18 @@ def integration(root):
         nav.write(case / "project.json", project)
         nav.confirm(case / "project.json")
         nav.render(case / "project.json", case / "output")
-        translucent = name in ("labels-dim", "labels-clear")
+        translucent = name in ("labels-dim", "labels-clear", "focus-dim")
         info = nav.probe(case / ("output/navigation-full.mov" if translucent else "output/navigation-full.mp4"))
         assert len(info["streams"]) == 1 and info["streams"][0]["width"] == width
         if translucent:
             assert info["streams"][0]["pix_fmt"].startswith("yuva") and info["streams"][0]["codec_name"] == "prores", info
             raw = subprocess.run([nav.executable("ffmpeg"), "-v", "error", "-i", str(case / "output/navigation-full.mov"), "-frames:v", "1",
                                   "-vf", "crop=1:1:5:5,format=rgba", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
-            want = 115 if name == "labels-dim" else 0      # 背景角落的透明度：45% 黑 ≈ 115/255，透明＝0
+            want = 115 if name.endswith("-dim") else 0      # 背景角落的透明度：45% 黑 ≈ 115/255，透明＝0
             assert abs(raw[3] - want) <= 2, (name, list(raw))
             print(name, "背景角落 RGBA:", list(raw))
             continue
-        if name.startswith("labels"):
+        if name.startswith(("labels", "focus")):
             print(name, "光标/进度（帧号, 应在, 光标中心, 进度右沿）:", caret_check(case))
     case = root / "overflow"
     case.mkdir()
@@ -578,7 +715,7 @@ def integration(root):
         raise AssertionError("missing audio not rejected")
     except ValueError as exc:
         assert "没有音轨" in str(exc)
-    print("Integration passed: 13 renders (含半透明/透明底、字压窄), caret/progress position, text-overflow rejection, delayed audio, PCM offsets, no-audio rejection")
+    print("Integration passed: 16 renders（含聚焦放大） (含半透明/透明底、字压窄), caret/progress position, text-overflow rejection, delayed audio, PCM offsets, no-audio rejection")
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--render":

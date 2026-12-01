@@ -1,4 +1,5 @@
 # 进度：这条片子做到哪一步、哪些结果过期了（上游文件比它新）、下一步跑什么。换会话、换 Claude/Codex、换机器接着做时先看这个。
+import contextlib
 import json, re, time
 from pathlib import Path
 from .common import Job, THINKCUT_DIR, die, rj, say, wj
@@ -68,16 +69,21 @@ def nav_draft(job: Job, chapters, force=False):
     from . import overlay
     proj = {'schema_version': 1, 'source': {'subtitles': str(srt), 'sha256': hashlib.sha256(srt.read_bytes()).hexdigest()},
             'target': {'width': job.W, 'height': job.H, 'nav_height': h, 'fps': job['fps']}, 'duration': dur, 'coverage': [0, dur],
-            'subtitle_warnings_reviewed': False, 'style': overlay.nav_style_hint(job), 'segments': segs}
+            'subtitle_warnings_reviewed': False, 'style': {**overlay.nav_style_hint(job), 'layout': 'focus'}, 'segments': segs}      # 2026-11-30 新片子默认聚焦放大（正在讲的章放大）
+    legacy = []
     if out.exists():
         if not force: die(f'{out} 已经有了：要重写加 --force（旧的改名留着）；只改标签直接改这个文件里的 label')
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            legacy = [k for k in ('caret', 'caret_width_ratio', 'caret_height_ratio') if k in (rj(out).get('style') or {})]
+            proj['style']['layout'] = (rj(out).get('style') or {}).get('layout', 'proportional')      # 重写老稿：版式跟原来的（没写＝按时长等比例），已出的片子重出不突然变样
         out.rename(out.with_name(f"project.旧_{time.strftime('%m%d-%H%M%S')}.json"))
     out.parent.mkdir(parents=True, exist_ok=True); wj(out, proj)
     nav = THINKCUT_DIR / 'chapters' / 'scripts' / 'navigation.py'
     say(f'导航条初稿 → {out}（{len(segs)} 章：' + '、'.join(f"{s['label']} {s['start']:.1f}–{s['end']:.1f}" for s in segs) + '）')
     say(f'接着（不等确认，2026-11-22）：python3 "{nav}" validate "{out}" → python3 "{nav}" render "{out}" "{out.parent / "输出"}" → '
-        f'thinkcut_edit.py nav "{job.dir}" <输出里的 navigation-full.{"mp4" if not proj["style"] else "mov"}>；'
+        f'thinkcut_edit.py nav "{job.dir}" <输出里的 navigation-full.{"mov" if proj["style"].get("background_mode") else "mp4"}>；'
         'validate 报“字幕异常尚未审核”：逐条看过没问题就把 subtitle_warnings_reviewed 改成 true')
+    if legacy: say(f"旧的 project.json 的 style 里有旧外观的播放头覆盖（{'、'.join(legacy)}），新外观不用，没带过来：别再加回去（2026-11-30 261114 被抄回去、圆点变蓝）；用户明说要改再改")
     return out
 
 

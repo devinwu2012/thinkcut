@@ -1,5 +1,6 @@
 # 叠加类素材：动画镜头里的人脸小圆圈（烧进 B 肉）、章节导航条（转成整帧透明片，放达芬奇不用调位置）
-import json, shutil
+import json, shutil, threading
+from pathlib import Path
 from PIL import Image, ImageDraw
 from .common import Job, die, rj, run, say, probe, nframes, duration, guard_overwrite
 
@@ -139,3 +140,62 @@ def nav(job: Job, bar, at=0.0):
          '-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0', '-r', job['fps'], out])
     n = nframes(out); job.cfg['nav_at'] = at; job.save()
     say(f'→ {out}（{n} 帧，从成片第 {at} 秒放起；成片 {job["frames"]} 帧）')
+    prune_nav(job)
+
+
+NAV_KEEP = 2                   # 合成/导航/ 下 导航整帧*.mov 留几版（最新一版＋上一版）
+NAV_BOX = 'ThinkCut/旧导航整帧'  # 回收站里放哪：/Volumes/<盘>/#recycle/ThinkCut/旧导航整帧/<原名>_<时间>
+
+
+def nav_in_use(job: Job, wait=10.0):
+    """正在用的导航整帧（不管多旧都不挪）：当前审核线引用记录（合成/审核线引用.json，guard_overwrite 认的那份）里的文件，
+    加上达芬奇开着这个项目的工程时，主线和审核线画面轨上实际用着的文件（AI 用达芬奇 MCP 自己放的导航条不进引用记录，2026-11-30 261114）。
+    返回 (路径集合, 读不到达芬奇的原因或 None)。达芬奇没开、开着别的工程＝没在用，只按引用记录；达芬奇不回话（在播放）、出错＝说不清，返回原因，调用方这次不挪。"""
+    used = set()
+    try: used |= {str(Path(x).resolve()) for x in rj(job.p('合成', '审核线引用.json')).get('文件') or []}
+    except (OSError, ValueError): pass
+    from . import resolve
+    if resolve.running() is False: return used, None
+    got = {}
+    def read():
+        try:
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()): r = resolve.connect()
+            p = r.GetProjectManager().GetCurrentProject()
+            if not p or p.GetName() != job.get('project'): got['files'] = set(); return
+            tls = resolve.timelines(p); files = set()
+            for name in {job.get('main_timeline'), job.get('review_timeline')} - {None, ''}:
+                t = tls.get(name)
+                for k in range(1, (t.GetTrackCount('video') if t else 0) + 1):
+                    for it in t.GetItemListInTrack('video', k) or []:
+                        mp = it.GetMediaPoolItem(); f = mp and mp.GetClipProperty('File Path')
+                        if f: files.add(str(Path(f).resolve()))
+            got['files'] = files
+        except BaseException as e: got['err'] = str(e) or type(e).__name__      # 连不上（die 是 SystemExit）也算读不到
+    th = threading.Thread(target=read, daemon=True); th.start(); th.join(wait)
+    if 'files' in got: return used | got['files'], None
+    return used, got.get('err') or '达芬奇没回话（多半在播放）'
+
+
+def prune_nav(job: Job, keep=NAV_KEEP, in_use=nav_in_use):
+    """出了新导航整帧以后：合成/导航/ 下 导航整帧*.mov 只留最新一版和上一版（按修改时间），更旧的挪进回收站（bin/thinkcut_trash.py，不永久删）；
+    主线、审核线正在用的不管多旧都不动（2026-12-01 用户同意：一版约 5GB，261114 攒了 4 个）。读不清达芬奇在用哪个就这次不挪。返回挪走的 [{原位置, 回收站里, 大小}]。"""
+    d = job.p('合成', '导航')
+    files = sorted((f for f in d.glob('导航整帧*.mov') if f.is_file()), key=lambda f: f.stat().st_mtime, reverse=True)
+    old = files[keep:]
+    if not old: return []
+    used, why = in_use(job)
+    if why: say(f'提醒：合成/导航/ 下有 {len(old)} 个更旧的导航整帧，这次没清（读不到达芬奇在用哪个：{why}），下次出导航条再清'); return []
+    import thinkcut_trash      # noqa: E402  bin/，common 已把 bin 放进 sys.path
+    moved, left = [], []
+    for f in old:
+        if str(f.resolve()) in used: left.append(f.name); continue
+        size = f.stat().st_size
+        try: moved.append({**thinkcut_trash.trash(f, NAV_BOX), '大小': size})
+        except (RuntimeError, OSError) as e: say(f'提醒：{f.name} 没挪进回收站（{e}），留在原处')
+    if moved:
+        gb = sum(m['大小'] for m in moved) / 1024 ** 3; box = Path(moved[0]['回收站里']).parent
+        say(f'导航整帧只留最新两版：把 {len(moved)} 个旧的（{"、".join(Path(m["原位置"]).name for m in moved)}，共 {gb:.1f} GB）挪进了回收站 {box}，'
+            '要找回就从那里拖回 合成/导航/（文件名后面加了挪走的时间，拖回来去掉）')
+    if left: say(f'{"、".join(left)} 比较旧，但主线或审核线正用着，没挪')
+    return moved

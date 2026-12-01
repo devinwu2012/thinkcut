@@ -4,6 +4,8 @@
      接口：GET /api/chat（记录、在不在回复、范围、排队）；POST /api/chat/send｜stop｜clear｜open｜unqueue｜next（只收页面带口令的）；POST /api/chat/upload?name=（拖进来的文件，请求体就是文件）。
      2026-11-30：贴图（⌘V／拖图片／回形针选图片 → POST /api/chat/image?name=，缩略图 GET /api/chat/image?f=）；AI 在忙时两个动作——“排队”（⏎，做完自动发）和“插话”（⌘⏎，现在就送进去）；
      输入框上方一条状态（正在做哪一步、做了多久、排队停着、上一句出错）。
+     2026-12-01 子任务：项目的对话是总对话，每个子任务一张卡片（GET /api/chat 的 tasks、记录里 role=task）；点“打开”切到子任务自己的对话（GET /api/task?id=，
+     说话／排队／插话／停 POST /api/task/send｜unqueue｜next｜now｜stop，都带 task），“← 总对话”回来。排队的每一条多一个“现在发”（/api/chat/now、/api/task/now：当插话立刻送）。
      颜色、圆角、阴影、字号都取 design/tokens.css 的变量（bin/test_design.py 查）。设计稿：Claude Design 画布第 6 页“AI 对话侧栏”。 -->
 <style>
 #tcChatBtn{height:24px;border:0;border-radius:var(--r-s);background:transparent;color:var(--t2);display:inline-flex;align-items:center;gap:6px;padding:0 var(--sp-2);font:inherit;font-size:var(--fs-12);line-height:var(--lh-12);white-space:nowrap;cursor:default;position:relative;flex:none;transition:background-color var(--dur-1) var(--ease)}
@@ -78,7 +80,7 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat textarea{width:100%;min-height:64px;max-height:180px;resize:none;border:0;border-radius:var(--r-m);background:var(--surface);box-shadow:var(--sh-btn);padding:var(--sp-2) 10px;font:inherit;font-size:var(--fs-13);line-height:var(--lh-13);color:var(--t1);outline:none}
 #tcChat textarea::placeholder{color:var(--t4)}
 #tcChat textarea:focus{box-shadow:0 0 0 var(--hair-w) var(--blue),0 0 0 3px var(--ring)}
-#tcChat .hint{flex:1;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tcChat .hint{flex:1;min-width:0;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tcChat .cerr{font-size:var(--fs-12);line-height:var(--lh-12);color:var(--s-err-t)}
 #tcChat .drop{position:absolute;inset:var(--sp-2);border-radius:var(--r-l);border:1.5px dashed var(--blue);background:var(--blue-tint);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-2);color:var(--blue-t);text-align:center;pointer-events:none;z-index:3;padding:var(--sp-4)}
 #tcChat .drop b{font-size:var(--fs-13)}#tcChat .drop span{font-size:var(--fs-12);color:var(--t2)}
@@ -92,9 +94,9 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat .cmd em{font-style:normal;font-size:var(--fs-11);color:var(--t3);background:var(--fill);border-radius:var(--r-pill);padding:0 6px}
 #tcChat .cmd.on{background:var(--blue-tint)}#tcChat .cmd.on span{color:var(--t2)}
 #tcChat .cmds .cap{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3);padding:4px var(--sp-2)}
-#tcChat .live{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t2);min-width:0}
-#tcChat .live span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#tcChat .live.run span{color:var(--s-ai-t)}#tcChat .live.bad span{color:var(--s-err-t)}#tcChat .live small{font-size:var(--fs-11);color:var(--t3);white-space:nowrap}
+#tcChat .live{display:flex;align-items:center;flex-wrap:wrap;column-gap:var(--sp-2);row-gap:2px;font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t2);min-width:0;max-width:100%}
+#tcChat .live span{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tcChat .live.run span{color:var(--s-ai-t)}#tcChat .live.bad span{color:var(--s-err-t)}#tcChat .live small{flex:1 1 100%;min-width:0;font-size:var(--fs-11);color:var(--t3);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #tcChat .thumbs{display:flex;flex-wrap:wrap;gap:6px}
 #tcChat .me+.thumbs,#tcChat .thumbs.mine{align-self:flex-end;justify-content:flex-end;max-width:88%}
 #tcChat .th{position:relative;width:56px;height:56px;border-radius:var(--r-m);background:var(--sunk);box-shadow:var(--sh-card);overflow:hidden;flex:none}
@@ -110,15 +112,36 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat .step.inter{color:var(--s-ai-t)}
 #tcChat .lb{position:fixed;inset:0;z-index:50;background:var(--scrim);display:flex;align-items:center;justify-content:center;padding:var(--sp-4)}
 #tcChat .lb img{max-width:100%;max-height:100%;border-radius:var(--r-m);box-shadow:var(--sh-pop)}
+/* 以前的对话（2026-12-01：栏目“开始做…”新开一段时旧的存档）：顶部钟表按钮开列表，点一段只读翻看 */
+#tcChat .arch{flex:none;max-height:240px;overflow-y:auto;padding:var(--sp-2) var(--sp-4);border-bottom:var(--hairline);display:flex;flex-direction:column;gap:4px}
+#tcChat .arch .cap{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3)}
+#tcChat .ai-arch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:var(--sp-2);width:100%;border:0;border-radius:var(--r-m);background:var(--sunk);padding:6px 10px;font:inherit;font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t1);text-align:left;cursor:default}
+#tcChat .ai-arch:hover{background:var(--fill-h)}#tcChat .ai-arch.on{background:var(--blue-tint)}
+#tcChat .ai-arch b{font-weight:var(--fw-b);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tcChat .ai-arch span{color:var(--t3);font-size:var(--fs-11);white-space:nowrap}
+#tcChat .ai-arch:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ring)}
+#tcChat .oldbar{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--blue-tint);color:var(--blue-t);font-size:var(--fs-12);line-height:var(--lh-12)}#tcChat .oldbar span{flex:1;min-width:0}
+/* 子任务卡片（2026-12-01）：做什么、正在哪一步、用了多久、状态；点“打开”看它自己的对话 */
+#tcChat .tcard{display:flex;flex-direction:column;gap:6px;padding:10px var(--sp-3);border-radius:var(--r-m);background:var(--card);box-shadow:var(--sh-card)}
+#tcChat .tcard .th2{display:flex;align-items:center;gap:var(--sp-2);min-width:0}#tcChat .tcard .th2 b{font-weight:var(--fw-b);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tcChat .tst{flex:none;font-size:var(--fs-11);line-height:var(--lh-11);padding:1px 8px;border-radius:var(--r-pill);background:var(--fill);color:var(--t2);display:inline-flex;align-items:center;gap:4px}
+#tcChat .tst.run{background:var(--blue-tint);color:var(--blue-t)}#tcChat .tst.wait{background:var(--s-wait-bg);color:var(--s-wait-t)}#tcChat .tst.look{background:var(--s-ok-bg);color:var(--s-ok-t)}
+#tcChat .tst.bad{background:var(--s-err-bg);color:var(--s-err-t)}
+#tcChat .tcard .tsub{font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t2);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#tcChat .tcard .tmeta{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3)}
+#tcChat .tasks{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+#tcChat .tchip{border:0;border-radius:var(--r-pill);background:var(--fill);color:var(--t2);font:inherit;font-size:var(--fs-11);line-height:var(--lh-11);padding:2px 8px;cursor:default;white-space:nowrap}
+#tcChat .tchip:hover{background:var(--fill-h)}#tcChat .tchip.run{background:var(--blue-tint);color:var(--blue-t)}
 @media (max-width:760px){body.tc-chat-on{padding-right:0}#tcChat{width:100%!important}}
 </style>
 <aside id="tcChat" aria-label="AI 对话" aria-hidden="true">
 <div class="grip" title="拖动调宽度"><i></i></div>
 <div class="sh"><b>对话</b><span class="eng" id="tcEng"><i class="dot"></i><span>AI</span></span><span style="flex:1"></span>
+<button class="ib" id="tcHist" type="button" title="以前的对话" aria-label="以前的对话" aria-expanded="false" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 5v3l2 1.25"/></svg></button>
 <button class="ib" id="tcClear" type="button" title="清空这段对话" aria-label="清空这段对话"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.25c.05.7.63 1.25 1.33 1.25h3.14c.7 0 1.28-.55 1.33-1.25l.6-8.25"/></svg></button>
 <button class="ib" id="tcClose" type="button" title="收起（⌘K）" aria-label="收起对话"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button></div>
 <div class="confirm" id="tcConfirm" hidden><span>清空这段对话的记录？</span><button class="b ghost" id="tcNo" type="button">取消</button><button class="b" id="tcYes" type="button">清空</button></div>
 <div class="scope" id="tcScope"></div>
+<div class="arch" id="tcArch" hidden></div>
 <div class="msgs" id="tcMsgs" aria-live="polite"></div>
 <div class="comp"><div class="cmds" id="tcCmds" role="listbox" aria-label="斜杠命令" hidden></div><div class="live" id="tcLive" hidden></div><div class="queue" id="tcQueue" hidden></div><div class="files" id="tcPend" style="align-self:stretch;width:auto;flex:none;max-height:180px;overflow-y:auto" hidden></div><div class="thumbs" id="tcImgs" hidden></div>
 <textarea id="tcText" rows="3" placeholder="跟 AI 说一句…（⌘V 贴截图；文件拖进来；输入 / 看命令）" aria-label="跟 AI 说的话"></textarea>
@@ -135,7 +158,9 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const box=$('tcChat'),btn=$('tcChatBtn'),msgs=$('tcMsgs'),ta=$('tcText');
 const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
-let S=null,open=false,pend=[],imgs=[],timer=0,lastSig='',sending=false;
+let S=null,open=false,pend=[],imgs=[],timer=0,lastSig='',sending=false,view=null,MAIN=null;   // view：正在看的子任务（空＝总对话）；MAIN：总对话最近一次的数据（卡片、子任务列表）
+const TLIVE=['排队','在做','等达芬奇','等渲染'],TCLS={'在做':'run','排队':'wait','等达芬奇':'wait','等渲染':'wait','等你看':'look','出错':'bad','已中断':'bad'};
+const ep=(name,b)=>view?api('/api/task/'+name,{...(b||{}),task:view}):api('/api/chat/'+name,b||{});      // 说话、排队、停这些：子任务里发给子任务
 const IMG=/^image\/(png|jpeg|gif|webp)$/,imgUrl=f=>'/api/chat/image?f='+encodeURIComponent(f);
 const W=()=>Math.max(320,Math.min(640,+store.get('tc-chat-w')||380,innerWidth-420));
 function setW(){const w=W();document.documentElement.style.setProperty('--tc-chat-w',w+'px');document.body.classList.toggle('tc-chat-over',innerWidth-w<560)}   // 主区不够 560 才浮在页面上面（顶栏 560 以上都能按让位规矩排下）
@@ -148,7 +173,8 @@ function show(on){open=on;box.classList.toggle('open',on);box.setAttribute('aria
   if(on){setW();poll(true);setTimeout(()=>ta.focus(),60)}else if(box.contains(document.activeElement))btn&&btn.focus();
   dispatchEvent(new Event('resize'))}
 const toggle=()=>show(!open);
-window.tcChat={toggle,open:()=>show(true),close:()=>show(false)};
+function goTask(id){view=id||null;old=null;lastSig='';S=null;msgs.innerHTML='';if(!$('tcArch').hidden)hist(false);err('');poll(true);setTimeout(()=>ta.focus(),60)}
+window.tcChat={toggle,open:()=>{old=null;lastSig='';show(true)},close:()=>show(false),task:id=>{show(true);goTask(id)}};
 btn&&(btn.onclick=toggle);$('tcClose').onclick=()=>show(false);
 // ⌘K：页面里、同源的内嵌框（口播精剪编辑器）里都认；Mac 程序里由菜单“显示 › 对话”接（菜单先拿到就不会到这里）
 function onKey(e){if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&(e.key==='k'||e.key==='K')){e.preventDefault();e.stopPropagation();toggle()}}
@@ -169,27 +195,39 @@ function md(t){const blocks=String(t||'').trim().split(/\n{2,}/);return blocks.m
 const hm=t=>String(t||'').slice(11,16),mb=n=>n>=1<<30?(n/(1<<30)).toFixed(2)+' GB':n>=1<<20?(n/(1<<20)).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const acts=a=>(a||[]).map((x,i)=>`<button class="b ${i?'ghost':''}" type="button" data-act='${esc(JSON.stringify(x))}'>${esc(x.label)}</button>`).join('');
 const put=(el,h)=>{if(el.__h!==h){el.__h=h;el.innerHTML=h}};      // 一样就不重画（重画会吃掉正在点的按钮）
-function render(){if(!S)return;const e=S.engine||{};const live=S.busy||S.other;
+const tdur=s=>s<60?s+' 秒':s<3600?Math.floor(s/60)+' 分 '+(s%60)+' 秒':Math.floor(s/3600)+' 小时 '+Math.floor(s%3600/60)+' 分';
+function tcard(t){if(!t)return '<div class="note"><span>这个子任务不在了</span></div>';const live=TLIVE.includes(t.state);
+  const sub=live?(t.state==='排队'?'同时在做的子任务满了，前面的做完就开始':t.state==='等达芬奇'?'别处正在写达芬奇，排队等它写完（同一时间只让一个写）':t.state==='等渲染'?'本机同时在渲染的满了，排队等前面的渲完':(t.step?'正在：'+t.step:'正在开始…'))
+    :t.state==='出错'?(t.error||'出错了'):(t.summary||'');
+  return `<div class="tcard"><div class="th2"><b title="${esc(t.want||t.title)}">子任务 · ${esc(t.title)}</b><span class="tst ${TCLS[t.state]||''}">${live&&t.state!=='排队'?'<i class="dot ai"></i>':''}${esc(t.state)}</span></div>${sub?`<div class="tsub">${md(sub).replace(/<\/?p>/g,'')}</div>`:''}<div class="tmeta">${t.secs?'已用 '+tdur(t.secs)+' · ':''}${esc(t.by==='页面'?'你在栏目里开的':'总管 AI 开的')}${t.want?' · 要求：'+esc(t.want.length>40?t.want.slice(0,40)+'…':t.want):''}</div><div class="row"><button class="b tint" type="button" data-task="${esc(t.id)}">打开</button>${live?`<button class="b ghost" type="button" data-tstop="${esc(t.id)}">停下</button>`:''}${t.state==='等你看'&&t.column?`<button class="b ghost" type="button" data-act='${esc(JSON.stringify({col:t.column}))}'>去那一栏</button>`:''}</div></div>`}
+function render(){if(!S)return;const e=S.engine||{};const live=S.busy||S.other;if(!view)MAIN=S;
   const dot=live?'ai':e.online?'ok':e.state==='出错'?'no':'';
   put($('tcEng'),`<i class="dot ${dot}"></i><span>${esc(e.name||'AI')} · ${esc(S.busy?'回复中':S.other?'处理提交的意见':e.state||'')}</span>`);
   $('tcEng').title=e.why||'';
-  if(btn){let d=btn.querySelector('.tc-dot');if(!d){d=document.createElement('i');d.className='tc-dot';btn.appendChild(d)}d.hidden=!S.busy}
-  put($('tcScope'),S.kind==='project'?`<span>这个项目：<b>${esc(S.project||'')}</b> · 和“提交 AI”是同一条会话</span>`
+  if(btn){let d=btn.querySelector('.tc-dot');if(!d){d=document.createElement('i');d.className='tc-dot';btn.appendChild(d)}d.hidden=!(S.busy||(MAIN&&(MAIN.tasks||[]).some(t=>t.busy)))}
+  const tl=(S.tasks||[]).filter(t=>TLIVE.includes(t.state)),T=S.task;
+  $('tcClear').hidden=!!view;
+  put($('tcScope'),view&&T?`<button class="b ghost" type="button" data-back="1" title="回到总对话">← 总对话</button><span>子任务：<b>${esc(T.title)}</b> · ${esc(T.state)}${T.secs?' · 已用 '+tdur(T.secs):''}（独立的 AI，不带总对话的历史）</span>${TLIVE.includes(T.state)?`<button class="b ghost" type="button" data-tstop="${esc(T.id)}">停下</button>`:''}`
+    :S.kind==='project'?`<span>${tl.length?`总对话 · 子任务 ${tl.length} 个在做`:`这个项目：<b>${esc(S.project||'')}</b>${S.title?` · 这段对话：<b>${esc(S.title)}</b>`:''} · 总对话（和“提交 AI”同一条会话）`}</span>${tl.length?`<span class="tasks">${tl.map(t=>`<button type="button" class="tchip ${t.state==='在做'?'run':''}" data-task="${esc(t.id)}" title="打开这个子任务">${esc(t.title)} · ${esc(t.state)}</button>`).join('')}</span>`:''}`
     :S.focus?`<span>首页 · 刚转到项目 <b>${esc(S.focus.name)}</b></span><button class="b tint" type="button" data-act='${esc(JSON.stringify({open:S.focus.path,chat:1}))}'>进入项目</button>`
     :'<span>首页 · 开项、找项目、存档（某个项目里的事进那个项目说）</span>');
   $('tcDropT').textContent=S.kind==='project'?'松手：图片给 AI 看，别的放进 01_原始素材':'松手：图片给 AI 看（首页不收素材文件）';
   const busy=S.busy||S.other,ilive=S.inter==='live';
   $('tcSend').hidden=busy;$('tcStop').hidden=!S.busy;$('tcQ').hidden=!busy;$('tcInter').hidden=!S.busy;
   $('tcInter').title=ilive?'现在就把这句送进 AI 正在做的这一轮（⌘⏎）：它做完手上这一步就看到':'Codex 没法往正在做的一轮里送话：停下这一轮，带着这句话接着做（做过的事它记得）（⌘⏎）';
-  $('tcHint').textContent=S.busy?(ilive?'⏎ 排队　⌘⏎ 插话（现在就送进去）':'⏎ 排队　⌘⏎ 插话（停下这一轮接着做）'):S.other?'AI 在处理你提交的意见：⏎ 排队，做完自动发':'⏎ 发送　⇧⏎ 换行';
-  drawLive();drawQueue();
-  const sig=JSON.stringify([S.messages,S.busy]);if(sig===lastSig)return;lastSig=sig;
+  $('tcHint').title=$('tcHint').textContent=S.busy?(ilive?'⏎ 排队　⌘⏎ 插话（现在就送进去）':'⏎ 排队　⌘⏎ 插话（停下这一轮接着做）'):S.other?'AI 在处理你提交的意见：⏎ 排队，做完自动发':'⏎ 发送　⇧⏎ 换行';
+  drawLive();drawQueue();const nh=S.narch||(S.tasks||[]).some(t=>!TLIVE.includes(t.state));$('tcHist').hidden=!nh||!!view;if((!nh||view)&&!$('tcArch').hidden)hist(false);
+  if(old)return;
+  const sig=JSON.stringify([view,S.messages,S.busy,S.tasks]);if(sig===lastSig)return;lastSig=sig;
   const near=msgs.scrollHeight-msgs.scrollTop-msgs.clientHeight<80;
   const M=S.messages||[];const lastAi=[...M].reverse().find(m=>m.role==='ai');
+  if(!M.length&&view){msgs.innerHTML='<div class="empty"><b>子任务正在开始</b><span>它是独立的后台 AI，做的每一步会显示在这里；你可以插话、排队补充要求，或点上面的“停下”。</span></div>';return}
+  const TK=Object.fromEntries((S.tasks||[]).map(t=>[t.id,t]));
   if(!M.length){msgs.innerHTML=S.kind==='project'?`<div class="empty"><b>跟 AI 说一句</b><span>比如“把桌面上的三段 B-roll 放进来整理好”“这个项目到哪一步了”。文件可以直接拖进来。</span></div>`
     :`<div class="empty"><b>跟 AI 说一句</b><span>比如“开一个新项目：卫生间防水刷多高”“把 261124 那条存档一下”“哪几个项目在等我看”。</span></div>`;return}
   msgs.innerHTML=M.map(m=>{
     if(m.role==='me')return `${m.inter?`<div class="tag">${m.inter==='插入'?'插话 · 已送进 AI 正在做的这一轮':m.inter==='重跑'?'插话 · 停下那一轮、带着这句接着做':'插话'}</div>`:m.queued?'<div class="tag">排队的，上一句做完自动发出</div>':''}${m.text?`<div class="me">${esc(m.text)}</div>`:''}${(m.images||[]).length?`<div class="thumbs mine">${m.images.map(x=>`<div class="th"><img src="${imgUrl(x.file)}" alt="${esc(x.name)}" title="${esc(x.name)}" data-big="${esc(x.file)}" loading="lazy"></div>`).join('')}</div>`:''}${(m.files||[]).length?`<div class="files">${m.files.map(f=>`<div class="chip"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><div class="row" style="flex-wrap:nowrap"><span class="nm">${esc(f.name)}</span><span style="flex:1"></span><span class="sz">${mb(f.size||0)}</span></div><span class="sz ok">已放进 ${esc(f.path)}</span></div></div>`).join('')}</div>`:''}<div class="when">${hm(m.at)}</div>`;
+    if(m.role==='task')return tcard(TK[m.task]);
     if(m.role==='note')return `<div class="note"><span>${md(m.text)}</span>${m.actions&&m.actions.length?`<div class="row">${acts(m.actions)}</div>`:''}</div>`;
     if(m.role==='err')return `<div class="err"><span>${md(m.text)}</span><div class="row">${acts(m.actions)}${m.retry?`<button class="b ghost" type="button" data-retry="${esc(m.retry)}">重新发送</button>`:''}</div></div>`;
     const run=m.state==='回复中',st=m.steps||[];
@@ -202,13 +240,18 @@ function render(){if(!S)return;const e=S.engine||{};const live=S.busy||S.other;
   if(near||sending)msgs.scrollTop=msgs.scrollHeight}
 msgs.addEventListener('click',async e=>{const big=e.target.closest('img[data-big]');if(big){const lb=$('tcLb');lb.querySelector('img').src=imgUrl(big.dataset.big);lb.hidden=false;return}
   const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.task)return goTask(b.dataset.task);
+  if(b.dataset.tstop){b.disabled=true;const r=await api('/api/task/stop',{task:b.dataset.tstop});if(!r.ok)err(r.error);return poll(true)}
   if(b.dataset.opt){ta.value=b.dataset.opt;return send()}
   if(b.dataset.retry){const m=(S.messages||[]).find(x=>x.id===b.dataset.retry);if(m){ta.value=m.text;ta.focus()}return}
   if(b.dataset.resend){const m=(S.messages||[]).find(x=>x.id===b.dataset.resend);if(!m)return;if(S.busy||S.other)return err('AI 正在忙：做完再重新发送');
-    const r=await api('/api/chat/send',{text:m.text||'',images:m.images||[]});if(!r.ok)err(r.error);return poll(true)}
+    const r=await ep('send',{text:m.sent||m.text||'',images:m.images||[]});if(!r.ok)err(r.error);return poll(true)}
   if(b.dataset.act)return act(JSON.parse(b.dataset.act))});
-$('tcScope').addEventListener('click',e=>{const b=e.target.closest('button[data-act]');if(b)act(JSON.parse(b.dataset.act))});
-async function act(a){if(a.go==='settings'){location.href='/settings?back='+encodeURIComponent(location.pathname+location.search+location.hash);return}
+$('tcScope').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.back)return goTask(null);if(b.dataset.task)return goTask(b.dataset.task);
+  if(b.dataset.tstop){b.disabled=true;const r=await api('/api/task/stop',{task:b.dataset.tstop});if(!r.ok)err(r.error);return poll(true)}
+  if(b.dataset.act)act(JSON.parse(b.dataset.act))});
+async function act(a){if(a.task)return goTask(a.task);
+  if(a.go==='settings'){location.href='/settings?back='+encodeURIComponent(location.pathname+location.search+location.hash);return}
   if(a.open){const r=await api('/api/chat/open',{path:a.open});if(!r.ok)return err(r.error);location.href=r.url+(r.url.includes('?')?'&':'?')+'home='+encodeURIComponent(location.origin+'/')+(a.chat?'&tcchat=1':'')+(a.col?'#'+encodeURIComponent(a.col):'');return}
   if(a.send){if(S&&S.busy)return err('AI 还在回上一句');ta.value=a.send;return send()}
   if(a.col){if(S.kind==='project'){location.hash='#'+encodeURIComponent(a.col)}else if(S.focus){act({open:S.focus.path,col:a.col})}return}}
@@ -218,11 +261,25 @@ async function send(mode){mode=typeof mode==='string'?mode:'send';const text=ta.
   const files=pend.filter(p=>p.state==='好').map(p=>({name:p.name,path:p.path,size:p.size}));
   const images=imgs.filter(p=>p.state==='好').map(p=>({file:p.file,name:p.name}));
   if(!text&&!files.length&&!images.length)return;if(sending)return;sending=true;err('');
-  const r=await api('/api/chat/send',{text,files,images,mode});sending=false;
-  if(!r.ok)return err(r.error);ta.value='';pend=pend.filter(p=>p.state==='传');imgs=imgs.filter(p=>p.state==='传');drawPend();drawImgs();fit();
+  const r=await ep('send',{text,files,images,mode});sending=false;
+  if(!r.ok)return err(r.error);old=null;lastSig='';ta.value='';pend=pend.filter(p=>p.state==='传');imgs=imgs.filter(p=>p.state==='传');drawPend();drawImgs();fit();
   if(r.inter==='late')err('');poll(true)}
 $('tcSend').onclick=()=>send();$('tcQ').onclick=()=>send('queue');$('tcInter').onclick=()=>send('inter');
 $('tcLb').onclick=()=>{$('tcLb').hidden=true};
+// 以前的对话：钟表按钮开列表（新的在前），点一段在消息区只读翻看，“回到现在的对话”回来
+let old=null;
+async function hist(on){const el=$('tcArch');el.hidden=!on;$('tcHist').setAttribute('aria-expanded',on?'true':'false');if(!on)return;
+  el.innerHTML='<div class="cap">正在读…</div>';const r=await api('/api/chat/archives');if(!r.ok){el.innerHTML=`<div class="cap">${esc(r.error)}</div>`;return}
+  el.innerHTML=`<div class="cap">以前的对话（${r.archives.length} 段，只读）</div>`+r.archives.map(a=>`<button type="button" class="ai-arch ${old&&old.id===a.id?'on':''}" data-arch="${esc(a.id)}"><b>${esc(a.title)}</b><span>${esc(String(a.started).slice(5,16))} – ${esc(String(a.ended).slice(5,16))} · ${a.n} 条</span></button>`).join('')}
+$('tcHist').onclick=()=>hist($('tcArch').hidden);
+$('tcArch').addEventListener('click',async e=>{const b=e.target.closest('[data-arch]');if(!b)return;const r=await api('/api/chat/archive?id='+encodeURIComponent(b.dataset.arch));if(!r.ok)return err(r.error);
+  old=r;hist(false);showOld()});
+function showOld(){const M=old.messages||[];
+  msgs.innerHTML=`<div class="oldbar"><span>以前的对话「${esc(old.title)}」 · ${esc(String(old.started).slice(5,16))} – ${esc(String(old.ended).slice(5,16))}（只读）</span><button class="b" type="button" id="tcBack">回到现在的对话</button></div>`
+    +(M.length?M.map(m=>m.role==='me'?`${m.text?`<div class="me">${esc(m.text)}</div>`:''}${(m.images||[]).length?`<div class="thumbs mine">${m.images.map(x=>`<div class="th"><img src="${imgUrl(x.file)}" alt="${esc(x.name)}" data-big="${esc(x.file)}"></div>`).join('')}</div>`:''}<div class="when">${hm(m.at)}</div>`
+      :m.role==='note'?`<div class="note"><span>${md(m.text)}</span></div>`:m.role==='err'?`<div class="err"><span>${md(m.text)}</span></div>`
+      :`<div class="ai"><div class="who">${esc(m.name||'AI')}<span>${hm(m.at)}</span></div>${m.text?`<div class="txt">${md(m.text)}</div>`:''}${m.state&&m.state!=='完成'?`<div class="note"><span>${esc(m.state)}${m.error?'：'+esc(m.error):''}</span></div>`:''}</div>`).join(''):'<div class="empty"><span>这段对话是空的</span></div>');
+  msgs.scrollTop=0;$('tcBack').onclick=()=>{old=null;lastSig='';render();msgs.scrollTop=msgs.scrollHeight}}
 // 输入框上方的状态：正在做哪一步、做了多久；排队停着；上一句出错（2026-11-30 用户：“这个对话的状态还是要有显示”）
 const dur=s=>s<60?s+' 秒':Math.floor(s/60)+' 分 '+(s%60)+' 秒',ago=t=>Math.max(0,Math.round((Date.now()-new Date(String(t).replace(' ','T')))/1000));
 function drawLive(){const el=$('tcLive'),M=S.messages||[],ai=[...M].reverse().find(m=>m.role==='ai');let h='',cls='';
@@ -231,11 +288,13 @@ function drawLive(){const el=$('tcLive'),M=S.messages||[],ai=[...M].reverse().fi
   else if(S.other){cls='run';h='<i class="dot ai"></i><span>AI 在处理你在栏目里提交的意见</span>'}
   else if(S.held){h=`<i class="dot"></i><span>上一句${ai&&ai.state==='出错'?'出错了':'停下了'}，排队的 ${S.queue.length} 条没自动发</span><button class="b" type="button" id="tcNext">发下一条</button>`}
   else if(ai&&ai.state==='出错'){cls='bad';h='<i class="dot no"></i><span>上一句出错了：原因和修法在上面</span>'}
-  put(el,h);el.className='live '+cls;el.hidden=!h;const n=$('tcNext');if(n)n.onclick=async()=>{const r=await api('/api/chat/next',{});if(!r.ok)err(r.error);poll(true)}}
+  put(el,h);el.className='live '+cls;el.hidden=!h;el.title=el.textContent;   // 窄侧栏里状态行最多两行、超出省略：悬停看全文
+  const n=$('tcNext');if(n)n.onclick=async()=>{const r=await ep('next');if(!r.ok)err(r.error);poll(true)}}
 function drawQueue(){const q=S.queue||[],el=$('tcQueue');el.hidden=!q.length;
-  put(el,q.length?`<div class="qcap"><span>排队 ${q.length} 条：${S.held?'停着，点“发下一条”接着发，不要的点 ×':'这一句做完按顺序自动发'}</span></div>`+q.map(x=>`<div class="qi"><span>${esc(x.text||'（只有图片）')}</span>${(x.images||[]).length?`<em>${x.images.length} 张图</em>`:''}${(x.files||[]).length?`<em>${x.files.length} 个文件</em>`:''}<button class="ib" type="button" data-unq="${esc(x.id)}" title="删掉这条" aria-label="删掉这条" style="width:20px;height:20px">×</button></div>`).join(''):'')}
-$('tcQueue').addEventListener('click',async e=>{const b=e.target.closest('[data-unq]');if(!b)return;const r=await api('/api/chat/unqueue',{id:b.dataset.unq});if(!r.ok)err(r.error);poll(true)});
-$('tcStop').onclick=async()=>{$('tcStop').disabled=true;const r=await api('/api/chat/stop',{});$('tcStop').disabled=false;if(!r.ok)err(r.error);poll(true)};
+  put(el,q.length?`<div class="qcap"><span>排队 ${q.length} 条：${S.held?'停着，点“发下一条”接着发，不要的点 ×':'这一句做完按顺序自动发'}</span></div>`+q.map(x=>`<div class="qi"><span>${esc(x.text||'（只有图片）')}</span>${(x.images||[]).length?`<em>${x.images.length} 张图</em>`:''}${(x.files||[]).length?`<em>${x.files.length} 个文件</em>`:''}<button class="b ghost" type="button" data-now="${esc(x.id)}" title="${S.busy?(S.inter==='live'?'不等了：现在就当插话送进 AI 正在做的这一轮':'不等了：停下这一轮，带着这句接着做'):'现在就发'}" style="height:20px;padding:0 6px">现在发</button><button class="ib" type="button" data-unq="${esc(x.id)}" title="删掉这条" aria-label="删掉这条" style="width:20px;height:20px">×</button></div>`).join(''):'')}
+$('tcQueue').addEventListener('click',async e=>{const n=e.target.closest('[data-now]');if(n){n.disabled=true;const r=await ep('now',{id:n.dataset.now});if(!r.ok)err(r.error);else err('');lastSig='';return poll(true)}
+  const b=e.target.closest('[data-unq]');if(!b)return;const r=await ep('unqueue',{id:b.dataset.unq});if(!r.ok)err(r.error);poll(true)});
+$('tcStop').onclick=async()=>{$('tcStop').disabled=true;const r=await ep('stop');$('tcStop').disabled=false;if(!r.ok)err(r.error);poll(true)};
 $('tcClear').onclick=()=>{$('tcConfirm').hidden=false;$('tcNo').focus()};$('tcNo').onclick=()=>{$('tcConfirm').hidden=true};
 $('tcYes').onclick=async()=>{const r=await api('/api/chat/clear',{});$('tcConfirm').hidden=true;if(!r.ok)err(r.error);lastSig='';poll(true)};
 const fit=()=>{ta.style.height='auto';ta.style.height=Math.min(180,Math.max(64,ta.scrollHeight))+'px'};
@@ -289,8 +348,11 @@ box.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();e.stop
   const items=[...(e.dataTransfer.items||[])];if(items.some(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()?.isDirectory))err('文件夹拖不进来：跟 AI 说文件夹在哪（完整路径），它会复制进来');
   [...e.dataTransfer.files].filter((f,i)=>!(items[i]?.webkitGetAsEntry&&items[i].webkitGetAsEntry()?.isDirectory)).forEach(take)});
 // 拿数据：开着时回复中半秒一次、平时三秒一次；收着时八秒一次（只为按钮上“回复中”的小点）
-async function poll(now){clearTimeout(timer);const r=await api('/api/chat');if(r.ok){S=r;render()}
-  timer=setTimeout(poll,!open?8000:S&&(S.busy||S.other)?500:3000)}
+async function poll(now){clearTimeout(timer);const v=view,r=await api(v?'/api/task?id='+encodeURIComponent(v):'/api/chat');
+  if(v!==view)return;                                                       // 拿数据的时候切了视图：这次的不要
+  if(r.ok){S=r;render()}else if(v){view=null;err(r.error||'子任务打不开');return poll(true)}
+  const tl=S&&(S.tasks||[]).some(t=>TLIVE.includes(t.state));
+  timer=setTimeout(poll,!open?(tl?3000:8000):S&&(S.busy||S.other)?500:tl||view?1500:3000)}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')poll(true)});
 setW();if(store.get('tc-chat-open')==='1'||/[?&]tcchat=1/.test(location.search))show(true);else poll(true);   // 从首页对话“进入项目”过来：直接打开项目的对话
 })();

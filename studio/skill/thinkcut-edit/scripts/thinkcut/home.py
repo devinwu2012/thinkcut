@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from .common import ASSETS, rj, say, die
 from . import chat, design, board, engine, materials, settings, workbench as WB
+import thinkcut_experience as experience  # noqa: E402  我的经验（bin/；common 已把 bin 放进 sys.path）
 
 PAGE = ASSETS / '首页' / 'index.html'
 PORT = WB.HOME_PORT
@@ -445,6 +446,23 @@ def make_handler(root, ports=None):
         except SystemExit as e: raise Oops(str(e).replace('停止：', '')) from None
         return switch(str(q.get('name')).strip())
 
+    # 我的经验（2026-11-30）：这个 IP 积累的经验，首页 IP 菜单里“我的经验…”能改、停用、删（标已删，能恢复）、导出、导入
+    def exp_call(fn):
+        def g(q):
+            ip, _ = here()
+            if q.get('ip') and q['ip'] != ip: raise Oops(f'首页已经切到「{ip}」了：刷新一下再点')
+            try: return fn(ip, q)
+            except (ValueError, OSError) as e: raise Oops(str(e)) from None
+        return g
+
+    def exp_export(ip):
+        f = experience.export_file(ip); subprocess.run(['open', '-R', str(f)], check=False, timeout=10)
+        return {'file': str(f)}
+
+    def exp_info():
+        ip, _ = here()
+        return {'ok': True, 'ip': ip, 'file': str(experience.path(ip)), 'items': experience.load(ip), 'cats': list(experience.CATS)}
+
     def ip_list():
         ip, r = here(); names = cfg().ips() if not pin else [ip]
         return {'ok': True, 'current': ip, 'default': cfg().default_ip(), 'pinned': bool(pin), 'root': str(r), 'ips': names}
@@ -539,7 +557,11 @@ def make_handler(root, ports=None):
               '/api/restore': restore_q,
               '/api/reveal': lambda q: reveal(same_ip(q), q.get('id')),
               '/api/ip': lambda q: switch(q.get('name')), '/api/ip-new': new_ip, '/api/ip-del': del_ip, '/api/ip-undel': undel_ip,
-              '/api/bin-restore': bin_restore}
+              '/api/bin-restore': bin_restore,
+              '/api/exp/edit': exp_call(lambda ip, q: {'item': experience.edit(ip, str(q.get('id') or ''), q.get('text'), q.get('cat'), q.get('state'))}),
+              '/api/exp/add': exp_call(lambda ip, q: {'item': experience.add(ip, q.get('text'), q.get('cat') or '其他', src=f'首页手写（{experience.today()}）')}),
+              '/api/exp/export': exp_call(lambda ip, q: exp_export(ip)),
+              '/api/exp/import': exp_call(lambda ip, q: dict(zip(('added', 'skipped'), experience.import_text(ip, str(q.get('text') or ''), str(q.get('name') or '')[:40]))))}
     for _p, _f in settings.POST.items(): STRICT[_p] = _f            # 设置页（AI、豆包、蚁小二）：和别的操作一样只收首页页面带口令的请求
 
     # AI 对话侧栏（2026-11-27）：首页的对话不属于某个项目；开项、存档走代办里的 project.py，AI 说清楚以后“接到”一个项目才能写它
@@ -609,6 +631,7 @@ def make_handler(root, ports=None):
             if p == '/api/films': return self.send({'ok': True, 'root': str(root), 'ip': ip, 'pinned': bool(pin), 'exists': root.is_dir(), 'films': scan(root) if root.is_dir() else []})
             if p == '/api/ips': return self.send(ip_list())
             if p == '/api/bin': return self.send(bin_list())
+            if p == '/api/exp': return self.send(exp_info())
             if p == '/api/ip-info':
                 try: return self.send(ip_info(q.get('name', '')))
                 except Oops as e: return self.send({'ok': False, 'error': str(e)})

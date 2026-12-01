@@ -246,7 +246,8 @@ def aroll_job(aroll):
     from .common import rj, wj
     info = detect(aroll); d = Path(info['aroll']) / '修音'; f = d / 'job.json'
     old = rj(f) if f.is_file() else {}
-    review = info['main_timeline'] + '_修音'
+    from .resolve import _tidy
+    review = _tidy().short(info['main_timeline'], '修音') or info['main_timeline'] + '_修音'      # v4_修音_1201-2111（2026-12-01 起短名；主线名不是程序的样子用老名字）
     cfg = {'说明': '只给修音用（thinkcut_edit.py aroll-polish 自动写）：剪口播主线的副本上整条修音，主线不动；动画项目另在 02_制作/自动剪辑',
            'aroll': info['aroll'], 'source': info['source'], 'project': info['project'], 'main_timeline': info['main_timeline'],
            'review_timeline': review, 'frames': info['frames'], 'fps': info['fps'], 'format': old.get('format') or '3:4'}
@@ -256,7 +257,7 @@ def aroll_job(aroll):
 
 
 def aroll_cmd(aroll, amount=AMOUNT):
-    """aroll-polish 命令：剪口播交付的主线复制一份「<主线>_修音」（已有就用它），在副本上做 voice-polish。
+    """aroll-polish 命令：剪口播交付的主线复制一份「v4_修音_<主线时间>」（2026-12-01 起短名，见 davinci_timelines.short；已有就用它），在副本上做 voice-polish。
     做完副本收起来（2026-11-28 达芬奇里只留主线和审核线）：要的是修好的口播文件，建审核线时自动放上（resolve.adopt_aroll_polish）。"""
     from . import resolve as R
     job = aroll_job(aroll); name = job['review_timeline']

@@ -19,6 +19,32 @@ LOCK_FILE = Path.home() / '.cache/ai-talking-head-edit/resolve-write.lock'      
 _held = None
 
 
+def _dv_wait(handle):
+    """后台 AI 里（THINKCUT_DV_WAIT＝最多等几秒）拿不到达芬奇写入锁就排队等，等的时候写 THINKCUT_DV_WAIT_FILE（2026-12-01 子任务并行；和 thinkcut resolve.dv_wait 同一个做法）。
+    不在后台 AI 里、或等到时限：照旧抛出 BlockingIOError。"""
+    import fcntl,time,json as _j
+    try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
+    except BlockingIOError:
+        try:limit=float(os.environ.get('THINKCUT_DV_WAIT') or 0)
+        except ValueError:limit=0
+        if limit<=0:raise
+    t0=time.time();mark=os.environ.get('THINKCUT_DV_WAIT_FILE')
+    print(f'达芬奇正被别的命令写着，排队等它做完（最多等 {int(limit//60)} 分钟）…',file=sys.stderr,flush=True)
+    if mark:
+        try:Path(mark).write_text(_j.dumps({'等':'达芬奇','进程':os.getpid(),'开始':time.strftime('%F %T')},ensure_ascii=False),encoding='utf-8')
+        except OSError:pass
+    try:
+        while True:
+            time.sleep(0.5)
+            try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
+            except BlockingIOError:
+                if time.time()-t0>limit:raise
+    finally:
+        if mark:
+            try:Path(mark).unlink()
+            except OSError:pass
+
+
 def write_lock(d, what):
     """写达芬奇前拿锁，拿到就一直拿到本进程结束；别的命令正在写达芬奇就停下说明是谁。两个会话同时写会让达芬奇卡死在“渲染中”。"""
     global _held
@@ -26,7 +52,7 @@ def write_lock(d, what):
     import fcntl, time
     path = Path(os.environ.get('THINKCUT_RESOLVE_LOCK') or LOCK_FILE); path.parent.mkdir(parents=True, exist_ok=True)
     f = open(path, 'a+', encoding='utf-8')
-    try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try: _dv_wait(f)
     except BlockingIOError:
         f.seek(0); who = f.read().strip(); f.close()
         raise RuntimeError('达芬奇正被另一个命令占用，这次没动达芬奇：' + (who or '不知道是谁') + '。等它做完再跑。')

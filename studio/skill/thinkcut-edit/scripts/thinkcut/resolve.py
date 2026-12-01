@@ -74,6 +74,30 @@ def _alive(pid):
     except (ProcessLookupError, TypeError, ValueError, OverflowError): return False
 
 
+def dv_wait(f, what=''):
+    """拿锁（不等）；后台 AI 里（THINKCUT_DV_WAIT＝最多等几秒，engine.Adapter.env 设）拿不到就排队等（2026-12-01 子任务并行：几件活同时跑，达芬奇同一时间一个写、其余等），
+    等的时候写 THINKCUT_DV_WAIT_FILE（子任务卡片上显示“等达芬奇”）。等到时限还没拿到就照旧抛 BlockingIOError。"""
+    import fcntl
+    try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); return
+    except BlockingIOError:
+        try: limit = float(os.environ.get('THINKCUT_DV_WAIT') or 0)
+        except ValueError: limit = 0
+        if limit <= 0: raise
+    t0 = time.time(); mark = os.environ.get('THINKCUT_DV_WAIT_FILE')
+    print(f'达芬奇正被别的命令写着，排队等它做完（最多等 {int(limit // 60)} 分钟）…', file=sys.stderr, flush=True)
+    if mark:
+        with contextlib.suppress(OSError): Path(mark).write_text(json.dumps({'等': '达芬奇', '什么': what, '进程': os.getpid(), '开始': time.strftime('%F %T')}, ensure_ascii=False), encoding='utf-8')
+    try:
+        while True:
+            time.sleep(0.5)
+            try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); return
+            except BlockingIOError:
+                if time.time() - t0 > limit: raise
+    finally:
+        if mark:
+            with contextlib.suppress(OSError): Path(mark).unlink()
+
+
 def lock(job=None, what=None):
     """拿达芬奇写入锁，拿到就一直拿到本进程结束；拿不到（别的命令正在写达芬奇）直接停，说明是谁在用。同一进程重复拿不重复加。"""
     global _held
@@ -82,7 +106,7 @@ def lock(job=None, what=None):
     path = Path(os.environ.get('THINKCUT_RESOLVE_LOCK') or LOCK_FILE); path.parent.mkdir(parents=True, exist_ok=True)
     f = open(path, 'a+', encoding='utf-8')
     try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        dv_wait(f, what or ' '.join(sys.argv[1:3]))
     except BlockingIOError:
         f.seek(0); txt = f.read().strip(); f.close()
         try: who = json.loads(txt) if txt.startswith('{') else {'进程号': int(txt), '命令': '口播剪辑（B-roll/花字写入）'}
@@ -403,6 +427,16 @@ def tidy_after_ai(job: Job, r, p, before=None, by_ai=False):
     out['notes'] = notes; out['dir'] = str(old_dir(job)); return out
 
 
+def ask_unknown(job: Job, p):
+    """审片台打开时查一次（只读，不动任何时间线）：工程里不认识的线写进记录的 ask，返回这份名单（见 bin/davinci_timelines.py unknown）。"""
+    return _tidy().unknown(p, [job.get('review_timeline') or polish_line(job), job['main_timeline']], old_dir(job), known_reviews(job))
+
+
+def drop_unknown(job: Job, r, p, names):
+    """用户在审片台点“收走”：不认识的线照 retire 导 DRT 再删（主线、当前审核线不动）。返回收掉的名字。"""
+    return _tidy().drop(r, p, [job.get('review_timeline') or polish_line(job), job['main_timeline']], old_dir(job), names, say=say)
+
+
 def adopt_aroll_polish(job: Job):
     """剪口播阶段 aroll-polish 修过音（修音副本已收起来），动画项目还没修：同一条主线、一样长就直接用那份修音口播，不用再修一遍。"""
     if job.get('voice_polish') or not job.get('aroll'): return
@@ -544,7 +578,7 @@ def _review(job: Job, made, name=None, broll=None, force_len=False, allow_gaps=F
     if left: say(left)
     main, _ = ensure_main(job, p)               # 主线万一不在了按备份导回来
     mp = p.GetMediaPool(); root = mp.GetRootFolder(); T = timelines(p)
-    final = name = name or job.get('review_timeline') or f"{job['main_timeline']}_卡点审核"
+    final = name = name or job.get('review_timeline') or _tidy().short(job['main_timeline'], '审核') or f"{job['main_timeline']}_卡点审核"      # 默认 v4_审核_1201-2111（2026-12-01 起短名）
     if name in T:                               # 重建同名审核线：先用临时名建，建好收掉旧的再改回这个名字（2026-11-28）
         if name not in known_reviews(job): die(f'已有时间线「{name}」（不是程序建的审核线），换个名字（--name）')
         name = final + '_建线中'

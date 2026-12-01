@@ -9,7 +9,7 @@ from pathlib import Path
 if os.environ.get('PYTHONUTF8') != '1':          # 达芬奇脚本模块会把 locale 改成 C，中文输出要 UTF-8 模式
     os.execve(sys.executable, [sys.executable] + sys.argv, {**os.environ, 'PYTHONUTF8': '1'})
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from thinkcut.common import Job, wj, say, die   # noqa: E402
+from thinkcut.common import Job, wj, say, die, render_slot   # noqa: E402
 from thinkcut import formats   # noqa: E402
 
 
@@ -160,7 +160,7 @@ def main():
     p = c('export-peak', '只重跑导出后的“量响度和真峰值、超了就限幅”这一步（export 导完但量不出来时用）'); p.add_argument('--file', required=True, help='已导出的成片')
     p = c('voice-polish', '口播降噪修音：审核线上达芬奇人声隔离渲纯口播 → ffmpeg 修音 → 放“口播（隔离修音）”轨、关音频 1；以后 review/export 都按它')
     p.add_argument('--name', help='时间线（默认审核线）'); p.add_argument('--amount', type=int, default=70, help='人声隔离强度（默认 70）')
-    p = c('aroll-polish', '剪口播交付后直接修音（2026-11-27 261114 新1）：不要动画项目，在主线副本「<主线>_修音」上做 voice-polish（主线不动，做完副本收起来）；dir 写剪口播工程（<片名>_AI剪辑）')
+    p = c('aroll-polish', '剪口播交付后直接修音（2026-11-27 261114 新1）：不要动画项目，在主线副本「v4_修音_<主线时间>」上做 voice-polish（主线不动，做完副本收起来）；dir 写剪口播工程（<片名>_AI剪辑）')
     p.add_argument('--amount', type=int, default=70, help='人声隔离强度（默认 70）')
     p = c('workbench', '审片台：起本机网页（8 个栏目：写稿＝页面上的“文稿”、文案＝页面上的“口播精剪”、口播试听＝“配音试听”、动画、审核线＝“审片”、导航文字（并入审片）、封面、上传文案＝“发布”），打印网址；已在跑就复用。还没 init 时也能开（项目文件夹写项目文件夹：只有文案栏；剪完口播多一个口播精剪栏）。发布一项给用户看、读结果、回复也用它。说明见 references/审片工作台.md')
     p.add_argument('--round', type=int, help='换到第几轮（每轮新审核线建好后写）'); p.add_argument('--port', type=int, help='指定端口（默认从 8765 起找空的）')
@@ -193,7 +193,14 @@ def main():
     p.add_argument('--stop', action='store_true', help='停掉首页（各个项目的审片台不受影响）')
     p.add_argument('--wait', action='store_true', help='AI 用：挂着等所有项目，任何一个项目有人点“提交 AI”就打印是哪个项目的什么事并退出（Claude Code 放后台跑）')
     p.add_argument('--wait-timeout', type=float, default=0, metavar='秒', help='和 --wait 一起用：最多等多少秒（默认一直等）')
+    p = c('task', '子任务（2026-12-01）：总管 AI 开长活（封面、动画、导航条、B-roll、简介标签、其他）并行做，交给审片台开一个独立的后台 AI；list 看各子任务的状态', dir=False)
+    p.add_argument('action', choices=['start', 'list']); p.add_argument('kind', nargs='?', help='种类：封面、动画、导航条、B-roll、简介标签、其他')
+    p.add_argument('want', nargs='?', default='', help='要求（写清用户要什么；子任务不带总对话的历史）')
+    p.add_argument('--dir', default='.', help='项目的审片台数据文件夹（02_制作/自动剪辑）或项目文件夹，默认当前文件夹')
+    p.add_argument('--wait', type=float, default=8, help=argparse.SUPPRESS)
     a = ap.parse_args()
+    if a.cmd == 'task':
+        from thinkcut import task; return task.cli(task.job_dir(a.dir), a)
     if a.cmd == 'init': return cmd_init(a)
     if a.cmd == 'note': return cmd_note(a)
     if a.cmd == 'assume':
@@ -211,6 +218,15 @@ def main():
     if a.cmd == 'aroll-polish':
         from thinkcut import voice; return voice.aroll_cmd(a.dir, a.amount)
     job = Job(a.dir)
+    if a.cmd in HEAVY:                            # CPU 重的本地渲染：后台 AI 里过渲染闸门（bin/render_gate.py，2026-12-01 子任务并行），同时最多几个，多的排队
+        with render_slot(a.cmd): return run_cmd(a, job)
+    return run_cmd(a, job)
+
+
+HEAVY = ('aroll-render', 'anim-render', 'anim-assemble', 'anim-labelcheck', 'pip', 'subs', 'placeholder-images')
+
+
+def run_cmd(a, job):
     if getattr(a, 'force_over', False):           # subs/subs-track/pip/anim-assemble/anim-render/nav 的 --force：当前审核线引用着也覆盖（2026-11-22 新3）
         from thinkcut.common import allow_overwrite; allow_overwrite()
     from thinkcut import aroll, beats, anim, overlay, sfx, subs, resolve, status, check, voice

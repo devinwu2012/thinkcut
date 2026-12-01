@@ -32,5 +32,13 @@
   "label_squeeze_min": 0.75,
   "dot": "#FFFFFF",
   "dot_ratio": 0.0125,
-  "label_bar_gap_ratio": 0.0065
+  "label_bar_gap_ratio": 0.0065,
+  "layout": "proportional",
+  "focus_ratio": 0.42,
+  "focus_scale": 1.8,
+  "focus_near_scale": 1.1,
+  "focus_min_chars": 2,
+  "focus_seconds": 0.45,
+  "segment": "duration",
+  "segment_min_chars": 2.5
 }

@@ -5,7 +5,7 @@ import subprocess
 
 from . import ledger, matte
 from .audio import audio_preflight, is_sound, sound_track
-from .resolve_io import ResolveIO, SETTINGS
+from .resolve_io import ResolveIO, SETTINGS, short_name
 from .snapshot import frame_timecode, still, write_json, read_timeline
 
 
@@ -329,7 +329,7 @@ def review(resolve, project, timeline, project_name, work_dir, pad=30, merge_gap
         raise ValueError('花字整批写入还没完成，不能建审片线；下一步：等设视频源目标的用 build --resume 续做，失败的先 recover，再 review')
     segments = review_ranges(record, int(timeline.GetStartFrame()), int(timeline.GetEndFrame()), pad, merge_gap)
     stamp = datetime.now().strftime('%m%d-%H%M')
-    name = f'审片_{timeline.GetName()}_{stamp}'
+    name = f'审片_{short_name(timeline.GetName())}_{stamp}'      # 审片_v4_1201-2130（2026-12-01 起短名）
     output = work_dir/f'审片清单_{stamp}.md'
     evidence = work_dir/'审片证据'/stamp
     if not apply:

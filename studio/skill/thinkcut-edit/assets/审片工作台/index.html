@@ -73,6 +73,12 @@ button:disabled{cursor:default}button:disabled:not(.btn){opacity:.45}
 @keyframes popin{from{opacity:0;transform:translateY(calc(4px * var(--move))) scale(calc(1 - .02 * var(--move)))}to{opacity:1;transform:none}}
 .pop-body{position:absolute;right:0;top:36px;width:420px;max-height:76vh;overflow:auto;background:var(--card);border-radius:var(--r-xl);box-shadow:var(--sh-pop);padding:14px 16px;z-index:20;font-size:var(--fs-13);line-height:var(--lh-13);white-space:normal;transform-origin:top right}
 .pop[open]>.pop-body{animation:popin var(--dur-2) var(--ease)}
+/* —— 复盘（我的经验，2026-11-30）：经验候选逐条采纳 —— */
+.lsnbody{width:540px;max-width:calc(100vw - 32px)}.lsn-tip{margin:0 0 8px;color:var(--t2)}.lsn-go{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.lsn{border-top:var(--hair-w) solid var(--hairline);padding:10px 0}.lsn.done .lsn-tx{color:var(--t3)}.lsn-k{font-size:var(--fs-11);color:var(--t3)}.lsn-k b{color:var(--t2)}
+.lsn-tx{margin:2px 0}.lsn-why{font-size:var(--fs-12);color:var(--t3)}.lsn-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.lsn textarea{display:block;width:100%;padding:6px 8px;margin:4px 0;min-height:52px;resize:vertical;line-height:1.5}.lsn select{height:24px}
+.lsn-ck{display:flex;gap:8px;align-items:baseline;margin:4px 0}
 .pop-body h3{font-size:var(--fs-12);font-weight:var(--fw-b);color:var(--t3);margin:12px 0 4px}.pop-body h3:first-child{margin-top:0}.pop-body ul{margin:0;padding-left:18px}.pop-body li{margin:4px 0}
 .dvsum{display:flex;align-items:center;gap:6px;border-radius:var(--r-s);height:24px;padding:0 8px;font-size:var(--fs-12);color:var(--t2);transition:background-color var(--dur-1) var(--ease)}.dvsum:hover,.pop[open]>.dvsum{background:var(--fill)}
 .dvdot{width:6px;height:6px;border-radius:50%;background:var(--s-off);flex:0 0 auto}.dvdot.ok{background:var(--s-ok)}.dvdot.play{background:var(--s-ok);box-shadow:0 0 0 2px var(--s-ok-bg)}.dvdot.err{background:var(--s-err)}.dvdot.off{background:var(--s-off)}
@@ -145,7 +151,7 @@ body.col-drag{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .mainbtn:disabled{background:var(--fill-h);box-shadow:none}.mainbtn.done{background:var(--s-ok-bg);color:var(--s-ok-t);box-shadow:none;cursor:default}
 .ch-err{margin:0;padding:6px 20px;background:var(--s-err-bg);color:var(--s-err-t);font-size:var(--fs-13);border-bottom:var(--hairline)}.ch-err[hidden]{display:none}
 /* 审片栏：达芬奇开错了、审核线要重建时的提示条（一行一件事，右边一个按钮；2026-11-29 QA走查） */
-.rv-bar{margin:0;padding:0 20px;background:var(--s-todo-bg);color:var(--s-todo-t);font-size:var(--fs-13);border-bottom:var(--hairline)}.rv-bar[hidden]{display:none}
+#tlask{flex:0 0 auto}.rv-bar{margin:0;padding:0 20px;background:var(--s-todo-bg);color:var(--s-todo-t);font-size:var(--fs-13);border-bottom:var(--hairline)}.rv-bar[hidden]{display:none}
 .rv-bar p{display:flex;align-items:center;gap:var(--sp-3);margin:0;padding:6px 0}.rv-bar p span{flex:1;min-width:0}.rv-bar .btn{flex:none}
 /* 分段控件（macOS）：底 --seg、圆角 8、内边 2；选中格白块＋细边、圆角 6、中粗；悬停只加淡底 */
 .seg{display:flex;gap:2px;background:var(--seg);border-radius:var(--r-m);padding:2px;font-size:var(--fs-12)}
@@ -484,6 +490,7 @@ section h2 .sq{font-size:var(--fs-12);font-weight:var(--fw-r);color:var(--s-todo
 .strip .tl-ch{position:absolute;inset:0;height:auto}
 .strip .tl-ch span{height:32px;line-height:14px;padding:3px 0 0 8px;border-left:var(--hair-w) solid var(--tl-line);color:var(--tl-t);font-size:var(--fs-11)}
 .strip .tl-ch span:first-child{border-left:0;padding-left:0}
+.tlin{font:inherit;font-size:var(--fs-11);color:var(--t1);background:var(--card);border:0;border-radius:var(--r-s);padding:1px 4px;width:calc(100% - 8px);min-width:5em;box-shadow:0 0 0 1px var(--blue),0 0 0 3px var(--ring);outline:0;position:relative;z-index:3}
 .strip .tl-track{position:absolute;left:0;right:0;bottom:2px;height:3px;overflow:visible}
 .strip .tl-track .sh{top:0;bottom:0;border-radius:var(--r-pill);margin-left:1px;margin-right:1px}.strip .chb{display:none}
 .strip .tchb{bottom:0}
@@ -513,6 +520,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[tabindex]:focus-visi
 </style>
 <header class="topbar"><button id="goHome" class="tbicon" hidden title="全部项目：返回首页查看所有项目、新建项目（本项目的状态均保留）" aria-label="全部项目"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2" width="5.5" height="5.5" rx="1.3"/><rect x="9" y="2" width="5.5" height="5.5" rx="1.3"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.3"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.3"/></svg></button><div class="tb-title"><span id="filmname" class="film"></span><h1>ThinkCut<span class="cn"> 思刻</span> · 审片台</h1></div><nav id="cols" aria-label="栏目"></nav>
 <button id="listenBtn" class="tt listenb" hidden title="口播要你听一下再拍板的东西（机器配音占位、气口或修音的新旧对比）">要你听</button><div class="totals"><button id="tTurn" class="tt" title="待审阅与待提交的事项：点击跳到第一处">待审阅 <b>0</b></button><span class="bar-sep">｜</span><button id="tAi" class="tt" title="已提交 AI 的事项：点击跳到第一处">AI 处理中 <b>0</b></button></div>
+<details id="lsnpop" class="pop ovl" hidden><summary class="tt" title="复盘：把这个项目里你纠正过的、新定的做法整理成经验，以后 AI 开工照做">复盘<b id="lsnN"></b></summary><div class="pop-body lsnbody" id="lsnbody"></div></details>
 <details id="aipop" class="pop ovl"><summary class="dvsum" title="当前用哪个 AI、它的状态：点开看详情、换 AI"><i id="aidot" class="dvdot"></i><span id="aiword">AI</span></summary><div class="pop-body aibody" id="aibody"></div></details>
 <details id="dvpop" class="pop ovl"><summary class="dvsum" title="达芬奇：点开看详情"><i id="dvdot" class="dvdot"></i><span id="dvword">达芬奇</span><span id="clock"></span></summary><div class="pop-body">
 <p id="dvnote">正在连达芬奇…</p>
@@ -541,6 +549,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[tabindex]:focus-visi
 <li><b>发布：</b>简介、标签直接改，自动保存进 项目.json（标签 8–10 个、数字只用口播里说过的，不合要求会写原因、先存成草稿）。</li>
 <li>写的字都自动保存，不用点保存。</li></ul></div></details><button id="tcChatBtn" type="button" title="跟 AI 说一句（⌘K）" aria-label="对话（⌘K）" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3h9c.83 0 1.5.67 1.5 1.5V10c0 .83-.67 1.5-1.5 1.5H8l-3 2.5v-2.5H3.5C2.67 11.5 2 10.83 2 10V4.5C2 3.67 2.67 3 3.5 3z"/></svg><span class="tc-l">对话</span><kbd>⌘K</kbd></button><div class="ch-main tb-main" id="tbmain"></div></header>
 <div id="netbar" class="netbar" role="status" hidden></div>
+<div id="tlask" class="rv-bar" role="status" hidden></div>
 <div class="shell"><div class="panes">
 <div class="pane" data-col="写稿"><div class="colhead"><div class="ch-name"><h2>文稿</h2><span class="ch-sum" data-sum="写稿"></span></div>
 <div class="ch-tools"><span class="wfs" title="正文的字号"><button id="wfm" class="btn">A−</button><button id="wfp" class="btn">A+</button></span>
@@ -614,6 +623,25 @@ const fix=s=>FIX.reduce((a,[r,w])=>a.replace(r,w),String(s??''));
 // 栏目未开始／空（2026-11-26 界面精修）：整块内容区居中——圆角方块里一个线性图标、标题、一句说明、有下一步时一个次按钮；参数里的字由调用处转义好
 const EICO={wait:'<circle cx="8" cy="8" r="6"/><path d="M8 4.75V8l2.25 1.5"/>',cut:'<circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M5.75 9.9 11 2.5M10.25 9.9 5 2.5"/>'};
 const emptyHtml=(t,d,btn,ico)=>`<div class="emptycol"><div class="e-ico"><svg viewBox="0 0 16 16" aria-hidden="true">${EICO[ico||'wait']}</svg></div><p class="e-t">${t}</p>${d?`<p class="e-d">${d}</p>`:''}${btn||''}</div>`;
+// 封面栏、动画栏没开始（2026-12-01 用户定）：中间一个主按钮“开始做封面／动画”，点了开一个子任务（独立的后台 AI，和总对话同时跑、不占它）按固定流程做；同一种子任务已经在做时灰着、写原因
+const TLIVE=['排队','在做','等达芬奇','等渲染'];
+const taskOf=k=>(D&&D.tasks||[]).find(t=>t.kind===k&&TLIVE.includes(t.state));
+const taskWhy=k=>{const t=taskOf(k);return t?`「${t.title}」子任务${t.state}：点对话栏里它的卡片看进度`:''};
+const startText=(c,why)=>why?`${why}。`:`点下面的按钮，开一个子任务按固定流程做${c}：它是独立的后台 AI，和对话栏里的总对话同时进行、不占总对话；做好的发到这里等你审阅，进度看对话栏里的卡片。`;
+function startHtml(c){if(!['封面','动画'].includes(c)||D.lite||!BD||!BD.ucols||!mcol(c).off)return '';const why=taskWhy(c);
+  return emptyHtml('未开始',esc(startText(c,why)),`<button class="btn primary colstart" data-start="${esc(c)}"${why?` disabled title="${esc(why)}"`:''}>开始做${esc(c)}</button>`)}
+// 子任务在不在做每次取数据都跟着变（不等整栏重画：数据版本没变、或正在对话里打字时整栏不重画）
+function startBusy(){document.querySelectorAll('.colstart').forEach(b=>{if(b.textContent==='正在开始…')return;const why=taskWhy(b.dataset.start);b.disabled=!!why;b.title=why;
+  const t=b.closest('.emptycol')?.querySelector('.e-d');if(t)t.textContent=startText(b.dataset.start,why)});
+  document.querySelectorAll('.upask').forEach(b=>{if(b.textContent==='正在开始…')return;const why=taskWhy('简介标签');b.disabled=!!why;b.title=why||'开一个子任务：AI 按这个 IP 的平台和口吻写简介、标签，写回这里等你改'})}
+const openTask=id=>{if(window.tcChat){window.tcChat.open();id&&window.tcChat.task&&window.tcChat.task(id)}};
+document.addEventListener('click',async e=>{const b=e.target.closest('.colstart');if(!b||b.disabled)return;const c=b.dataset.start;b.disabled=true;b.textContent='正在开始…';
+  const r=await post('/api/col/start',{column:c});if(!r.ok){say(r.error,1);load(true);return}
+  openTask(r.task);say(`开了子任务「${r.title}」${r.state==='排队'?'（同时在做的已满，排队中）':''}：过程在右边对话栏里，做好的会发到${c}栏`);load(true)});
+// 发布栏“让 AI 写简介和标签”（2026-12-01）：开子任务
+document.addEventListener('click',async e=>{const b=e.target.closest('.upask');if(!b||b.disabled)return;b.disabled=true;b.textContent='正在开始…';
+  const r=await post('/api/task/start',{kind:'简介标签'});b.textContent='让 AI 写简介和标签';if(!r.ok){say(r.error,1);load(true);return}
+  openTask(r.task);say(`开了子任务「${r.title}」：写好的简介、标签会填进这里`);load(true)});
 let toastT=0;
 // —— 规矩 8：盖在页面上的东西（class="ovl"）点外面空白处关、Esc 关；关之前先存没存完的字 ——
 const PEND={},LT={};   // 还没存出去的字：key → 存的函数（自动保存的等待期里）；LT：各自的计时器
@@ -741,14 +769,20 @@ function strip(){phLine();rvBar();const s=$('strip'),dur=fullDur();if(!D||D.lite
   s.innerHTML=`<div class="tl" id="tl"><div class="tl-track">${(D.shots||[]).map(x=>`<i class="sh sh-${SK[x.kind]||'pic'}" style="left:${pc(x.a)}%;width:${Math.max(.25,pc(x.b)-pc(x.a))}%"></i>`).join('')}
 ${CH.slice(1).map(c=>`<i class="chb" style="left:${pc(c.a)}%"></i>`).join('')}${D.markers.filter(shown).flatMap(m=>(m.touched||[]).map(x=>`<i class="tchb${active===m.id?' on':''}" data-c="${m.id}" style="left:${pc(x.a)}%;width:${Math.max(.4,pc(x.b)-pc(x.a))}%" title="AI 按第 ${NO[m.id]} 条意见连带改了这里（${mmss(x.a)}–${mmss(x.b)}）"></i>`)).join('')}</div>
 <div class="tl-marks">${D.markers.filter(shown).map(m=>`<button class="pin p-${isCur(m)?(UST[m.ustate]||'none'):'old'}${active===m.id?' on':''}" data-c="${m.id}" style="left:${pc(m.t)}%" title="第 ${NO[m.id]} 条 · ${mmss(m.t)}${m.ustate?' · '+m.ustate:''}：${esc((m.text||m.quote||'').slice(0,40))}">${NO[m.id]}</button>`).join('')}</div>
-<div class="tl-ch">${CH.map(c=>`<span style="left:${pc(c.a)}%;width:${Math.max(0,pc(Math.min(c.b,dur))-pc(c.a))}%" title="${esc(D.nav_labels?.[c.id]??c.label)} ${mmss(c.a)}">${esc(D.nav_labels?.[c.id]??c.label)}</span>`).join('')}</div>
+<div class="tl-ch">${CH.map(c=>`<span data-ch="${esc(c.id)}" style="left:${pc(c.a)}%;width:${Math.max(0,pc(Math.min(c.b,dur))-pc(c.a))}%" title="${esc(D.nav_labels?.[c.id]??c.label)} ${mmss(c.a)}${c.id?' · 双击改导航条上的字':''}">${esc(D.nav_labels?.[c.id]??c.label)}</span>`).join('')}</div>
 <i id="ph" class="ph" style="left:${pc(T)}%"></i><span id="tlhover"></span></div>
 <div class="tl-legend">${kinds.map(k=>`<span><i class="sh-${SK[k]||'pic'}"></i>${esc(k)}</span>`).join('')}<span><i style="background:var(--t1);width:2px;opacity:.55"></i>章节</span><span><i style="background:var(--playhead);width:2px"></i>播放头</span><span><i style="background:var(--s-wait);border-radius:var(--r-pill)"></i>意见</span>${TCH.length?'<span><i style="background:var(--s-ai);height:3px"></i>AI 连带改的</span>':''}</div>`}
 function phMove(){const p=$('ph'),dur=D&&fullDur();if(p&&dur)p.style.left=Math.max(0,Math.min(100,T/dur*100))+'%'}
 $('strip').addEventListener('mousemove',e=>{const tl=e.target.closest('.tl'),h=$('tlhover');if(!tl||!h)return;const r=tl.getBoundingClientRect(),t=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*fullDur();
   h.style.display='block';h.style.left=(e.clientX-r.left)+'px';h.textContent=e.target.classList.contains('pin')?e.target.title.split('：')[0]:e.target.classList.contains('tchb')?e.target.title.split('（')[0]:'跳到 '+mmss(t)});
+// 时间条上的章节名双击就地改（2026-11-30 用户：“这时间线的文字以前不是双击就可以改的吗？……要，加上”）：改的是正文里那一章标题同一个输入框，存法照旧（自动存到 /api/nav，提交 AI 时一起发）
+$('strip').addEventListener('dblclick',e=>{const sp=e.target.closest('.tl-ch span[data-ch]');if(!sp||!sp.dataset.ch)return;
+  const box=[...document.querySelectorAll('#content input.chin')].find(x=>x.dataset.ch===sp.dataset.ch);if(!box)return;
+  e.preventDefault();const old=box.value,ip=document.createElement('input');ip.className='tlin';ip.maxLength=24;ip.value=old;sp.textContent='';sp.appendChild(ip);ip.focus();ip.select();
+  let done=false;const fin=ok=>{if(done)return;done=true;const v=ip.value.trim();if(ok&&v&&v!==old){box.value=v;box.dispatchEvent(new Event('input',{bubbles:true}))}else strip()};
+  ip.addEventListener('keydown',k=>{if(k.isComposing)return;if(k.key==='Enter'){k.preventDefault();fin(true)}else if(k.key==='Escape'){k.preventDefault();fin(false)}});ip.addEventListener('blur',()=>fin(true))});
 $('strip').addEventListener('mouseleave',()=>{const h=$('tlhover');if(h)h.style.display='none'});
-$('strip').addEventListener('click',e=>{const tb=e.target.closest('.tchb');if(tb){const id=+tb.dataset.c;setActive(id);showCard(id);say(`这里是 AI 按第 ${NO[id]} 条意见连带改的`)}
+$('strip').addEventListener('click',e=>{if(e.target.closest('.tlin'))return;const tb=e.target.closest('.tchb');if(tb){const id=+tb.dataset.c;setActive(id);showCard(id);say(`这里是 AI 按第 ${NO[id]} 条意见连带改的`)}
   const pin=e.target.closest('.pin');if(pin){const m=mk(+pin.dataset.c);setActive(m.id);showCard(m.id);showMark(m.id);jump(m.t);return}
   const tl=e.target.closest('.tl');if(!tl)return;const r=tl.getBoundingClientRect();jump(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*fullDur())});
 // —— 读数据（3 秒一次；正在写字、拖动时不刷新） ——
@@ -766,16 +800,56 @@ async function load(force){let d;
   if(d.ok===false||!d.board&&!d.markers){FAILS++;netbar('err',(d.error?human(d.error):'项目数据读取出错')+'　可让 AI 检查这个项目的数据文件。');return}
   FAILS=0;netbar((d.errors||[]).length?'warn':null,(d.errors||[]).map(human).join('；')+'　其余栏目照常可用；可让 AI 修复。');
   if(d.board?.token&&d.board.token!==TOKEN){TOKEN=d.board.token;if(!typing()&&!Object.keys(PEND).length){location.reload();return}flushSaves();say('审片台服务已重启：本段写完后请刷新页面（⌘R）以使用新版')}   // 服务重启了：换成新口令，没在打字就整页刷新用上新版页面
-  if(!force&&D&&d.version===D.version)return;if(!force&&(typing()||drag)){stale=true;return}D=d;BD=D.board;stale=false;draw();renderBoard()}
+  startBusy();
+  if(!force&&D&&d.version===D.version)return;if(!force&&(typing()||drag)){stale=true;return}D=d;BD=D.board;stale=false;draw();renderBoard();renderLesson()}
+// —— 复盘（我的经验，2026-11-30）：AI 列经验候选，你逐条点 采纳／改一下再采纳／不要；发布栏做完后自动打开一次
+let LSN_EDIT=null;
+function renderLesson(){const L=D&&D.lesson,p=$('lsnpop');if(!p)return;p.hidden=!L;if(!L)return;
+  const todo=L.items.filter(x=>x.state==='待定');$('lsnN').textContent=todo.length?' '+todo.length:'';
+  if(L.published&&!L.prompted&&!L.items.length&&!p.open){p.open=true;L.prompted=true;post('/api/lesson/later',{})}
+  const a=document.activeElement;if(LSN_EDIT&&a&&$('lsnbody').contains(a)&&/TEXTAREA|SELECT/.test(a.tagName))return;
+  const ck={'生效':'st st-ok','又出问题':'st st-wait','没用到':'lsn-k'};
+  let h=`<h3>复盘：把这个项目里你纠正过的、新定的做法整理成经验</h3><p class="lsn-tip">AI 读反馈记录、对话和各栏的改动，列出候选。<b>偏好</b>采纳后记进“我的经验”（IP「${esc(L.ip)}」，现在启用 ${L.enabled} 条），以后 AI 开工都照做；<b>程序问题</b>${L.author?'采纳后交给架构审查':'采纳后写进“反馈给作者”草稿，发不发你自己定'}。</p>`
+    +`<div class="lsn-go"><button class="btn sm ${L.items.length?'':'primary'}" data-lsn="start">${L.items.length?'再复盘一次':'开始复盘'}</button>${L.at?`<span class="lsn-k">上次复盘 ${esc(L.at.slice(5,16))}</span>`:''}</div>`;
+  if(L.checks.length)h+='<h3>以前采纳的经验，这个项目里怎么样</h3>'+L.checks.map(c=>`<div class="lsn-ck"><span class="${ck[c.result]||'lsn-k'}">${esc(c.result)}</span><span>${esc(c.eid)}　${esc(c.note||'')}</span></div>`).join('');
+  if(L.items.length)h+=`<h3>经验候选（${todo.length} 条待定）</h3>`;
+  for(const x of L.items){const ed=LSN_EDIT===x.id&&x.state==='待定';
+    h+=`<div class="lsn${x.state==='待定'?'':' done'}" data-id="${esc(x.id)}"><div class="lsn-k"><b>${esc(x.kind)}</b> · ${esc(x.cat)}${x.state==='待定'?'':' · '+esc(x.state)}${x.eid?' · 记成 '+esc(x.eid):''}</div>`
+      +(ed?`<textarea id="lsnTa">${esc(x.text)}</textarea><select id="lsnCat">${L.cats.map(c=>`<option${c===x.cat?' selected':''}>${esc(c)}</option>`).join('')}</select>`:`<div class="lsn-tx">${esc(x.text)}</div>`)
+      +(x.why?`<div class="lsn-why">依据：${esc(x.why)}</div>`:'')
+      +`<div class="lsn-acts">`+(x.state!=='待定'?`<button class="btn ghost sm" data-lsn="undo">撤回</button>${x.report?`<span class="lsn-k">${esc(x.report)}</span>`:''}`
+        :ed?`<button class="btn primary sm" data-lsn="save">采纳改好的</button><button class="btn ghost sm" data-lsn="cancel">取消</button>`
+        :`<button class="btn primary sm" data-lsn="adopt">采纳</button><button class="btn sm" data-lsn="edit">改一下再采纳</button><button class="btn ghost sm" data-lsn="drop">不要</button>`)+'</div></div>'}
+  $('lsnbody').innerHTML=h}
+$('lsnpop').addEventListener('toggle',()=>{if($('lsnpop').open)load(true).catch(()=>{})});      // 打开就现取：对话框里正在打字时页面不自动刷新，候选可能是旧的
+$('lsnbody').addEventListener('click',async e=>{const b=e.target.closest('[data-lsn]');if(!b)return;const k=b.dataset.lsn,id=b.closest('.lsn')?.dataset.id;
+  if(k==='edit'){LSN_EDIT=id;renderLesson();$('lsnTa')?.focus();return}
+  if(k==='cancel'){LSN_EDIT=null;renderLesson();return}
+  if(k==='start'){const r=await post('/api/lesson/start',{});if(!r.ok)say(r.error,1);else{$('lsnpop').open=false;window.tcChat&&window.tcChat.open();say('已交给 AI 复盘，过程在右边对话栏里；候选出来后在“复盘”里逐条点')}return}
+  const q={id,action:k==='save'?'adopt':k};if(k==='save'){q.text=$('lsnTa').value;q.cat=$('lsnCat').value}
+  const r=await post('/api/lesson/decide',q);if(!r.ok){say(r.error,1);return}LSN_EDIT=null;say(r.msg||'好了');load(true).catch(()=>{})});
 // 在首页里切到别的片子时，首页通知这一页“看不见了”：停下轮询（不读数据、不问达芬奇），回来时马上刷新（2026-11-24 首页）
 let PAUSED=false;const EMB=window.parent!==window,HOMEQ=new URLSearchParams(location.search).get('home');
-window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.cutdesk!=='visible')return;PAUSED=!e.data.on;if(!PAUSED)load(true).catch(()=>{})});
+window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.cutdesk!=='visible')return;PAUSED=!e.data.on;if(!PAUSED){load(true).catch(()=>{});tlCheck()}});
 setInterval(()=>{if(!PAUSED)load().catch(()=>{})},3000);
 document.addEventListener('focusout',()=>setTimeout(()=>{if(stale&&!typing())load(true)},700));
 // —— 达芬奇：每 0.5 秒读一次停在哪（顶栏一个状态灯，点开看详情；出错写在审核线栏里） ——
 // 达芬奇放的是不是这个项目该看的那条线（2026-11-29 QA走查）：DVW＝开错了时服务给的（现在开着什么、该切到哪），这时不播不跳，审片栏给“切到审核线”；DVL＝对得上时正放的那条线，写在栏名旁边
 let DVW=null,DVL=null,RVB='';
-function rvBar(){const el=$('rvbar');if(!el||!D)return;const rows=[];
+// 达芬奇里不是程序建的时间线（2026-12-01 用户：“如果他发现有不是他的时间线应该问我是否删除”）：顶上问一句，收走＝先存 DRT 备份再删，留着＝以后不再问
+let TLA='';
+function tlAsk(){const el=$('tlask');if(!el||!D)return;const n=D.tl_ask||[];
+  const h=n.length?`<p><span>达芬奇里还有 ${n.length} 条不是程序建的时间线：${esc(n.join('、'))}。要收走吗？（先存备份，能找回）</span><button class="btn primary sm" data-tla="drop" title="每条先导出 DRT 备份到 02_制作/旧时间线/，再从达芬奇删掉；要找回：达芬奇 文件 → 导入 → 时间线">收走</button><button class="btn sm" data-tla="keep" title="这几条是你自己的，留着；以后不再问">留着</button></p>`:'';
+  if(h!==TLA){TLA=h;el.innerHTML=h}el.hidden=!n.length}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-tla]');if(!b||b.disabled||!D)return;const k=b.dataset.tla,names=D.tl_ask||[];
+  document.querySelectorAll('[data-tla]').forEach(x=>x.disabled=true);
+  try{if(k==='drop')say('正在存备份并收走…');const r=await post('/api/tl/'+k,{names});
+    if(!r.ok)say((k==='drop'?'没收走：':'')+r.error,1);else{say(k==='drop'?`收走了 ${(r.gone||[]).length} 条，备份在 02_制作/旧时间线/`:'好，留着，以后不再问');load(true).catch(()=>{})}}
+  finally{document.querySelectorAll('[data-tla]').forEach(x=>x.disabled=false)}});
+// 打开页面、回到前台时让服务查一次达芬奇里有没有不认识的线（2026-12-01：以前只在后台 AI 做完一轮后更新；服务 60 秒内不重复查，达芬奇没开、在播放不说话）
+function tlCheck(){if(!D||D.lite||PAUSED)return;post('/api/tl/check',{}).then(r=>{if(r.ok&&r.checked&&JSON.stringify(r.ask||[])!==JSON.stringify(D.tl_ask||[]))load(true).catch(()=>{})}).catch(()=>{})}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tlCheck()});window.addEventListener('focus',tlCheck);
+function rvBar(){tlAsk();const el=$('rvbar');if(!el||!D)return;const rows=[];
   if(DVW){const k=DVW.want_kind||'审核线';rows.push(`<p><span>${esc(DVW.wrong==='project'?`达芬奇开着的工程是「${DVW.now_project}」，不是这个项目的。`:`达芬奇开着的时间线是「${DVW.now_timeline}」，不是这个项目的${k}「${DVW.want_timeline}」。`)}页面上的字和它对不上，先不播、不跳、不截图。</span>${DVW.want_timeline?`<button class="btn primary sm" data-rv="switch" title="先保存达芬奇当前开着的工程，再切到这个项目的${esc(k)}">切到${esc(k)}</button>`:''}</p>`)}
   if(D.review_need)rows.push(`<p><span>口播换过了，审核线要重建：以前那条「${esc(D.review_need)}」是按旧口播做的。重建好之前，达芬奇里看的是口播主线（只有口播，动画、字幕还没按新口播重做）。</span><button class="btn sm" data-rv="rebuild" title="交给后台 AI：按新口播重做卡点、动画、字幕，再建新一版审核线；过程在对话栏里看">让 AI 重建审核线</button></p>`);
   else if(D.recut)rows.push(`<p><span>口播重剪过了：口播精剪里最新保存的是「${esc(D.recut)}」，这条审核线还是按原来的「${esc(D.main_timeline||'')}」做的，你后来在口播精剪里的改动它里面没有。</span><button class="btn sm" data-rv="rebuild" title="交给后台 AI：按新口播更新卡点、动画、字幕，再建新一版审核线；过程在对话栏里看">让 AI 按新口播重建审核线</button></p>`);
@@ -787,7 +861,7 @@ function rvBar(){const el=$('rvbar');if(!el||!D)return;const rows=[];
   if(ns){ns.hidden=!(dr||nb.state==='made');ns.textContent=nb.state==='made'?`导航条 ${nb.n} 章 ✓`:`导航条：文字初稿 ${nb.n} 章`;ns.title=nb.state==='made'?'章节导航条已经出过条；改章节名：点全文里的小标题':'AI 分好了章节，还没出条'}}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-rv]');if(!b||b.disabled)return;const k=b.dataset.rv;b.disabled=true;
   try{if(k==='switch'){say('正在保存达芬奇当前的工程并切过去…');const r=await post('/api/dv/switch',{});if(!r.ok)say('没切过去：'+r.error,1);else{say(`已切到${r.kind}「${r.switched}」`);DVW=null;rvBar()}}
-    else{const r=await post({rebuild:'/api/review/rebuild',navadd:'/api/nav/add',navrender:'/api/nav/render'}[k],{});if(!r.ok)say(r.error,1);else{window.tcChat&&window.tcChat.open();say('已交给 AI，过程在右边对话栏里')}}}
+    else{const r=await post({rebuild:'/api/review/rebuild',navadd:'/api/nav/add',navrender:'/api/nav/render'}[k],{});if(!r.ok)say(r.error,1);else if(r.task){openTask(r.task);say(`开了子任务「${r.title}」：过程在右边对话栏里`)}else{window.tcChat&&window.tcChat.open();say('已交给 AI，过程在右边对话栏里')}}}
   finally{b.disabled=false}});
 let busy=false,PB=null;   // PB：达芬奇在播放时，开始播放那一刻的位置（达芬奇播放时不报位置，按服务给的“播了多少秒”往前推；暂停后按达芬奇实际位置校准）
 function dvShow(kind,word,note,err){$('dvdot').className='dvdot '+kind;$('dvword').textContent=word;$('dvword').parentNode.title=word+'：点开看详情';$('dvnote').textContent=note;$('dvnote').className=err?'err':'';
@@ -1055,7 +1129,7 @@ function renderBoard(){BD=D.board;if(!BD)return;
     const sorted=its.map((x,k)=>[rank[x.ustate]??1,k,x]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
     if(STAGE_COLS.includes(c)&&sorted.length){const cur=sorted.find(x=>x.id===STAGE[c])||sorted[0];STAGE[c]=cur.id;const ov=box.querySelector('.vo-v');box.innerHTML=itemHtml(cur)+stripHtml(c,sorted,cur.id);
       const nv=box.querySelector('.vo-v');if(ov&&nv&&ov.dataset.k===nv.dataset.k&&!ov.paused)nv.replaceWith(ov);continue}
-    box.innerHTML=sorted.length?sorted.map(itemHtml).join(''):(ed?'':emptyHtml('未开始','AI 进行到这一步时，会把待审阅的内容发到这里。'))}
+    box.innerHTML=sorted.length?sorted.map(itemHtml).join(''):(ed?'':startHtml(c)||emptyHtml('未开始','AI 进行到这一步时，会把待审阅的内容发到这里。'))}
   scriptEditor();writingEditor();uploadEditor();koubo();shownCols().forEach(c=>{renderMain(c);sumText(c)});tbMain();cmpBar();renderOps();   // 意见区里的“导航标签”卡片跟着项的数据重画
   document.querySelectorAll('.pane.on textarea.ed:not(.big)').forEach(fit);
   if(!cur)setCol(firstCol(),true)}
@@ -1088,7 +1162,7 @@ function pubMain(){const P=BD.publish,st=(BD.settle||{})['上传文案'];if(!P)r
 function mainInfo(c){if(c==='上传文案'){const pm=pubMain();if(pm)return pm}
   const cs=gcols(c);if(cs.length>1)return mainInfo2(c,cs);const n=(BD.send?.cols||{})[c]||{unsent:0,sent:0,doing:0},st=(BD.settle||{})[c],u=ucol(c),own=OWN.includes(c),word='定稿';
   const done=st&&st.state==='ok'?{label:`✓ 已定稿 · ${(st.at||'').slice(5,16)}`,done:true,why:st.note&&!(c==='写稿'&&BD.writing?.kick)?'AI：'+st.note:''}:null;
-  if(u.off)return {label:st?word:'提交 AI',dis:true,why:'未开始：AI 进行到这一步时会把内容发到这里'};
+  if(u.off)return {label:st?word:'提交 AI',dis:true,why:['封面','动画'].includes(c)&&!D.lite?`未开始：点中间的“开始做${c}”`:'未开始：AI 进行到这一步时会把内容发到这里'};
   if(own){if(done&&!n.unsent)return done;if(st&&st.state==='can')return {label:'定稿',act:'settle',why:n.unsent?`修改的 ${n.unsent} 处将一并提交 AI`:'内容由你撰写：完成后点此即定稿'};
     if(n.unsent)return {label:`提交 AI（${n.unsent}）`,act:'send',why:'已有意见：提交 AI 修改'};return {label:'定稿',dis:true,why:whyText(c,st)}}
   if(n.unsent){const send={label:`提交 AI（${n.unsent}）`,act:'send'};   // 提交 AI 和定稿分开（2026-11-24 用户定）：能定就两个按钮都给
@@ -1253,7 +1327,7 @@ ${evs?`<ul class="evs">${evs}</ul>`:''}
 ${hist?`<details class="hist"><summary>以前的版本（${it.versions.length-1}）</summary>${hist}</details>`:''}${convo?replyBox('i',it.id,it.opts,false):''}</aside></div>`}
 // —— 封面“全部摆开”：这一栏所有项、所有版本的图按 项×版本 摆成一面墙 ——
 let coverView='card',WALL=[];try{coverView=localStorage.getItem('shenpian.cover')||'card'}catch{}
-function wallHtml(){const its=BD.items.filter(x=>x.column==='封面');WALL=[];if(!its.length)return emptyHtml('未开始','AI 进行到这一步时，会把待审阅的内容发到这里。');
+function wallHtml(){const its=BD.items.filter(x=>x.column==='封面');WALL=[];if(!its.length)return startHtml('封面')||emptyHtml('未开始','AI 进行到这一步时，会把待审阅的内容发到这里。');
   const rank={'待你看':0,'待发送':1,'AI 在改':2,'已定':3};
   return its.slice().sort((a,b)=>(rank[a.ustate]??1)-(rank[b.ustate]??1)).map(it=>{const {ver,dec,last,editing,convo,open,decided}=itemState(it),chosen=decided&&dec?dec.pick:null,pickable=ver.kind==='多选一'&&!decided;
     return `<div class="item wall-row u-${UST[it.ustate]||'none'}" data-id="${esc(it.id)}" data-v="${ver.v}"><div class="wr-h"><b>${esc(ver.title)}</b>${tag(it.ustate)}${chips(ver)}${it.ustate==='AI 在改'?hint():''}<span class="meta">${esc(it.id)} · ${it.versions.length} 版</span>${decided?`<span class="done-note">✓ 已定稿${chosen?' · 选了 '+esc(chosen):''}</span>`:''}</div>
@@ -1506,6 +1580,7 @@ function uploadEditor(){const u=BD.upload,box=$('uploaded');if(!u)return;
   if(!u.exists){box.innerHTML=emptyHtml('未开始',esc(fix(u.why||'')));$('upside').innerHTML='';return}
   const dr=u.draft,desc=dr?dr.description:u.description,tags=(dr?dr.tags:u.tags)||[];
   box.innerHTML=`<div class="editor"><h3>标题<span class="st2">只读：请在文稿栏修改</span></h3><input value="${esc(u.title)}" readonly>
+<div class="row" style="justify-content:flex-end"><button class="btn upask"${taskWhy('简介标签')?` disabled title="${esc(taskWhy('简介标签'))}"`:''}>让 AI 写简介和标签</button></div>
 <h3>简介<span class="st2${dr?' err':''}" data-st="upload">${dr?'还没写回 项目.json：'+esc(fix(dr.error))+'（改好后自动再存）':'改完自动写回 项目.json'}</span></h3><textarea class="ed desc" data-up="description" rows="${Math.min(9,Math.max(3,Math.ceil((desc||'').length/60)+1))}">${esc(desc)}</textarea>
 <h3>标签<span class="st2">${tags.length} 个，要 8–10 个；用顿号分开</span></h3><textarea class="ed" data-up="tags" rows="2">${esc(tags.join('、'))}</textarea></div>${pubHtml()}`;
   $('upside').innerHTML=`<h3>修改记录</h3>${changes('上传文案')}`}
@@ -1551,7 +1626,7 @@ document.addEventListener('play',e=>{document.querySelectorAll('audio').forEach(
 addEventListener('hashchange',()=>{const h=decodeURIComponent(location.hash.slice(1));if(h&&h!==cur)setCol(h,true)});
 setCoverView(coverView);
 netbar('wait','正在读取项目…');
-load(true).then(()=>{if(cur)setCol(cur,true);tick()}).catch(()=>{$('summary').textContent='读取失败';netbar('err','连不上审片台服务：可能已停止，或这个项目的数据暂时读不到。')});
+load(true).then(()=>{if(cur)setCol(cur,true);tick();tlCheck()}).catch(()=>{$('summary').textContent='读取失败';netbar('err','连不上审片台服务：可能已停止，或这个项目的数据暂时读不到。')});
 </script>
 <!--THINKCUT_CHAT-->
 </html>

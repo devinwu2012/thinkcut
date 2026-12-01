@@ -373,5 +373,5 @@ def main():
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin')); import thinkcut_broker      # noqa: E402
-    if thinkcut_broker.active(): sys.exit(thinkcut_broker.forward(__file__, sys.argv[1:]))     # 后台 AI 不拿钥匙：交给审片台代办（2026-11-26）
+    thinkcut_broker.hook(__file__)     # 后台 AI：设了代办文件夹才交给代办（2026-11-30 起不设）；对话里不该跑的停下
     main()

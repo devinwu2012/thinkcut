@@ -3,12 +3,14 @@
 No render, database switching, or opening a project on initial connection.
 """
 import math
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from engine.fx.connect import connect as fx_connect, guard, find_timeline
 from engine.fx.snapshot import snapshot as fx_snapshot, parse_drt_subtitles
 from engine.fx.resolve_io import ResolveIO, objects, folder_clips, SETTINGS
+from engine.fx import resolve_io as _rio      # 重开次数、间隔和花字同一份（测试里改得到）
 from .timeline import normalize_snapshot
 from engine.fx.review import IMAGE_SETTINGS, COLOR_SETTINGS
 from .candidates import frame_rate
@@ -237,9 +239,15 @@ class Adapter(ResolveIO):
             and item.GetDuration()>0 and item.GetEnd()==start+item.GetDuration()
             and item.GetDuration()!=length):
             raise PhotoDurationMismatch(item,length,item.GetDuration())
-        left_ok = photo or (item.GetSourceStartFrame()==offset if ratio else item.GetLeftOffset()==offset)
+        # 帧率不同的源片：达芬奇按时间线帧记入点（LeftOffset），GetSourceStartFrame 再换回源帧号时有取整误差；
+        # 差不到一个时间线帧（ratio 个源帧，60 帧原片放进 30 帧时间线是 2 个源帧）看不出来，放行。
+        # 2026-11-30 261114：直接引用 60 帧手机原片，入点读回对不上（预期 1930，LeftOffset 964＝1930÷2.002），41 处整批回滚，AI 只好改用 MCP 一段段放。
+        src_in = None if photo else item.GetSourceStartFrame()
+        left_ok = photo or (abs(src_in-offset)<ratio+1e-6 if ratio else item.GetLeftOffset()==offset)
         if (item.GetStart(),item.GetEnd(),item.GetDuration())!=(start,start+length,length) or not left_ok:
-            raise RuntimeError('段 '+item.GetUniqueId()+'：放置范围或源入点读回不符；预期='+str((start,start+length,length,offset))+'，实际='+str((item.GetStart(),item.GetEnd(),item.GetDuration(),item.GetLeftOffset())))
+            raise RuntimeError('段 '+item.GetUniqueId()+'：放置范围或源入点读回不符；预期（开始、结束、长度、源入点）='+str((start,start+length,length,offset))
+                               +'，实际='+str((item.GetStart(),item.GetEnd(),item.GetDuration(),src_in if ratio else item.GetLeftOffset()))
+                               +('，源帧率÷时间线帧率='+format(ratio,'.4f')+'，LeftOffset='+str(item.GetLeftOffset()) if ratio else '，源片和时间线同帧率（素材 FPS='+str(media.GetClipProperty('FPS'))+'）'))
         return item
 
     def set_state(self, item, name, color='Teal', enabled=True, props=None):
@@ -285,18 +293,38 @@ class Adapter(ResolveIO):
 
     def save_reopen(self):
         self.activate(self.main)
-        # 待实测：项目管理器文件夹名称/路径语义与协同库 Close/LoadProject、ID 持久化。
         folder = self.pm.GetCurrentFolder()
         if not self.write(self.pm.SaveProject):
             raise RuntimeError('保存工程失败')
         if not self.write(self.pm.CloseProject,self.p):
             raise RuntimeError('关闭工程失败')
-        if self.pm.GetCurrentDatabase()!=self.db or self.pm.GetCurrentFolder()!=folder:
-            raise RuntimeError('数据库或项目管理器文件夹已改变，停止重开')
+        self.reopen(folder)
+
+    def closed(self):
+        """工程是不是被关着（达芬奇停在空的 Untitled Project 或什么都没开）。"""
         current = self.pm.GetCurrentProject()
-        if current and current.GetName() not in ('Untitled Project','无标题项目',self.name):
-            raise RuntimeError('用户已打开其他工程，停止重开')
-        self.p = self.pm.LoadProject(self.name)
+        return not current or current.GetName() in ('Untitled Project','无标题项目')
+
+    def reopen(self, folder=None):
+        """关掉后重开同一个工程：第一次常打不开（达芬奇刚关完还没缓过来，花字 fx 2026-11 已遇到），试 REOPEN_TRIES 次；不切项目库、不开别的工程。
+        2026-11-30 261114：以前只试一次，没开成时 self.p 还是关掉的旧工程对象，后面的回滚在它上面调方法，报“'NoneType' object is not callable”，
+        真原因和回滚都被吞掉，达芬奇停在空的 Untitled Project。"""
+        for attempt in range(_rio.REOPEN_TRIES):
+            if attempt:
+                time.sleep(_rio.REOPEN_WAIT_SECONDS)
+            if self.pm.GetCurrentDatabase()!=self.db or (folder is not None and self.pm.GetCurrentFolder()!=folder):
+                raise RuntimeError('工程「'+self.name+'」已保存并关闭，但达芬奇的项目库或项目管理器文件夹变了，停止重开：请在达芬奇里手动打开它')
+            current = self.pm.GetCurrentProject()
+            if current and current.GetName()==self.name:
+                project = current; break
+            if current and current.GetName() not in ('Untitled Project','无标题项目'):
+                raise RuntimeError('工程「'+self.name+'」已保存并关闭，但达芬奇里已经开着别的工程「'+current.GetName()+'」，停止重开：请在达芬奇里手动打开它')
+            project = self.pm.LoadProject(self.name)
+            if project:
+                break
+        else:
+            raise RuntimeError('工程「'+self.name+'」已经保存，但关闭后重新打开失败（试了 '+str(_rio.REOPEN_TRIES)+' 次）：请在达芬奇里手动打开它，再用 broll.py status 看现场')
+        self.p = project
         self.guard()
         self.main = find_timeline(self.p,self.main_name)
         if self.main.GetUniqueId()!=self.main_id:

@@ -42,6 +42,32 @@ def delivery_lock(run):
 RESOLVE_WRITE_LOCK=Path.home()/'.cache/ai-talking-head-edit/resolve-write.lock'
 
 
+def _dv_wait(handle):
+    """后台 AI 里（THINKCUT_DV_WAIT＝最多等几秒）拿不到达芬奇写入锁就排队等，等的时候写 THINKCUT_DV_WAIT_FILE（2026-12-01 子任务并行；和 thinkcut resolve.dv_wait 同一个做法）。
+    不在后台 AI 里、或等到时限：照旧抛出 BlockingIOError。"""
+    import fcntl,time,json as _j
+    try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
+    except BlockingIOError:
+        try:limit=float(os.environ.get('THINKCUT_DV_WAIT') or 0)
+        except ValueError:limit=0
+        if limit<=0:raise
+    t0=time.time();mark=os.environ.get('THINKCUT_DV_WAIT_FILE')
+    print(f'达芬奇正被别的命令写着，排队等它做完（最多等 {int(limit//60)} 分钟）…',file=sys.stderr,flush=True)
+    if mark:
+        try:Path(mark).write_text(_j.dumps({'等':'达芬奇','进程':os.getpid(),'开始':time.strftime('%F %T')},ensure_ascii=False),encoding='utf-8')
+        except OSError:pass
+    try:
+        while True:
+            time.sleep(0.5)
+            try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
+            except BlockingIOError:
+                if time.time()-t0>limit:raise
+    finally:
+        if mark:
+            try:Path(mark).unlink()
+            except OSError:pass
+
+
 @contextmanager
 def resolve_write_lock(run):
     """拿不到（另一个命令正在写达芬奇）就停下，不等；锁文件不删（删了会出现两把锁），进程退出系统自动放锁。"""
@@ -49,7 +75,7 @@ def resolve_write_lock(run):
     from prepare_mvp_delivery import lock_busy
     path=Path(os.environ.get('THINKCUT_RESOLVE_LOCK') or RESOLVE_WRITE_LOCK);path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('a+',encoding='utf-8') as handle:
-        try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        try:_dv_wait(handle)
         except OSError as error:
             if not lock_busy(error):raise
             # 锁文件里是持锁方自己写的：JSON（thinkcut-edit、本命令）或只有进程号（B-roll／花字）
@@ -177,7 +203,7 @@ def serve(run,env,args):
 
 def polish(folder,amount):
     """剪口播交付后整条修音（2026-11-27 用户：“口播都已经剪好了，再整个调一遍人声”；261114 反馈单 新1）：
-    交给 thinkcut-edit 的 aroll-polish，在主线副本「<主线>_修音」上做达芬奇人声隔离＋修音＋分段响度补齐，主线不动。"""
+    交给 thinkcut-edit 的 aroll-polish，在主线副本「v4_修音_<主线时间>」（老的叫「<主线>_修音」）上做达芬奇人声隔离＋修音＋分段响度补齐，主线不动。"""
     entry=thinkcut_skill()/'scripts'/'thinkcut_edit.py'
     if not entry.is_file():raise SystemExit(f'找不到 thinkcut-edit（{entry}）：设环境变量 THINKCUT_SKILL 指到它')
     code=subprocess.run([sys.executable,str(entry),'aroll-polish',str(folder),'--amount',str(amount)],stdin=subprocess.DEVNULL).returncode

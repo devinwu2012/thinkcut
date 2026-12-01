@@ -27,6 +27,7 @@
 | 花字、信息卡片样式和组件 | 包装系统 `studio/skill/thinkcut-edit/assets/包装系统/README.md`；达芬奇里的 Text+ 花字见 `core/skills/fx/references/风格手册.md` |
 | 人挡字用的开源字体（思源黑体/宋体、Inter）和许可证 | `素材库/字体/`（来源说明 `来源说明.txt`）；风格库程序和说明在包装系统 `rendang.py`、`README.md` |
 | 音效文件和用法 | `素材库/音效素材/`（来源说明 `来源说明.txt`）；用法登记 `core/engine/config/sfx_favorites.json` |
+| 每个人自己积累的剪辑经验（我的经验：复盘采纳的、AI 开工照做的） | 用户配置档 `<IP>/经验.md`（程序更新不碰；`python3 bin/thinkcut_experience.py list` 看，`thinkcut_config.py rules` 和规矩一起打印）；项目里的经验候选 `<项目>/02_制作/复盘/经验候选.json`；程序 `bin/thinkcut_experience.py`，说明 `studio/skill/thinkcut-edit/references/审片工作台.md`「复盘和我的经验」 |
 | 某个项目的东西（原片、成片、复盘、反馈记录） | 那个项目的项目文件夹，不在这里 |
 | 跑全套离线测试、查代码 | `python3 bin/test_all.py`（和发版时跑的同一套；`python3 bin/test_all.py cover` 只跑一块）；`uvx ruff@0.17.6 check .`（只查真错误，配置 `ruff.toml`）；要装的 Python 包见 `requirements/`；缺字体 `bash bin/fetch_fonts.sh`；GitHub 自动测试 `.github/workflows/test.yml` |
 | 在真页面上点的检查（界面端到端、连真达芬奇、真 AI 走查） | `python3 bin/test_e2e_ui.py`（无头 Chrome 真点页面，替身达芬奇和 AI，全套测试里会跑）；只在本机手动跑的两条：`python3 bin/check_real.py <试验项目>`（连真达芬奇）、`python3 bin/walk_real.py claude\|codex`（真 AI 从新建走到初剪）；浏览器那一半 `bin/e2e_ui.mjs` |

@@ -71,8 +71,6 @@ def key_source():
 
 
 def load_key():
-    if os.environ.get('THINKCUT_AI_BACKGROUND'):      # 后台 AI 不拿钥匙原文（2026-11-26）：识别、合成由审片台代办
-        raise RuntimeError('后台 AI 不直接读豆包钥匙：识别、合成照常运行 transcribe_video.py／doubao_tts.py／doubao_direct_asr.py，会自动交给审片台代办')
     try:
         key = keychain.get(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)
     except RuntimeError as exc:
