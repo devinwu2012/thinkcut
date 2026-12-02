@@ -203,11 +203,43 @@ def serve(run,env,args):
 
 def polish(folder,amount):
     """剪口播交付后整条修音（2026-11-27 用户：“口播都已经剪好了，再整个调一遍人声”；261114 反馈单 新1）：
-    交给 thinkcut-edit 的 aroll-polish，在主线副本「v4_修音_<主线时间>」（老的叫「<主线>_修音」）上做达芬奇人声隔离＋修音＋分段响度补齐，主线不动。"""
+    交给 thinkcut-edit 的 aroll-polish，在主线副本「v4_修音_<主线时间>」（老的叫「<主线>_修音」）上做达芬奇人声隔离＋修音＋分段响度补齐，修好的口播放到主线上（2026-12-01 起；口播重剪后 deliver 自动重修，见 auto_polish）。"""
     entry=thinkcut_skill()/'scripts'/'thinkcut_edit.py'
     if not entry.is_file():raise SystemExit(f'找不到 thinkcut-edit（{entry}）：设环境变量 THINKCUT_SKILL 指到它')
     code=subprocess.run([sys.executable,str(entry),'aroll-polish',str(folder),'--amount',str(amount)],stdin=subprocess.DEVNULL).returncode
     if code:raise SystemExit(f'修音没做完（退出码 {code}），看上面的提示')
+
+
+def stale_polish(folder,run):
+    """口播重剪、新主线存进达芬奇之后，以前修过音、修音记录还是按旧主线的（2026-12-01 261114：11-27 那版修了音，11-30 重剪出新主线没人重修，
+    主线只有相机原声 -28 LUFS，用户在电视上听声音小）：<剪口播工程>/修音/job.json 有 voice_polish，而它的 main_timeline 或 frames 和最新交付的不一样。
+    返回旧记录的主线名；不用重修（没修过音、已经是新主线的）返回 ''。"""
+    try:
+        old=json.loads((folder/'修音'/'job.json').read_text(encoding='utf-8'))
+        new=json.loads((run/'latest_delivery.json').read_text(encoding='utf-8'))
+    except (OSError,ValueError):return ''
+    if not old.get('voice_polish') or new.get('status')!='complete':return ''
+    if old.get('main_timeline')==new.get('timeline') and int(old.get('frames') or 0)==int(new.get('frames') or -1):return ''
+    return old.get('main_timeline') or '旧主线'
+
+
+def auto_polish(folder,run):
+    """deliver 存好新主线后自动重新修音（aroll-polish：副本上人声隔离＋修音，修好的口播放到新主线上）。在 deliver 拿着的达芬奇写入锁里跑：
+    子进程靠 THINKCUT_RESOLVE_LOCK_PARENT 认出锁是父进程拿着的，不再去抢。修音失败不让 deliver 失败（新主线已经存好了），但写清主线还是相机原声。"""
+    was=stale_polish(folder,run)
+    if not was:return True
+    entry=thinkcut_skill()/'scripts'/'thinkcut_edit.py'
+    print(f'以前按「{was}」修过音，新主线还没修：接着自动重新修音（几分钟，达芬奇会渲一遍纯口播）…',flush=True)
+    code=None
+    if entry.is_file():
+        code=subprocess.run([sys.executable,str(entry),'aroll-polish',str(folder)],stdin=subprocess.DEVNULL,
+                            env={**os.environ,'THINKCUT_RESOLVE_LOCK_PARENT':str(os.getpid())}).returncode
+    if code==0:
+        print('新主线已重新修音：主线上放了「口播（隔离修音）」轨、关掉了音频 1',flush=True);return True
+    why=f'找不到 thinkcut-edit（{entry}）' if code is None else f'修音程序退出码 {code}，原因看上面'
+    print(f'【注意】新主线已经存进达芬奇，但自动重新修音没做成（{why}）：主线还是相机原声（没修音），电视上听会偏小。'
+          f'审片台顶上点“重新修音”，或跑：python3 edit_project.py polish --project-dir {folder}',flush=True)
+    return False
 
 
 def stop(run,force=False):
@@ -689,12 +721,13 @@ def main():
         # Resolve has one active project per local app: serialize all projects.
         # Refuse unproofread subtitles before anything touches Resolve.
         execute('script_check.py',env,sys.executable,'--check')
-        with exclusive_lock(Path.home()/'.cache/ai-talking-head-edit/resolve-delivery.lock'),\
-             resolve_write_lock(run),delivery_lock(run):
-            python=deliver_preflight(run)
-            prepare_resolve(run)
-            execute('setup_new_resolve.py',env,python)
-            execute('run_mvp.py',env)
+        with exclusive_lock(Path.home()/'.cache/ai-talking-head-edit/resolve-delivery.lock'),resolve_write_lock(run):
+            with delivery_lock(run):
+                python=deliver_preflight(run)
+                prepare_resolve(run)
+                execute('setup_new_resolve.py',env,python)
+                execute('run_mvp.py',env)
+            auto_polish(folder,run)      # 还拿着达芬奇写入锁：新主线存好后接着重新修音（交付锁已放；网页上“保存到达芬奇”要等修音做完才显示完成）
 
 def explain_failure(details):
     import errors_zh

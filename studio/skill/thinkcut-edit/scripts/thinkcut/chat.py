@@ -33,8 +33,13 @@
   0.3.1 那种“存档总对话、换新对话”的做法 0.3.2 撤了（2026-12-01 用户：“应该是并行，然后有一个总的会话来管理其他的子会话……封面本身可以独立于这些上下文来开始干，没必要占着整个上下文”）。
 - 子任务（2026-12-01，thinkcut/task.py）：长活各开一个子任务，每个是一段 kind='task' 的 Chat（自己的记录、会话号，不带总对话历史），同时跑；
   项目的总对话里每个子任务一张卡片（role='task' 的记录 + state() 里的 tasks），做完总对话里出一句结果，并在总管 AI 下一句话里补上（task_news）。
+- AI 回复里提到的图片直接显示（2026-12-01 用户：“abc样式我看不到啊”“我觉得这个应该解决一下，在对话框里”）：一句回复做完，程序从回复里认出
+  图片路径（完整路径、相对项目文件夹的路径、或装着图片的文件夹；PNG/JPEG/WebP/GIF），记在这条回复的 pics 里（最多 PICS_MAX 张），页面在回复下面出缩略图和文件名，点开看大图。
+  页面取图走 /api/chat/pic（pic_bytes）：只给这段对话能看的文件夹（项目对话、子任务：这个项目文件夹；首页：放项目的文件夹和首页工作区；再加对话附件）里的图片，
+  路径里有 ..、指到外面的软链接、不是图片的都不给。AI 的提示里写了这条（规矩 11）。
 - 排队的“现在发”（send_now）：从队列拿出来当插话立刻送（Claude 真插进当前一轮；Codex 停下这一步带着这句接着做）；AI 没在忙就直接发。
 """
+import hashlib
 import contextlib
 import json
 import os
@@ -55,6 +60,12 @@ IMG_MAX = 20 * 1024 * 1024       # 一张图最大 20 MB
 IMG_EACH = 8                     # 一句最多带几张
 IMG_NAME = re.compile(r'^\d{6}-\d{6}-[0-9a-f]{6}\.(?:png|jpg|gif|webp)$')
 QUEUE_MAX = 20
+PICS_MAX = 12                    # AI 一句回复下面最多显示几张图
+PIC_EXT = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif'}
+PIC_BIG = 40 * 1024 * 1024       # 太大的不给页面（不是样张）
+PIC_TICK = re.compile(r'`([^`\n]{1,400})`')
+PIC_ABS = re.compile(r'(?:^|(?<=[\s(（「“"\'：:]))(/[^\n`]{1,400})', re.M)       # 完整路径：从 / 起到行尾，下面再从长到短试哪一段真有
+PIC_REL = re.compile(r'[^\s`\'"“”「」<>()（）|｜，。、；：！？*]+\.(?:png|jpe?g|webp|gif)\b', re.I)
 KEEP = 300                       # 记录最多留多少条
 STEPS = 30                       # 每条回复的过程要点最多留几条
 OPT = re.compile(r'^\s*(?:选项|请选)[:：]\s*(.+?)\s*$')
@@ -234,6 +245,73 @@ class Chat:
 
     def image_paths(self, images): return [str(self.attach_dir().resolve() / x['file']) for x in images or []]
 
+    # ---------- AI 回复里提到的图片（2026-12-01） ----------
+    def pic_roots(self):
+        """页面能看哪些文件夹里的图：项目／子任务是这个项目文件夹，首页是放项目的文件夹和首页工作区；都加上对话附件。"""
+        out = [self.attach_dir()]
+        if self.kind in ('project', 'task'):
+            pd = self.material_project()
+            out.append(Path(pd) if pd else self.job.dir)
+        else:
+            out += [Path(r) for r in self.roots()] + [self.workdir()]
+        res = []
+        for r in out:
+            with contextlib.suppress(OSError): res.append(Path(r).resolve())
+        return res
+
+    def pic_base(self):
+        """相对路径从哪算：项目文件夹（首页是工作区）。"""
+        if self.kind in ('project', 'task'):
+            pd = self.material_project(); return Path(pd) if pd else self.job.dir
+        return self.workdir()
+
+    def pic_ok(self, raw):
+        """一个路径能不能给页面看：图片、在能看的文件夹里（解开软链接以后也在）、不带 ..。能就返回解开后的路径。"""
+        raw = str(raw or '')
+        if not raw.startswith('/') or '\x00' in raw or '..' in Path(raw).parts: return None
+        try: p = Path(raw).resolve(strict=True)
+        except (OSError, RuntimeError): return None
+        if p.suffix.lower() not in PIC_EXT or not p.is_file(): return None
+        return p if any(r == p.parent or r in p.parents for r in self.pic_roots()) else None
+
+    def _pic_target(self, cand):
+        """一段文字是不是图片或装着图片的文件夹：返回 [路径…]（文件夹按名字排）；都不是就空。"""
+        cand = cand.strip().rstrip('/') or '/'
+        if '..' in Path(cand).parts: return []
+        p = Path(os.path.expanduser(cand)) if cand.startswith(('/', '~')) else self.pic_base() / cand
+        try:
+            if p.is_dir(): return sorted((x for x in p.iterdir() if x.suffix.lower() in PIC_EXT and not x.name.startswith('.')), key=lambda x: x.name)[:PICS_MAX]
+            if p.is_file() and p.suffix.lower() in PIC_EXT: return [p]
+        except OSError: pass
+        return []
+
+    def find_pics(self, text):
+        """AI 的回复里提到的图片：[{p 完整路径, name 文件名}]，按出现顺序、去重，最多 PICS_MAX 张；能看的文件夹外面的不要。"""
+        text = str(text or ''); hits = []          # (位置, [路径…])
+        for m in PIC_TICK.finditer(text):
+            hits.append((m.start(), self._pic_target(m[1])))
+        for m in PIC_ABS.finditer(text):           # 路径里可能有空格、中文逗号：从长到短试，取最长的真有的那一段
+            seg = m[1]; cut = [i for i in range(len(seg), 1, -1) if i == len(seg) or seg[i] in ' \t，。、；：！？）)」”"\'*,;']
+            for i in cut:
+                got = self._pic_target(seg[:i].rstrip('.,，。'))
+                if got: hits.append((m.start(), got)); break
+        for m in PIC_REL.finditer(text):
+            if not m[0].startswith('/'): hits.append((m.start(), self._pic_target(m[0])))
+        out, seen = [], set()
+        for _, ps in sorted(hits, key=lambda x: x[0]):
+            for p in ps:
+                q = self.pic_ok(str(p.absolute()))
+                if not q or q in seen: continue
+                seen.add(q); out.append({'p': str(p.absolute()), 'name': p.name})
+                if len(out) >= PICS_MAX: return out
+        return out
+
+    def pic_bytes(self, raw):
+        """页面取 AI 回复里的图：(内容, 类型) 或 None（不在能看的文件夹里、不是图片、太大都给 None）。"""
+        p = self.pic_ok(raw)
+        if not p or p.stat().st_size > PIC_BIG: return None
+        return p.read_bytes(), PIC_EXT[p.suffix.lower()]
+
     def material_project(self):
         """拖进来的文件放哪个项目：只有项目对话能放（放进这个项目）；首页对话不管某个项目里的事。"""
         if self.kind in ('project', 'task'):
@@ -316,7 +394,7 @@ class Chat:
             if c['kind'] == 'app': return self.app_command(c, text)
             if self.busy():
                 if files: text = (text + '\n' if text else '') + '（ThinkCut：这句带的文件已经放进项目：' + '、'.join(x['path'] for x in files) + '）'
-                return {'now': item['id'], **self.interject(text, images, c)}
+                return {'now': item['id'], **self.interject(text, images, c, item=item)}
             return {'now': item['id'], **self._start(text, files, images, c)}
 
     def next(self):
@@ -344,7 +422,7 @@ class Chat:
         self.waiter = threading.Thread(target=w, daemon=True); self.waiter.start()
 
     # ---------- 插话 ----------
-    def interject(self, text, images, c):
+    def interject(self, text, images, c, item=None):
         """AI 正在回复时把这句话现在送进去：能真插的（Claude）送进正在跑的这一轮；不能的（Codex）停下这一轮、带着这句话接着同一条会话跑。"""
         g = gate(text) if text else []
         if g:                                    # 插话里说“导出吧”这些也一样不交给 AI
@@ -357,8 +435,11 @@ class Chat:
             me = self.add(role='me', text=text, inter='插入', before=mid, **({'images': images} if images else {}))
             if mid: self._step(mid, f'你插了一句：{engine.first_line(text or "（图片）", 60)}（已送进去，它做完手上这一步就看到）', kind='inter')
             return {'id': me['id'], 'inter': 'live'}
-        if lv:                                   # 这一轮刚好做完、送不进去了：排到下一条最先发
-            r = self.enqueue(text, [], images, first=True); return {**r, 'inter': 'late'}
+        if lv:                                   # 这一轮刚好做完、AI 在收尾不收话了：排到下一条最先发，并说清楚（2026-12-01：以前悄悄换个号重排，用户看着像点了没反应）
+            if item: self.edit(lambda d: d.setdefault('queue', []).insert(0, item)); r = {'queued': item['id']}      # “现在发”的那条原样放回最前面
+            else: r = self.enqueue(text, [], images, first=True)
+            self.add(role='note', text=f'「{engine.first_line(text or "（图片）", 40)}」没能现在送进去：AI 这一轮已经说完、正在收尾，不再收话了。它排在队列最前面，AI 做完会自动先发它；急的话点“停止”，再点“发下一条”。')
+            return {**r, 'inter': 'late'}
         me = self.add(role='me', text=text, inter='重跑', **({'images': images} if images else {}))
         self.restart = {'text': base, 'images': images}
         engine.kill(self.proc)
@@ -473,6 +554,7 @@ class Chat:
 8. {engine.LANG}
 9. {engine.tools_note(tmp)}
 10. {engine.nav_note()}
+11. 要用户看图、在几张图或样张里选：在回复里写出图片（或装图片的文件夹）的完整路径，图会直接显示在对话里，用户看了直接回你；不要叫用户自己去打开文件夹找。
 12. 用户问进度（“到哪一步了”“还差什么”“现在什么情况”）：先现查再答，不凭前面对话的记忆——项目里：python3 "{edit}" workbench "<项目的审片台数据文件夹>" --list 看各栏待办，ls 看 01_原始素材 里现在有什么，有剪辑工程（job.json）的再 python3 "{edit}" status；首页：看各项目的 项目.json 和文件夹。然后按“做完的／等你的／下一步”三块说（2026-11-29 QA走查：素材已经放进来了，AI 凭记忆答“还没放”）。
 13. {habit}"""
         if self.kind == 'task':
@@ -509,8 +591,12 @@ class Chat:
         system = head + '\n' + common + '\n用户的话可能以斜杠命令开头（如 /goal、/thinkcut:thinkcut-project）：那是用户要用这个命令，照命令做，规矩照旧。'
         lines = [text or '（没写字，只放了文件）']
         seen = self.__dict__.setdefault('_habit', {})           # 接着的会话只认第一轮的系统提示（2026-11-30 实测 Claude --resume）：经验中途变了（或服务重启过不知道它看到的是哪版），在这句话里补一次
-        if self.sessions.get(eid) and seen.get(eid) != habit: lines.append('（ThinkCut：用户采纳的经验刚更新，固定规矩里“我的经验”那条以这一版为准：' + habit + '）')
-        seen[eid] = habit
+        rules = self.__dict__.setdefault('_rules', {})          # 固定规矩整段也一样（2026-12-02：0.3.4 放开时间线里删轨，接着的会话还按第一轮的旧规矩说“删不了”，叫用户手动删）：
+        sig = hashlib.sha1(system.encode('utf-8')).hexdigest()  #   规矩变了（或服务重启过不知道它看到的是哪版）就把新规矩整段补进这句话，并说清以前按旧规矩说做不到的要重新判断
+        if self.sessions.get(eid) and rules.get(eid) != sig:
+            lines.append('（ThinkCut：程序更新过，固定规矩以下面这一版为准；以前对话里按旧规矩说过“做不到、被拦”的事，按这一版重新判断，能做就直接做：）\n' + system)
+        elif self.sessions.get(eid) and seen.get(eid) != habit: lines.append('（ThinkCut：用户采纳的经验刚更新，固定规矩里“我的经验”那条以这一版为准：' + habit + '）')
+        seen[eid] = habit; rules[eid] = sig
         if self.tasks:                                          # 子任务的结果（做完、出错）补给总管 AI；还在做的列一下
             lines += self.tasks.news_for_prompt()
         if files:
@@ -556,6 +642,8 @@ class Chat:
             state, err, final = self._exec(a, exe, p, None, eid, mid, imgs)
         body, opts, focus = parse_tail(final)
         new_focus = None
+        try: pics = self.find_pics(body)
+        except Exception: pics = []
         if focus and self.kind == 'home' and state == '完成':
             new_focus = self.set_focus(focus)
             if isinstance(new_focus, str): self._step(mid, new_focus); new_focus = None
@@ -565,6 +653,7 @@ class Chat:
             if body: m['text'] = body
             elif state == '完成' and not m.get('text'): m['text'] = '（做完了，没多说什么）'
             if opts: m['options'] = opts
+            if pics: m['pics'] = pics
             if err: m['error'] = err
             if err and state == '出错': m['actions'] = [{'label': '打开设置', 'go': 'settings'}]
         self.update(mid, done)

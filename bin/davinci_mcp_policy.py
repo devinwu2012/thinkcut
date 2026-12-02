@@ -4,6 +4,7 @@
 只用标准库（护栏跑在达芬奇 MCP 自己的 Python 里，审片台跑在系统 Python 3.9 里）。
 
 - 整个工具禁用（TOOLS_OFF）：两边的客户端参数禁一次（Claude --disallowedTools、Codex disabled_tools），护栏不列出、调用也拒，再拦一次。
+- 时间线里面的删（TIMELINE_EDIT 这几个工具的 delete/remove/clear 动作）放行，当写操作（2026-12-02）。
 - 动作禁用（ACTION_OFF）：达芬奇 MCP 是“一个工具很多动作”，删除、渲染导出这类动作夹在 timeline、media_pool 这些常用工具里，客户端参数拦不到，由护栏按动作拒。
 - 写操作（不是只读的动作）：护栏先拿“同一时间只让一个会话写达芬奇”的锁（和代办跑的 thinkcut_edit.py、broll.py、fx.py 是同一把），拿不到就拒。
 - 达芬奇 MCP 每改一次时间线会自动另存一条 “<名字>_archived_vNN” 备份（关不掉）：护栏在第一次写之前开一个“批次”（timeline_versioning begin_run），
@@ -34,9 +35,15 @@ TOOLS_OFF = {
     'lut': '往达芬奇里装、删 LUT 文件',
     'layout_presets': '改、删达芬奇的界面布局',
 }
+# 时间线里面的删（删轨、删片段、删标记、删关键帧、清片段颜色这些）放行（2026-12-02 用户：“这个保护是不对的 他是剪辑ai怎么能不能修改呢？”——
+# AI 删不了主线上的旧字幕轨，只能叫用户手动删）。收得回来：达芬奇 MCP 改时间线之前自动另存一条 _archived 备份（见上），交付、建审核线时导出 DRT；
+# 删轨、波纹删还要先拿一次 confirm_token 再删（MCP 自己的规矩）。媒体池、文件夹、整条时间线、调色、静帧库这些删了收不回来的照旧拦。
+TIMELINE_EDIT = {'timeline', 'timeline_markers', 'timeline_item', 'timeline_item_markers', 'timeline_item_fusion', 'timeline_item_color', 'timeline_item_takes'}
+TIMELINE_DELETE = re.compile(r'^(delete|remove|clear)')
+TIMELINE_DELETE_OFF = {'delete_timelines'}
 # 能用的工具里也不给的动作（按动作名认）
 ACTION_OFF = [
-    (re.compile(r'delete|remove|clear|purge|prune|unlink|relink|replace|reset'), '删除、清空、替换、断开媒体：删掉的东西 MCP 收不回来；要删请你在达芬奇里自己删'),
+    (re.compile(r'delete|remove|clear|purge|prune|unlink|relink|replace|reset'), '删除、清空、替换、断开媒体：这些删了 MCP 收不回来，要删请你在达芬奇里自己删（时间线里的删轨、删片段、删标记能删，改之前自动备份）'),
     (re.compile(r'render|export|deliver|burnin|grab_and_export'), '渲染、导出：整片导出只认你在审片台页面点的定稿；导出文件会写到沙盒外'),
     (re.compile(r'quit|restart|install|load_burnin|set_preset|open_page'), '退出达芬奇、装东西、换整套预设'),
 ]
@@ -53,6 +60,8 @@ def check(tool, action):
     """(能不能用, 不能用的原因, 是不是写操作)。"""
     if tool in TOOLS_OFF: return False, TOOLS_OFF[tool], False
     a = str(action or '').strip().lower()
+    if tool in TIMELINE_EDIT and TIMELINE_DELETE.match(a) and a not in TIMELINE_DELETE_OFF and not ACTION_OFF[1][0].search(a):
+        return True, '', True                       # 时间线里面的删：写操作，拿锁
     for pat, why in ACTION_OFF:
         if a and pat.search(a): return False, why, False
     return True, '', not (not a or READ.search(a))

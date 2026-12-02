@@ -4,7 +4,7 @@
 
 以前的测试都是直接调接口，页面上按钮被盖住、点了没反应、提示没出来都查不到（261114：审片栏和达芬奇对不上、“采纳”被小卡盖住）。
 这里走三段：
-  1. 审片台：达芬奇开错 → 提示条 → 播放被拦 → “切到审核线” → 播放、空格、点字跳转；章节导航条入口；对话侧栏（说话、导出被拦）；
+  1. 审片台：达芬奇开错 → 提示条 → 播放被拦 → “切到审核线” → 播放、空格、点字跳转；章节导航条入口；对话侧栏（说话、导出被拦、AI 回复里提到的样张直接显示，2026-12-01）；
      文稿栏（贴稿分标题、版本浮层、对全文提意见、提交 AI、AI 小卡不挡按钮）。
   2. 换口播以后：“审核线要重建”提示和“让 AI 重建审核线”；没有导航条时“添加章节导航条”。
      封面栏、动画栏没开始：“开始做…”主按钮，总对话忙时也能点、点了开子任务（对话栏切到子任务、总对话里一张卡片）；排队的“现在发”；“以前的对话”翻看做完的子任务（2026-12-01）。
@@ -53,7 +53,7 @@ MSGS = "document.getElementById('tcMsgs').innerText"
 PASTE = '## 标题\\n\\n装修细节为什么做不到位\\n\\n## 口播正文\\n\\n第一段说施工队答应了没改。\\n\\n第二段说灯光要到现场调。'
 
 
-def bench_steps(base):
+def bench_steps(base, pics):
     return [
         # —— 审片栏：达芬奇开错 ——
         {'name': '打开审片栏', 'do': 'open', 'url': base + '/#审核线'},
@@ -79,6 +79,19 @@ def bench_steps(base):
         {'name': '在对话里说“导出吧”', 'do': 'type', 'text': '导出吧'},
         {'name': '回车发送', 'do': 'key', 'key': 'Enter', 'code': 'Enter'},
         {'name': '对话里说导出：程序直接回“要在页面上亲手点”，给“去审片栏”', 'do': 'wait', 'expr': f"{MSGS}.includes('导出整片要你在页面上亲手点')&&[...document.querySelectorAll('#tcMsgs button')].some(b=>b.textContent.includes('去审片栏'))"},
+        # —— AI 回复里提到的样张直接显示（2026-12-01 用户：“abc样式我看不到啊”） ——
+        {'name': '等总对话空下来', 'do': 'wait', 'expr': f"!{VIS}(document.getElementById('tcStop'))", 'ms': 30000},
+        {'name': '点对话输入框', 'do': 'click', 'sel': '#tcText'},
+        {'name': '让 AI 给看样张', 'do': 'type', 'text': f'看样张 {pics}'},
+        {'name': '回车发送', 'do': 'key', 'key': 'Enter', 'code': 'Enter'},
+        {'name': 'AI 回复下面出三张样张缩略图，文件名对得上 A/B/C，图真的加载出来了', 'do': 'wait', 'ms': 20000,
+         'expr': "(()=>{const f=[...document.querySelectorAll('#tcMsgs .ai .pic')];return f.length===3&&f.map(x=>x.innerText.trim()).join()==='A_深海蓝.png,B_标题蓝.png,C_实黑.png'&&f.every(x=>x.querySelector('img').complete&&x.querySelector('img').naturalWidth>0)})()"},
+        {'name': '选项按钮也在', 'do': 'wait', 'expr': "[...document.querySelectorAll('#tcMsgs .opt')].map(b=>b.textContent).join()==='A 深海蓝,B 标题蓝,C 实黑'"},
+        {'name': '截图', 'do': 'shot', 'file': '对话栏_AI回复里的样张.jpg'},
+        {'name': '点第二张样张', 'do': 'click', 'sel': '#tcMsgs .ai .pic:nth-child(2) img'},
+        {'name': '大图打开', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('tcLb'))&&document.querySelector('#tcLb img').naturalWidth>0&&decodeURIComponent(document.querySelector('#tcLb img').src).includes('B_标题蓝.png')"},
+        {'name': '点大图关掉', 'do': 'click', 'sel': '#tcLb'},
+        {'name': '大图关了', 'do': 'wait', 'expr': "document.getElementById('tcLb').hidden"},
         {'name': '关对话侧栏', 'do': 'click', 'sel': '#tcChatBtn'},
         {'name': '对话侧栏收起了', 'do': 'wait', 'expr': "!document.getElementById('tcChat').classList.contains('open')"},
         # —— 文稿栏 ——
@@ -128,6 +141,8 @@ def colstart_steps(base):
         {'name': '再写一句', 'do': 'type', 'text': '先别管素材'},
         {'name': '回车＝排队', 'do': 'key', 'key': 'Enter', 'code': 'Enter'},
         {'name': '排队条上有“现在发”', 'do': 'wait', 'expr': f"{VIS}(document.querySelector('#tcQueue [data-now]'))&&document.getElementById('tcQueue').innerText.includes('先别管素材')"},
+        {'name': '“现在发”是看得出能点的实心按钮（正常高度、有底色；2026-12-01 用户：“现在‘发’这 3 个字不太明显”）', 'do': 'wait',
+         'expr': "(b=>b.getBoundingClientRect().height>=24&&!['rgba(0, 0, 0, 0)','transparent'].includes(getComputedStyle(b).backgroundColor)&&b.getBoundingClientRect().right<=document.getElementById('tcQueue').getBoundingClientRect().right+1)(document.querySelector('#tcQueue [data-now]'))"},
         {'name': '截图', 'do': 'shot', 'file': '对话栏_排队现在发.jpg'},
         {'name': '点“现在发”', 'do': 'click', 'sel': '#tcQueue [data-now]'},
         {'name': '这句当插话送进去了，排队条空了', 'do': 'wait', 'expr': f"document.getElementById('tcQueue').hidden&&{MSGS}.includes('先别管素材')&&{MSGS}.includes('插话')"},
@@ -209,7 +224,10 @@ def main(argv):
         srv = W.make_server(job, 0, dv); srvs.append(srv); threading.Thread(target=srv.serve_forever, daemon=True).start()
         base = f'http://127.0.0.1:{srv.server_address[1]}'
 
-        rows, err = run('审片台', bench_steps(base))
+        pics = pd / '02_制作' / '样张'; pics.mkdir(parents=True, exist_ok=True)        # AI 回复里提到的样张（文件夹里还有一个不是图片的，不该显示）
+        for n in ('A_深海蓝', 'B_标题蓝', 'C_实黑'): (pics / f'{n}.png').write_bytes(TC.tiny_png())
+        (pics / '说明.txt').write_text('不是图片', encoding='utf-8')
+        rows, err = run('审片台', bench_steps(base, pics))
         if rows is None:
             print('跳过 界面端到端检查：' + (err or '无头 Chrome 起不来')); return 0
         check(dv.switched == 1, '审片台｜“切到审核线”只切了一次（页面点的那一下）', f'切了 {dv.switched} 次')

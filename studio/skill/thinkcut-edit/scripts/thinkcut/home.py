@@ -644,6 +644,9 @@ def make_handler(root, ports=None):
             if p == '/api/chat/image':             # 对话里贴的图（缩略图）：只认带首页 cookie 的、对话附件里程序起的名字
                 got = talk.image_bytes(q.get('f', '')) if self.cookie() == TOKEN else None
                 return self.send(got[0], got[1]) if got else self.send({'ok': False, 'error': '没有这张图'}, code=404)
+            if p == '/api/chat/pic':               # AI 回复里提到的图（2026-12-01）：只给放项目的文件夹、首页工作区、对话附件里的图片（chat.pic_ok）
+                got = talk.pic_bytes(q.get('p', '')) if self.cookie() == TOKEN else None
+                return self.send(got[0], got[1]) if got else self.send({'ok': False, 'error': '没有这张图'}, code=404)
             if p == '/settings': return self.send(settings.page(SESSION), 'text/html; charset=utf-8', cookie=True)
             if p == '/api/settings': return self.send(settings.info())
             if p == '/api/settings/tools': return self.send(settings.tools_info())

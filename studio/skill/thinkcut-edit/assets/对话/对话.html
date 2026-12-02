@@ -106,10 +106,16 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat .th.bad{display:flex;align-items:center;justify-content:center;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--s-err-t);padding:4px;text-align:center}
 #tcChat .queue{display:flex;flex-direction:column;gap:4px}
 #tcChat .qcap{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3)}#tcChat .qcap span{flex:1}
-#tcChat .qi{display:flex;align-items:center;gap:var(--sp-2);padding:4px 4px 4px 10px;border-radius:var(--r-m);background:var(--sunk);font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t2);min-width:0}
+#tcChat .qi{display:flex;align-items:center;gap:var(--sp-2);padding:4px 4px 4px 10px;border-radius:var(--r-m);background:var(--blue-tint);font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t1);min-width:0}   /* 排队的一条带一点蓝、“现在发”实心蓝按钮（2026-12-01 用户：“现在‘发’这 3 个字不太明显……要不然不知道怎么点它”） */
+#tcChat .qi .b.pri{flex:none}
 #tcChat .qi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tcChat .qi em{font-style:normal;color:var(--t3);font-size:var(--fs-11);flex:none}
 #tcChat .tag{align-self:flex-end;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--s-ai-t);margin-bottom:calc(-1 * var(--sp-3))}
 #tcChat .step.inter{color:var(--s-ai-t)}
+/* AI 回复里提到的图（2026-12-01 用户：“abc样式我看不到啊”）：回复下面出缩略图，下面写文件名（对得上 A/B/C），点开看大图 */
+#tcChat .pics{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+#tcChat .pic{margin:0;width:calc((100% - 2 * var(--sp-2)) / 3);max-width:200px;display:flex;flex-direction:column;gap:2px;min-width:0}
+#tcChat .pic .th{width:100%;height:auto;aspect-ratio:4/3}#tcChat .pic .th img{object-fit:contain}
+#tcChat .pic figcaption{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tcChat .lb{position:fixed;inset:0;z-index:50;background:var(--scrim);display:flex;align-items:center;justify-content:center;padding:var(--sp-4)}
 #tcChat .lb img{max-width:100%;max-height:100%;border-radius:var(--r-m);box-shadow:var(--sh-pop)}
 /* 以前的对话（2026-12-01：栏目“开始做…”新开一段时旧的存档）：顶部钟表按钮开列表，点一段只读翻看 */
@@ -161,7 +167,8 @@ const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:
 let S=null,open=false,pend=[],imgs=[],timer=0,lastSig='',sending=false,view=null,MAIN=null;   // view：正在看的子任务（空＝总对话）；MAIN：总对话最近一次的数据（卡片、子任务列表）
 const TLIVE=['排队','在做','等达芬奇','等渲染'],TCLS={'在做':'run','排队':'wait','等达芬奇':'wait','等渲染':'wait','等你看':'look','出错':'bad','已中断':'bad'};
 const ep=(name,b)=>view?api('/api/task/'+name,{...(b||{}),task:view}):api('/api/chat/'+name,b||{});      // 说话、排队、停这些：子任务里发给子任务
-const IMG=/^image\/(png|jpeg|gif|webp)$/,imgUrl=f=>'/api/chat/image?f='+encodeURIComponent(f);
+const IMG=/^image\/(png|jpeg|gif|webp)$/,imgUrl=f=>'/api/chat/image?f='+encodeURIComponent(f),picUrl=p=>'/api/chat/pic?p='+encodeURIComponent(p);
+const pics=L=>(L||[]).length?`<div class="pics">${L.map(x=>`<figure class="pic"><div class="th"><img src="${picUrl(x.p)}" alt="${esc(x.name)}" title="${esc(x.p)}" data-pic="${esc(x.p)}" loading="lazy"></div><figcaption title="${esc(x.name)}">${esc(x.name)}</figcaption></figure>`).join('')}</div>`:'';   // AI 回复里提到的图
 const W=()=>Math.max(320,Math.min(640,+store.get('tc-chat-w')||380,innerWidth-420));
 function setW(){const w=W();document.documentElement.style.setProperty('--tc-chat-w',w+'px');document.body.classList.toggle('tc-chat-over',innerWidth-w<560)}   // 主区不够 560 才浮在页面上面（顶栏 560 以上都能按让位规矩排下）
 async function api(p,b,again){const o=b===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)};
@@ -228,7 +235,7 @@ function render(){if(!S)return;const e=S.engine||{};const live=S.busy||S.other;i
   msgs.innerHTML=M.map(m=>{
     if(m.role==='me')return `${m.inter?`<div class="tag">${m.inter==='插入'?'插话 · 已送进 AI 正在做的这一轮':m.inter==='重跑'?'插话 · 停下那一轮、带着这句接着做':'插话'}</div>`:m.queued?'<div class="tag">排队的，上一句做完自动发出</div>':''}${m.text?`<div class="me">${esc(m.text)}</div>`:''}${(m.images||[]).length?`<div class="thumbs mine">${m.images.map(x=>`<div class="th"><img src="${imgUrl(x.file)}" alt="${esc(x.name)}" title="${esc(x.name)}" data-big="${esc(x.file)}" loading="lazy"></div>`).join('')}</div>`:''}${(m.files||[]).length?`<div class="files">${m.files.map(f=>`<div class="chip"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><div class="row" style="flex-wrap:nowrap"><span class="nm">${esc(f.name)}</span><span style="flex:1"></span><span class="sz">${mb(f.size||0)}</span></div><span class="sz ok">已放进 ${esc(f.path)}</span></div></div>`).join('')}</div>`:''}<div class="when">${hm(m.at)}</div>`;
     if(m.role==='task')return tcard(TK[m.task]);
-    if(m.role==='note')return `<div class="note"><span>${md(m.text)}</span>${m.actions&&m.actions.length?`<div class="row">${acts(m.actions)}</div>`:''}</div>`;
+    if(m.role==='note')return `<div class="note"><span>${md(m.text)}</span>${pics(m.pics)}${m.actions&&m.actions.length?`<div class="row">${acts(m.actions)}</div>`:''}</div>`;
     if(m.role==='err')return `<div class="err"><span>${md(m.text)}</span><div class="row">${acts(m.actions)}${m.retry?`<button class="b ghost" type="button" data-retry="${esc(m.retry)}">重新发送</button>`:''}</div></div>`;
     const run=m.state==='回复中',st=m.steps||[];
     const steps=st.length?`<details class="steps" ${run?'open':''}><summary>${run?'正在做':'做了'} ${st.length} 件事</summary>${st.map((x,i)=>`<div class="step ${x.kind==='say'?'say':x.kind==='inter'?'inter':''} ${run&&i===st.length-1&&x.kind==='step'?'now':''}"><i>${hm(x.at)}</i><span>${esc(x.text)}</span></div>`).join('')}</details>`:'';
@@ -236,9 +243,9 @@ function render(){if(!S)return;const e=S.engine||{};const live=S.busy||S.other;i
     const txt=body?`<div class="txt">${body}${run?'<span class="caret"></span>':''}</div>`:run?'<span class="thinking"><i class="dot ai"></i>正在想…</span>':'';
     const fin=m.state==='已停止'?'<div class="note"><span>你点了“停止”，这一句没做完。</span></div>':m.state==='被插话打断'?'<div class="note"><span>你插了话：这一轮停在这里，下面带着你的话接着做。</span></div>':m.state==='出错'?`<div class="err"><span>${md(m.error||'出错了')}</span><div class="row">${m===lastAi&&m.ask?`<button class="b" type="button" data-resend="${esc(m.ask)}">重新发送</button>`:''}${acts(m.actions).replace(/class="b /g,'class="b ghost ')}</div></div>`:'';
     const opts=m===lastAi&&!S.busy&&(m.options||[]).length?`<div class="opts">${m.options.map(o=>`<button class="b tint opt" type="button" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}</div>`:'';
-    return `<div class="ai"><div class="who">${esc(m.name||'AI')}<span>${hm(m.at)}${m.resumed===false?' · 新开会话':''}</span></div>${steps}${txt}${fin}${opts}</div>`}).join('');
+    return `<div class="ai"><div class="who">${esc(m.name||'AI')}<span>${hm(m.at)}${m.resumed===false?' · 新开会话':''}</span></div>${steps}${txt}${pics(m.pics)}${fin}${opts}</div>`}).join('');
   if(near||sending)msgs.scrollTop=msgs.scrollHeight}
-msgs.addEventListener('click',async e=>{const big=e.target.closest('img[data-big]');if(big){const lb=$('tcLb');lb.querySelector('img').src=imgUrl(big.dataset.big);lb.hidden=false;return}
+msgs.addEventListener('click',async e=>{const big=e.target.closest('img[data-big],img[data-pic]');if(big){const lb=$('tcLb');lb.querySelector('img').src=big.dataset.pic?picUrl(big.dataset.pic):imgUrl(big.dataset.big);lb.hidden=false;return}
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.task)return goTask(b.dataset.task);
   if(b.dataset.tstop){b.disabled=true;const r=await api('/api/task/stop',{task:b.dataset.tstop});if(!r.ok)err(r.error);return poll(true)}
@@ -278,7 +285,7 @@ function showOld(){const M=old.messages||[];
   msgs.innerHTML=`<div class="oldbar"><span>以前的对话「${esc(old.title)}」 · ${esc(String(old.started).slice(5,16))} – ${esc(String(old.ended).slice(5,16))}（只读）</span><button class="b" type="button" id="tcBack">回到现在的对话</button></div>`
     +(M.length?M.map(m=>m.role==='me'?`${m.text?`<div class="me">${esc(m.text)}</div>`:''}${(m.images||[]).length?`<div class="thumbs mine">${m.images.map(x=>`<div class="th"><img src="${imgUrl(x.file)}" alt="${esc(x.name)}" data-big="${esc(x.file)}"></div>`).join('')}</div>`:''}<div class="when">${hm(m.at)}</div>`
       :m.role==='note'?`<div class="note"><span>${md(m.text)}</span></div>`:m.role==='err'?`<div class="err"><span>${md(m.text)}</span></div>`
-      :`<div class="ai"><div class="who">${esc(m.name||'AI')}<span>${hm(m.at)}</span></div>${m.text?`<div class="txt">${md(m.text)}</div>`:''}${m.state&&m.state!=='完成'?`<div class="note"><span>${esc(m.state)}${m.error?'：'+esc(m.error):''}</span></div>`:''}</div>`).join(''):'<div class="empty"><span>这段对话是空的</span></div>');
+      :`<div class="ai"><div class="who">${esc(m.name||'AI')}<span>${hm(m.at)}</span></div>${m.text?`<div class="txt">${md(m.text)}</div>`:''}${pics(m.pics)}${m.state&&m.state!=='完成'?`<div class="note"><span>${esc(m.state)}${m.error?'：'+esc(m.error):''}</span></div>`:''}</div>`).join(''):'<div class="empty"><span>这段对话是空的</span></div>');
   msgs.scrollTop=0;$('tcBack').onclick=()=>{old=null;lastSig='';render();msgs.scrollTop=msgs.scrollHeight}}
 // 输入框上方的状态：正在做哪一步、做了多久；排队停着；上一句出错（2026-11-30 用户：“这个对话的状态还是要有显示”）
 const dur=s=>s<60?s+' 秒':Math.floor(s/60)+' 分 '+(s%60)+' 秒',ago=t=>Math.max(0,Math.round((Date.now()-new Date(String(t).replace(' ','T')))/1000));
@@ -291,7 +298,7 @@ function drawLive(){const el=$('tcLive'),M=S.messages||[],ai=[...M].reverse().fi
   put(el,h);el.className='live '+cls;el.hidden=!h;el.title=el.textContent;   // 窄侧栏里状态行最多两行、超出省略：悬停看全文
   const n=$('tcNext');if(n)n.onclick=async()=>{const r=await ep('next');if(!r.ok)err(r.error);poll(true)}}
 function drawQueue(){const q=S.queue||[],el=$('tcQueue');el.hidden=!q.length;
-  put(el,q.length?`<div class="qcap"><span>排队 ${q.length} 条：${S.held?'停着，点“发下一条”接着发，不要的点 ×':'这一句做完按顺序自动发'}</span></div>`+q.map(x=>`<div class="qi"><span>${esc(x.text||'（只有图片）')}</span>${(x.images||[]).length?`<em>${x.images.length} 张图</em>`:''}${(x.files||[]).length?`<em>${x.files.length} 个文件</em>`:''}<button class="b ghost" type="button" data-now="${esc(x.id)}" title="${S.busy?(S.inter==='live'?'不等了：现在就当插话送进 AI 正在做的这一轮':'不等了：停下这一轮，带着这句接着做'):'现在就发'}" style="height:20px;padding:0 6px">现在发</button><button class="ib" type="button" data-unq="${esc(x.id)}" title="删掉这条" aria-label="删掉这条" style="width:20px;height:20px">×</button></div>`).join(''):'')}
+  put(el,q.length?`<div class="qcap"><span>排队 ${q.length} 条：${S.held?'停着，点“发下一条”接着发，不要的点 ×':'这一句做完按顺序自动发'}</span></div>`+q.map(x=>`<div class="qi"><span>${esc(x.text||'（只有图片）')}</span>${(x.images||[]).length?`<em>${x.images.length} 张图</em>`:''}${(x.files||[]).length?`<em>${x.files.length} 个文件</em>`:''}<button class="b pri" type="button" data-now="${esc(x.id)}" title="${S.busy?(S.inter==='live'?'不等了：现在就当插话送进 AI 正在做的这一轮':'不等了：停下这一轮，带着这句接着做'):'现在就发'}">现在发</button><button class="ib" type="button" data-unq="${esc(x.id)}" title="删掉这条" aria-label="删掉这条" style="width:24px;height:24px">×</button></div>`).join(''):'')}
 $('tcQueue').addEventListener('click',async e=>{const n=e.target.closest('[data-now]');if(n){n.disabled=true;const r=await ep('now',{id:n.dataset.now});if(!r.ok)err(r.error);else err('');lastSig='';return poll(true)}
   const b=e.target.closest('[data-unq]');if(!b)return;const r=await ep('unqueue',{id:b.dataset.unq});if(!r.ok)err(r.error);poll(true)});
 $('tcStop').onclick=async()=>{$('tcStop').disabled=true;const r=await ep('stop');$('tcStop').disabled=false;if(!r.ok)err(r.error);poll(true)};

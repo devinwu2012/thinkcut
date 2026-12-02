@@ -31,7 +31,11 @@ class Policy(unittest.TestCase):
         self.assertEqual(P.check('timeline', 'add_track'), (True, '', True))                 # 认不出是只读的：当写操作，要拿锁
         for tool, action in (('render', 'get_formats'), ('project_manager', 'list'), ('resolve_control', 'quit'), ('setup', 'set')):
             self.assertFalse(P.check(tool, action)[0], tool)                                 # 整个工具不给，只读的动作也不给
-        for action in ('delete_clips', 'delete_timelines', 'export', 'export_timeline_checked', 'replace_clip', 'unlink', 'clear_mark_in_out', 'grab_and_export'):
+        for tool, action in (('timeline', 'delete_track'), ('timeline', 'delete_clips'), ('timeline_markers', 'delete_at_frame'), ('timeline_item', 'delete_keyframe'), ('timeline_item_markers', 'clear_flags')):
+            self.assertEqual(P.check(tool, action), (True, '', True), action)               # 时间线里面的删能用（2026-12-02），当写操作拿锁
+        for tool, action in (('media_pool', 'delete_clips'), ('media_pool', 'delete_timelines'), ('media_pool', 'delete_folders'), ('gallery_stills', 'delete_stills'), ('graph', 'reset_all_grades'), ('timeline_item', 'delete_burnin')):
+            self.assertFalse(P.check(tool, action)[0], (tool, action))                       # 收不回来的删照旧拦
+        for action in ('delete_timelines', 'export', 'export_timeline_checked', 'replace_clip', 'unlink', 'grab_and_export'):
             self.assertFalse(P.check('timeline', action)[0], action)
         self.assertTrue(P.BACKUP.search('v4_主线_archived_v01') and P.BACKUP.search('x_rolled_back_101112') and not P.BACKUP.search('v4_主线'))
 
@@ -74,7 +78,7 @@ async def main():
     async with stdio_client(p) as (r, w), ClientSession(r, w) as s:
         await s.initialize()
         out["tools"] = [t.name for t in (await s.list_tools()).tools]
-        for t, a in [("timeline", "list"), ("timeline", "delete_clips"), ("render", "start"), ("timeline", "export"), ("timeline", "add_track"), ("timeline", "set_name")]:
+        for t, a in [("timeline", "list"), ("timeline", "replace_clip"), ("render", "start"), ("timeline", "export"), ("timeline", "add_track"), ("timeline", "set_name")]:
             res = await s.call_tool(t, {"action": a}); out[t + " " + a] = res.isError
         f = open(os.environ["THINKCUT_RESOLVE_LOCK"], "a+"); fcntl.flock(f, fcntl.LOCK_EX)
         out["locked write"] = (await s.call_tool("timeline", {"action": "add_track"})).isError
@@ -102,7 +106,7 @@ class Guard(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr[-1500:])
             out = json.loads(r.stdout.strip().splitlines()[-1])
             self.assertEqual(out['tools'], ['timeline'])                                    # render、timeline_versioning 不列出
-            self.assertEqual([out[k] for k in ('timeline list', 'timeline delete_clips', 'render start', 'timeline export', 'timeline add_track', 'timeline set_name')],
+            self.assertEqual([out[k] for k in ('timeline list', 'timeline replace_clip', 'render start', 'timeline export', 'timeline add_track', 'timeline set_name')],
                              [False, True, True, True, False, False])
             self.assertTrue(out['locked write']); self.assertFalse(out['locked read'])       # 别处拿着写入锁：写拒、读照常
             calls = [json.loads(x) for x in (d / 'log').read_text().splitlines()]

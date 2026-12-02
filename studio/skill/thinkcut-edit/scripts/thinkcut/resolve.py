@@ -1,5 +1,5 @@
 # 达芬奇（DaVinciResolveScript 直连）：设 4K 画幅、搭审核时间线、快照/比对、导出关键帧、改单条字幕、导出 4K 成片。
-# 原则：不碰主线（只复制）；同名时间线已存在就停；每次写完都保存→关闭→重开→读回核对。
+# 原则：不碰主线（只复制；唯一例外是修音口播也放到主线上、关掉主线音频 1，2026-12-01）；同名时间线已存在就停；每次写完都保存→关闭→重开→读回核对。
 # 不用达芬奇 MCP 的时间线写操作（会自动复制 _archived 时间线）。
 import contextlib
 import json, os, sys, time
@@ -104,6 +104,8 @@ def lock(job=None, what=None):
     if _held: return _held[1]
     import fcntl
     path = Path(os.environ.get('THINKCUT_RESOLVE_LOCK') or LOCK_FILE); path.parent.mkdir(parents=True, exist_ok=True)
+    got = inherited(path)
+    if got: _held = (None, got); return got
     f = open(path, 'a+', encoding='utf-8')
     try:
         dv_wait(f, what or ' '.join(sys.argv[1:3]))
@@ -122,11 +124,26 @@ def lock(job=None, what=None):
     _held = (f, info); return info
 
 
+PARENT_HOLDS = 'THINKCUT_RESOLVE_LOCK_PARENT'
+
+
+def inherited(path):
+    """父进程拿着达芬奇写入锁、自己是它起来接着写达芬奇的（2026-12-01：剪口播 deliver 存好新主线后在锁里自动 aroll-polish）：
+    环境变量 THINKCUT_RESOLVE_LOCK_PARENT＝父进程号，而且锁文件里记的持锁进程正是这个父进程，才算已经拿着（不再去抢，抢了就是自己等自己）。"""
+    pid = os.environ.get(PARENT_HOLDS)
+    if not pid or pid != str(os.getppid()): return None
+    try: who = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError): return None
+    if not isinstance(who, dict) or str(who.get('进程号')) != pid: return None
+    return dict(who, 接着写='父进程拿着锁')
+
+
 def unlock():
     global _held
     if not _held: return
     import fcntl
     f = _held[0]; _held = None
+    if f is None: return                  # 锁是父进程拿着的（inherited），不归这里放
     try: fcntl.flock(f, fcntl.LOCK_UN)
     finally: f.close()
 
@@ -350,6 +367,45 @@ def voice_track(job: Job, tl):
     v = job.get('voice_polish')
     j = track_index(tl, 'audio', (v.get('track') or POLISH_TRACK)) if v else None
     return (j, True) if j else (1, False)
+
+
+def current_main(job: Job):
+    """现在的主线（名字, 帧数）：剪口播工程 审核/latest_delivery.json 最近一次交付的那条（口播重剪后就是新主线）；没有剪口播工程按 job.json。"""
+    a = job.get('aroll')
+    if a:
+        try:
+            d = rj(Path(a) / '审核' / 'latest_delivery.json')
+            if d.get('status') == 'complete' and d.get('timeline'): return d['timeline'], int(d['frames'])
+        except (OSError, ValueError, KeyError, TypeError): pass
+    return job.get('main_timeline'), int(job.get('frames') or 0)
+
+
+def _file_of(it):
+    try: return it.GetMediaPoolItem().GetClipProperty('File Path')
+    except Exception: return None
+
+
+def polish_main(job: Job, pm, p, f):
+    """修好的口播也放到主线上（2026-12-01 用户在 LG 电视上听主线，主线只有相机原声 -28 LUFS，修音只在审核线／修音副本上）：
+    这份修音是按现在的主线做的（job 记的主线就是剪口播最新交付的那条、帧数一样）才放；做法和副本上一样（加「口播（隔离修音）」轨对齐放、关掉音频 1，不删）。
+    音轨开关只认当前时间线（达芬奇经验.md），所以先切到主线再放、再读回。主线上已经是这份修音就不重放。返回 (p, 主线名或 None)：None＝没放（已说明原因）。"""
+    from .voice import put_track
+    name, n = current_main(job)
+    if name != job.get('main_timeline') or n != int(job['frames']):
+        say(f'【注意】这份修音是按「{job.get("main_timeline")}」（{job["frames"]} 帧）做的，现在的主线是「{name}」（{n} 帧）：不放到主线上，主线还是相机原声，要按新主线重新修音（aroll-polish）')
+        return p, None
+    tl = timelines(p).get(name)
+    if not tl: say(f'【注意】达芬奇里没有主线「{name}」：修音没放到主线上'); return p, None
+    p.SetCurrentTimeline(tl)
+    if tl.GetEndFrame() - tl.GetStartFrame() != n:
+        say(f'【注意】主线「{name}」现在 {tl.GetEndFrame() - tl.GetStartFrame()} 帧，不是 {n} 帧（主线上剪过）：修音没放到主线上'); return p, None
+    j = track_index(tl, 'audio', POLISH_TRACK)
+    have = tl.GetItemListInTrack('audio', j) or [] if j else []
+    if j and len(have) == 1 and _file_of(have[0]) == str(f) and tl.GetIsTrackEnabled('audio', j) and not tl.GetIsTrackEnabled('audio', 1):
+        return p, name                                    # 主线上已经是这份修音
+    _, p = put_track(job, pm, p, tl, name, f, POLISH_TRACK)
+    say(f'主线「{name}」也放上了修音口播（「{POLISH_TRACK}」轨，音频 1 已关）：直接看主线、导出主线听到的都是修过的声音')
+    return p, name
 
 
 def _uid(tl):
@@ -577,6 +633,10 @@ def _review(job: Job, made, name=None, broll=None, force_len=False, allow_gaps=F
     left = leftover_build(job, pm)              # 上次被硬杀留下的半成品先删（2026-11-22 新2）
     if left: say(left)
     main, _ = ensure_main(job, p)               # 主线万一不在了按备份导回来
+    if polished:                                # 这份修音按现在的主线做的：主线上也放（2026-12-01，用户直接看主线）；放不上不拦审核线，说清主线还是原声
+        try: p, _ = polish_main(job, pm, p, polished[0])
+        except SystemExit as e: say(f'【注意】修音没放到主线上，主线还是相机原声（没修音），电视上听会偏小：{e.code}')
+        main = timelines(p).get(job['main_timeline']) or main
     mp = p.GetMediaPool(); root = mp.GetRootFolder(); T = timelines(p)
     final = name = name or job.get('review_timeline') or _tidy().short(job['main_timeline'], '审核') or f"{job['main_timeline']}_卡点审核"      # 默认 v4_审核_1201-2111（2026-12-01 起短名）
     if name in T:                               # 重建同名审核线：先用临时名建，建好收掉旧的再改回这个名字（2026-11-28）
@@ -667,6 +727,7 @@ def _review(job: Job, made, name=None, broll=None, force_len=False, allow_gaps=F
     put([{'mediaPoolItem': sc, 'startFrame': x['start'], 'endFrame': x['end'], 'trackIndex': vs, 'recordFrame': st + x['start'], 'mediaType': 1} for x in rows], '字幕')
     for j in range(tl.GetTrackCount('subtitle')): tl.SetTrackEnable('subtitle', j + 1, False)   # 原字幕轨关掉，留着对照
     # 音频：A2 空给 B-roll 原声；音效从下一条起，重叠的放下一条；人声和音效绝不同轨
+    cp = track_index(tl, 'audio', polished[1] if polished else POLISH_TRACK)     # 主线上放过修音（2026-12-01 起）：复制来的审核线已经带着这条轨
     aa = add('audio', NAMES['ambience'], 'stereo')
     if amb.exists():       # 自家实拍原声当环境音（2026-11-12 用户：B-roll 原声放出来、比口播小，当环境音），整条从 0 帧放
         put([{'mediaPoolItem': imp(amb, 'B-roll 原声', fresh=True), 'startFrame': 0, 'endFrame': N, 'trackIndex': aa, 'recordFrame': st, 'mediaType': 2}], 'B-roll 原声')
@@ -695,10 +756,19 @@ def _review(job: Job, made, name=None, broll=None, force_len=False, allow_gaps=F
     if polished:
         pf, plabel = polished
         pv = next((j for (k, j, lb) in want_x if k == 'audio' and lb == plabel), None)    # 老写法：额外轨道清单里自己放了这条
-        if pv is None:
-            pv = add('audio', plabel, 'stereo')
+        if cp:                                  # 主线复制来的修音轨（2026-12-01 起主线也放修音）：先清空
+            old = tl.GetItemListInTrack('audio', cp) or []
+            if old and not tl.DeleteClips(old): die(f'清空复制来的「{plabel}」轨失败')
+            if pv is None: pv = cp              # 就用这一条，不再加同名的一条（两条人声会叠在一起）
+            else: tl.SetTrackEnable('audio', cp, False)      # 额外轨道清单自己放了一条：复制来的这条空着关掉
+        if pv is None or pv == cp:
+            pv = pv or add('audio', plabel, 'stereo')
             put([{'mediaPoolItem': imp(pf, plabel, fresh=True), 'startFrame': 0, 'endFrame': N, 'trackIndex': pv, 'recordFrame': st, 'mediaType': 2}], '修音口播')
+            if not tl.GetIsTrackEnabled('audio', pv): tl.SetTrackEnable('audio', pv, True)
         if not tl.SetTrackEnable('audio', 1, False): die('关掉“音频 1”（原口播）失败')
+    elif cp:                                    # 这个项目不用修音（或修音和现在的口播对不上），主线上却有：审核线上关掉它、打开原口播
+        tl.SetTrackEnable('audio', cp, False); tl.SetTrackEnable('audio', 1, True)
+        say(f'【注意】主线上有「{POLISH_TRACK}」轨，可这个项目没有对得上的修音：审核线上关了这条、用原口播（音频 1）')
     # 改动处打绿色标记：名称“改：…”，备注写改了什么
     for f, mname, note in marks:
         if not tl.AddMarker(f, 'Green', mname, note, 1): die(f'打标记失败：{mname}（{f / fps:.2f} 秒）')

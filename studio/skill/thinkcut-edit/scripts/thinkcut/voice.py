@@ -5,7 +5,9 @@
 # ② ffmpeg：去低频、均衡、去齿音、轻压缩，响度定到 -12 LUFS、限幅 -1.5 dB → 合成/人声/口播_隔离修音_<时间>.wav；量响度和底噪（要 ≤ -55 dB）。
 # ③ 审核线上加“口播（隔离修音）”音频轨放它，关掉“音频 1”（SetTrackEnable 对音频轨有效）；job.json 记 voice_polish：
 #    以后 review 重建审核线自动放这条、关 A1，export 的音量平衡和响度都按这条算（不用再 --no-balance）。
-import subprocess, time
+# ④ 这份修音是按现在的主线做的（同一条主线、一样长），主线上也照样放一条、关掉主线的音频 1（2026-12-01 用户：
+#    「我用 LG 这个电视播放这个声音还是很小，跟其他声音不一样，这个问题还是没解决」——用户直接看主线，以前主线只有相机原声）。
+import contextlib, subprocess, time
 from pathlib import Path
 import numpy as np
 from .common import Job, die, run, say
@@ -186,8 +188,10 @@ def isolate(r, pm, p, tl, out_dir, amount=AMOUNT):
 
 
 def put_track(job: Job, pm, p, tl, name, f, label):
-    """审核线上放修音口播轨（已有同名轨就清空重放），关掉“音频 1”；保存→关闭→重开→读回核对。"""
+    """时间线 name（审核线、修音副本或主线）上放修音口播轨（已有同名轨就清空重放），关掉“音频 1”；保存→关闭→重开→读回核对。
+    音轨开关只认当前时间线（达芬奇经验.md），先切到这条再放。返回 (轨道号, 重开后的工程)。"""
     from . import resolve as R
+    p.SetCurrentTimeline(tl)
     mp = p.GetMediaPool(); root = mp.GetRootFolder()
     fo = next((x for x in root.GetSubFolderList() if x.GetName() == label), None) or mp.AddSubFolder(root, label)
     mp.SetCurrentFolder(fo); got = mp.ImportMedia([str(f)]) or []; mp.SetCurrentFolder(root)
@@ -209,14 +213,14 @@ def put_track(job: Job, pm, p, tl, name, f, label):
     if n != 1 or tl.GetIsTrackEnabled('audio', 1): die(f'重开读回不对：「{label}」轨 {n} 段（应 1 段），音频 1 {"还开着" if tl.GetIsTrackEnabled("audio", 1) else "已关"}')
     # 2026-11-22：修音轨本身必须是开的（以前只查了音频 1 关没关；修音轨关着导出就没有人声）
     if not tl.GetIsTrackEnabled('audio', j): die(f'重开读回不对：「{label}」轨是关的，导出会没有人声：去达芬奇剪辑页打开这条轨')
-    return j
+    return j, p
 
 
 def run_cmd(job: Job, name=None, amount=AMOUNT):
     """voice-polish 命令：在审核线上做口播降噪修音（步骤见文件头）。"""
     from . import resolve as R
     name = name or job.get('review_timeline') or die('还没有审核线：先 review 建审核线，再做口播降噪修音（或 --name 指定时间线）')
-    if name == job.get('main_timeline'): die(f'「{name}」是主线，主线不动：在审核线上做')
+    if name == job.get('main_timeline'): die(f'「{name}」是主线：人声隔离要临时改片段和音轨，不在主线上渲，在审核线（或 aroll-polish 的修音副本）上做；做完会自动放到主线上')
     d = job.p('合成', '人声', 'x').parent; N = int(job['frames'])
     r, pm, p = R.project(job); tl = R.timeline(p, name); p.SetCurrentTimeline(tl)
     if tl.GetEndFrame() - tl.GetStartFrame() != N:
@@ -227,15 +231,20 @@ def run_cmd(job: Job, name=None, amount=AMOUNT):
     before = noise_floor(iso)
     out = d / f"口播_隔离修音_{time.strftime('%m%d-%H%M%S')}.wav"      # 每次新文件名：达芬奇媒体池不会拿旧内容顶替
     notes = []; g, lufs, pk, fl = polish(iso, out, notes=notes)
-    put_track(job, pm, p, tl, name, out, R.POLISH_TRACK)
+    _, p = put_track(job, pm, p, tl, name, out, R.POLISH_TRACK)
     job.cfg['voice_polish'] = {'file': str(out), 'track': R.POLISH_TRACK, 'amount': amount, 'lufs': lufs, 'peak': pk, 'floor_db': fl, 'gain_db': g,
-                               'at': time.strftime('%F %T'), 'timeline': name}
+                               'at': time.strftime('%F %T'), 'timeline': name, 'main_timeline': job.get('main_timeline'), 'frames': N}
     job.save()
     say(f'口播降噪修音完成：人声隔离 {amount} → 修音（加 {g:+.1f} dB）→ {out.name}；响度 {lufs} LUFS，真峰值 {pk} dBFS，'
-        f'底噪 {before} → {fl} dB（要 ≤ {FLOOR_MAX:g}）。审核线「{name}」已加「{R.POLISH_TRACK}」轨、关掉音频 1；以后重建审核线自动这样放，导出平衡按它算')
+        f'底噪 {before} → {fl} dB（要 ≤ {FLOOR_MAX:g}）。「{name}」已加「{R.POLISH_TRACK}」轨、关掉音频 1；以后重建审核线自动这样放，导出平衡按它算')
+    try: p, on_main = R.polish_main(job, pm, p, out)          # 主线也放（2026-12-01）；放不上不算修音失败，但要说清主线还是原声
+    except SystemExit as e: on_main = None; say(f'【注意】修音没放到主线上：{e.code}')
+    if not on_main: say('【注意】主线还是相机原声（没修音），电视上听会偏小')
+    job.cfg['voice_polish']['on_main'] = on_main; job.save()
+    with contextlib.suppress(Exception): p.SetCurrentTimeline(R.timeline(p, name))
     for n in notes: say(n)
     if fl > FLOOR_MAX: say(f'【注意】底噪 {fl} dB 没到 {FLOOR_MAX:g} dB 以下：' + floor_hint(g, amount))
-    say('请用户在达芬奇里听一下：开关“音频 1”和修音轨对比，听感不满意就从 job.json 删掉 voice_polish、打开音频 1 改回原口播')
+    say('请用户在达芬奇里听一下：开关“音频 1”和修音轨对比，听感不满意就从 job.json 删掉 voice_polish、在主线和审核线上都打开音频 1 改回原口播')
     return out
 
 
@@ -248,17 +257,19 @@ def aroll_job(aroll):
     old = rj(f) if f.is_file() else {}
     from .resolve import _tidy
     review = _tidy().short(info['main_timeline'], '修音') or info['main_timeline'] + '_修音'      # v4_修音_1201-2111（2026-12-01 起短名；主线名不是程序的样子用老名字）
-    cfg = {'说明': '只给修音用（thinkcut_edit.py aroll-polish 自动写）：剪口播主线的副本上整条修音，主线不动；动画项目另在 02_制作/自动剪辑',
+    cfg = {'说明': '只给修音用（thinkcut_edit.py aroll-polish 自动写）：剪口播主线的副本上整条修音，修好的口播也放到主线上（主线音频 1 关掉）；动画项目另在 02_制作/自动剪辑',
            'aroll': info['aroll'], 'source': info['source'], 'project': info['project'], 'main_timeline': info['main_timeline'],
            'review_timeline': review, 'frames': info['frames'], 'fps': info['fps'], 'format': old.get('format') or '3:4'}
-    if old.get('main_timeline') == info['main_timeline'] and old.get('voice_polish'): cfg['voice_polish'] = old['voice_polish']
+    if old.get('main_timeline') == info['main_timeline'] and int(old.get('frames') or 0) == int(info['frames']) and old.get('voice_polish'): cfg['voice_polish'] = old['voice_polish']
     d.mkdir(parents=True, exist_ok=True); wj(f, cfg)
     return Job(d)
 
 
 def aroll_cmd(aroll, amount=AMOUNT):
-    """aroll-polish 命令：剪口播交付的主线复制一份「v4_修音_<主线时间>」（2026-12-01 起短名，见 davinci_timelines.short；已有就用它），在副本上做 voice-polish。
-    做完副本收起来（2026-11-28 达芬奇里只留主线和审核线）：要的是修好的口播文件，建审核线时自动放上（resolve.adopt_aroll_polish）。"""
+    """aroll-polish 命令：剪口播交付的主线复制一份「v4_修音_<主线时间>」（2026-12-01 起短名，见 davinci_timelines.short；已有就用它），在副本上做 voice-polish，
+    修好的口播同时放到主线上（2026-12-01：用户直接看主线；主线加「口播（隔离修音）」轨、关掉音频 1）。
+    做完副本收起来（2026-11-28 达芬奇里只留主线和审核线）；建审核线时也自动放上（resolve.adopt_aroll_polish）。
+    口播重剪、新主线存进达芬奇后，剪口播 deliver 会自动再跑一次（core/bin/edit_project.py auto_polish）。"""
     from . import resolve as R
     job = aroll_job(aroll); name = job['review_timeline']
     r, pm, p = R.project(job)
@@ -266,13 +277,15 @@ def aroll_cmd(aroll, amount=AMOUNT):
     if name not in R.timelines(p):
         p.SetCurrentTimeline(main)
         if not main.DuplicateTimeline(name): die(f'复制主线「{job["main_timeline"]}」失败')
-        pm.SaveProject(); say(f'已复制主线 → 「{name}」（在它上面修音，主线不动）')
+        pm.SaveProject(); say(f'已复制主线 → 「{name}」（在它上面修音，主线只换上修好的口播）')
     out = run_cmd(job, name, amount)
+    on_main = job.get('voice_polish', {}).get('on_main')
     r, pm, p = R.project(job)
-    only = [name] + ([job['main_timeline']] if restored else [])          # 主线是这次为了复制才导回来的，也再收起来
-    try: R.retire(job, r, p, [t for t in R.timelines(p) if t not in only], only=only)
+    try: R.retire(job, r, p, [t for t in R.timelines(p) if t != name], only=[name])      # 只收修音副本；主线留着（用户看主线，上面已有修音）
     except RuntimeError as e: say(f'【注意】修音副本没收起来：{e}')
+    if main := R.timelines(p).get(job['main_timeline']): p.SetCurrentTimeline(main)      # 达芬奇停在主线上
     pm.SaveProject()
-    say(f'修音记录在 {job.dir / "job.json"}；修好的口播 {out.name} 建审核线时自动放上（不用再修一遍），修音副本时间线已收起来')
+    if restored: say(f'主线「{job["main_timeline"]}」是这次按备份导回来的，留在达芬奇里了（上面放了修音）')
+    if not on_main: die(f'修好的口播 {out.name} 没放到主线上，主线还是相机原声（没修音），电视上听会偏小：看上面的原因')
+    say(f'修音记录在 {job.dir / "job.json"}；修好的口播 {out.name} 已放到主线「{job["main_timeline"]}」上，建审核线时也自动放上（不用再修一遍），修音副本时间线已收起来')
     return out
-

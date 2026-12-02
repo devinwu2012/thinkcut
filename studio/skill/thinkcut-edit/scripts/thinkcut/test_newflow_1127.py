@@ -52,11 +52,22 @@ class NamedTL(FTL):
     def GetName(s): return s.name
 
 
+class CurrentTL(NamedTL):
+    """音轨开关像真达芬奇一样只认当前时间线（达芬奇经验.md 2026-11-27）：对不是当前的时间线读写，读写的是当前那条的第 n 条轨。"""
+    def __init__(s, R, name, n, tracks): super().__init__(name, n, tracks); s.R = R
+    def GetIsTrackEnabled(s, k, j): return s.R.current.tracks[k][j - 1]['enabled']
+    def SetTrackEnable(s, k, j, v): s.R.current.tracks[k][j - 1]['enabled'] = v; return True
+
+
 class ArollResolve(FakeResolve):
-    """假达芬奇：工程里只有剪口播交付的主线；能复制时间线。"""
+    """假达芬奇：工程里只有剪口播交付的主线；能复制时间线；SetCurrentTimeline 真切换（放片段、音轨开关都只作用在当前时间线）。"""
     def __init__(s, n, d, main):
         super().__init__(n, d)
-        s.lines = [NamedTL(main, n, s.tl.tracks['audio'])]; s.tl = s.lines[0]
+        s.lines = [CurrentTL(s, main, n, s.tl.tracks['audio'])]; s.tl = s.lines[0]
+    @property
+    def current(s): return s.tl
+    def SetCurrentTimeline(s, tl): s.tl = tl; return True
+    def GetCurrentTimeline(s): return s.tl
     def GetTimelineCount(s): return len(s.lines)
     def GetTimelineByIndex(s, i): return s.lines[i - 1]
 
@@ -78,20 +89,26 @@ class ArollPolishTests(unittest.TestCase):
             root, a = delivered(t)
             R = ArollResolve(round(40 * FPS), a, 'v4_主线_1127-1211_e67a')
             def duplicate(name):
-                copy = NamedTL(name, R.n, [dict(x, items=list(x['items'])) for x in R.lines[0].tracks['audio']]); R.lines.append(copy); R.tl = copy; return copy
+                copy = CurrentTL(R, name, R.n, [dict(x, items=list(x['items'])) for x in R.lines[0].tracks['audio']]); R.lines.append(copy); return copy
             R.lines[0].DuplicateTimeline = duplicate
             old = resolve.project; resolve.project = lambda job: (R, R, R); self.addCleanup(setattr, resolve, 'project', old)
             out, said = quiet(voice.aroll_cmd, a)
             self.assertEqual([x.name for x in R.lines], ['v4_主线_1127-1211_e67a', 'v4_修音_1127-1211'])      # 2026-12-01 起修音副本短名
             main, copy = R.lines
-            self.assertTrue(main.tracks['audio'][0]['enabled']); self.assertEqual(len(main.tracks['audio']), 3)     # 主线不动
-            self.assertFalse(copy.tracks['audio'][0]['enabled']); self.assertEqual(copy.tracks['audio'][-1]['name'], resolve.POLISH_TRACK)
+            for tl in (main, copy):                                         # 2026-12-01 起主线也放修音：两条都是 修音轨 1 段、音频 1 关
+                A = tl.tracks['audio']
+                self.assertFalse(A[0]['enabled'], tl.name); self.assertEqual(A[-1]['name'], resolve.POLISH_TRACK)
+                self.assertTrue(A[-1]['enabled']); self.assertEqual(len(A[-1]['items']), 1); self.assertEqual(A[-1]['items'][0].n, out.name)
+                self.assertEqual(A[-1]['items'][0].s, tl.st)                # 和副本一样从时间线开头对齐放
+            self.assertEqual(len(main.tracks['audio']), 4)                  # 主线只多一条修音轨，原轨不删
+            self.assertEqual(R.current, main)                               # 做完达芬奇停在主线上
             j = rj(a / '修音' / 'job.json')
             self.assertEqual((j['main_timeline'], j['review_timeline'], j['aroll']), ('v4_主线_1127-1211_e67a', 'v4_修音_1127-1211', str(a.resolve())))
             self.assertEqual(j['voice_polish']['file'], str(out)); self.assertIn('gain_db', j['voice_polish'])
             self.assertFalse((root / '02_制作' / '自动剪辑').exists())     # 不要动画项目
-            quiet(voice.aroll_cmd, a)                                       # 再跑：用已有的副本，不再复制
-            self.assertEqual(len(R.lines), 2)
+            out2, _ = quiet(voice.aroll_cmd, a)                             # 再跑：用已有的副本，不再复制；主线上清空重放，不多加轨
+            self.assertEqual(len(R.lines), 2); self.assertEqual(len(main.tracks['audio']), 4)
+            self.assertEqual([i.n for i in main.tracks['audio'][-1]['items']], [out2.name])
 
 
 class ChosenArollTests(unittest.TestCase):
@@ -190,6 +207,96 @@ class PlaceholderToRealTests(unittest.TestCase):
             film, ph, real = self.project(t, src='/y/口播_第一次.mov')       # 当前用的不是占位：两条都是真口播，不替用户挑
             self.assertFalse(quiet(workbench.follow_real, Job(film))[0])
             self.assertEqual(rj(film / 'job.json')['aroll'], str(ph)); self.assertEqual(workbench.aroll_of(Job(film)), ph)
+
+
+# ---------------- 2026-12-01 修音进主线：重剪后自动重修、主线没修音时审片台顶上提醒 ----------------
+CORE_BIN = Path(__file__).resolve().parents[5] / 'core' / 'bin'
+
+
+def edit_project():
+    if str(CORE_BIN) not in sys.path: sys.path.insert(0, str(CORE_BIN))
+    import edit_project as ep
+    return ep
+
+
+class RepolishAfterDeliver1201Tests(unittest.TestCase):
+    """用户 2026-12-01：「我用 LG 这个电视播放这个声音还是很小……」——11-30 重剪出新主线，修音记录还是 11-27 那条主线的，没人重修。"""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.root, self.a = delivered(self.tmp.name, main='v4_主线_1130-2201_b1c2')
+        self.ep = edit_project(); self.calls = []
+        old = self.ep.subprocess.run
+        def fake(cmd, **k): self.calls.append((cmd, k.get('env') or {})); return subprocess.CompletedProcess(cmd, self.code)
+        self.ep.subprocess.run = fake; self.addCleanup(setattr, self.ep.subprocess, 'run', old)
+        self.code = 0
+
+    def record(self, main, frames=None):
+        wj(self.a / '修音' / 'job.json', {'main_timeline': main, 'frames': frames or round(40 * FPS), 'voice_polish': {'file': '/x/口播_隔离修音.wav'}})
+
+    def test_stale_record_repolishes_the_new_main_inside_the_lock(self):
+        self.record('v4_主线_1127-1211_e67a')                            # 11-27 那条主线修过音
+        ok, said = quiet(self.ep.auto_polish, self.a, self.a / '审核')
+        self.assertTrue(ok); self.assertEqual(len(self.calls), 1)
+        cmd, env = self.calls[0]
+        self.assertEqual(cmd[-2:], ['aroll-polish', str(self.a)])
+        self.assertEqual(env.get('THINKCUT_RESOLVE_LOCK_PARENT'), str(__import__('os').getpid()))     # 子进程认得锁是父进程拿着的
+        self.assertIn('v4_主线_1127-1211_e67a', said)
+
+    def test_same_length_but_different_frames_also_repolishes(self):
+        self.record('v4_主线_1130-2201_b1c2', frames=999)
+        quiet(self.ep.auto_polish, self.a, self.a / '审核'); self.assertEqual(len(self.calls), 1)
+
+    def test_current_or_missing_record_does_nothing(self):
+        self.assertTrue(quiet(self.ep.auto_polish, self.a, self.a / '审核')[0])            # 从没修过音：不自动修
+        self.record('v4_主线_1130-2201_b1c2')
+        self.assertTrue(quiet(self.ep.auto_polish, self.a, self.a / '审核')[0])            # 已经是新主线的
+        self.assertEqual(self.calls, [])
+
+    def test_failed_polish_keeps_the_delivery_and_says_main_is_raw(self):
+        self.record('v4_主线_1127-1211_e67a'); self.code = 1
+        ok, said = quiet(self.ep.auto_polish, self.a, self.a / '审核')
+        self.assertFalse(ok); self.assertIn('主线还是相机原声（没修音）', said); self.assertIn('重新修音', said)
+
+    def test_child_shares_the_parents_davinci_lock(self):
+        """真文件锁：deliver 拿着达芬奇写入锁时，带 THINKCUT_RESOLVE_LOCK_PARENT 的子进程直接接着写；不带的照旧被拦。"""
+        import os
+        lock = Path(self.tmp.name) / 'resolve-write.lock'
+        env = {k: v for k, v in os.environ.items() if k not in ('THINKCUT_DV_WAIT', 'THINKCUT_DV_WAIT_FILE', 'THINKCUT_RESOLVE_LOCK_PARENT')}
+        env['THINKCUT_RESOLVE_LOCK'] = str(lock); old = os.environ.get('THINKCUT_RESOLVE_LOCK'); os.environ['THINKCUT_RESOLVE_LOCK'] = str(lock)
+        self.addCleanup(lambda: os.environ.pop('THINKCUT_RESOLVE_LOCK') if old is None else os.environ.__setitem__('THINKCUT_RESOLVE_LOCK', old))
+        code = 'from thinkcut import resolve; print(resolve.lock(None, "aroll-polish").get("接着写", "自己拿的")); resolve.unlock()'
+        real = old_run                                                  # setUp 换掉了 subprocess.run，这里要真起子进程
+        with self.ep.resolve_write_lock(self.a / '审核'):
+            child = lambda e: real([sys.executable, '-B', '-c', code], cwd=str(Path(__file__).resolve().parents[1]), env=e, capture_output=True, text=True, timeout=60)
+            r = child(dict(env, THINKCUT_RESOLVE_LOCK_PARENT=str(os.getpid())))
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, '父进程拿着锁'), r.stderr)
+            r = child(env)
+            self.assertNotEqual(r.returncode, 0); self.assertIn('达芬奇正被另一个命令占用', r.stdout + r.stderr)
+            r = child(dict(env, THINKCUT_RESOLVE_LOCK_PARENT='1'))                    # 冒充别的父进程：不认
+            self.assertNotEqual(r.returncode, 0)
+
+
+old_run = subprocess.run
+
+
+class PolishBanner1201Tests(unittest.TestCase):
+    """审片台顶上：现在的主线没有对得上的修音就提醒“主线还是相机原声（没修音），电视上听会偏小”，点“重新修音”。"""
+    def test_banner_appears_and_disappears(self):
+        with tempfile.TemporaryDirectory() as t:
+            root, a = delivered(t); n = round(40 * FPS); main = 'v4_主线_1127-1211_e67a'
+            film = root / '02_制作' / '自动剪辑'; film.mkdir()
+            wj(film / 'job.json', {'format': '3:4', 'fps': '30000/1001', 'frames': n, 'main_timeline': main, 'source': '/x/原片.mov', 'project': 'p', 'aroll': str(a)})
+            need = lambda: workbench.polish_need(Job(film))
+            self.assertEqual(need(), main)                                   # 没修过音
+            wj(a / '修音' / 'job.json', {'main_timeline': main, 'frames': n, 'voice_polish': {'file': '/x/p.wav'}})
+            self.assertEqual(need(), '')                                     # 修音记录对得上现在的主线
+            d = rj(a / '审核' / 'latest_delivery.json'); d.update(timeline='v4_主线_1130-2201_b1c2', frames=n - 300); wj(a / '审核' / 'latest_delivery.json', d)
+            self.assertEqual(need(), 'v4_主线_1130-2201_b1c2')               # 口播重剪、新主线还没修：又提醒
+            wj(a / '修音' / 'job.json', {'main_timeline': 'v4_主线_1130-2201_b1c2', 'frames': n - 300, 'voice_polish': {'file': '/x/p2.wav'}})
+            self.assertEqual(need(), '')                                     # 自动重修后消失
+            html = (Path(__file__).resolve().parents[2] / 'assets' / '审片工作台' / 'index.html').read_text(encoding='utf-8')
+            self.assertIn('主线还是相机原声（没修音），电视上听会偏小', html); self.assertIn("repolish:'/api/voice/repolish'", html)
+            self.assertIn('/api/voice/repolish', (Path(__file__).parent / 'workbench.py').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

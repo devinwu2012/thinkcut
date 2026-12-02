@@ -276,6 +276,22 @@ def recut(job):
     return srts[-1].stem if srts and srts[-1].stem != main else ''
 
 
+def polish_need(job):
+    """主线有没有对得上的修音（2026-12-01 261114：11-30 重剪出新主线没人重修，主线只有相机原声 -28 LUFS，用户在 LG 电视上听声音小）。不连达芬奇，只看记录：
+    剪口播工程 修音/job.json（aroll-polish 写的）有 voice_polish、它的 main_timeline 和 frames 就是现在的主线，算修过；项目 job.json 的 voice_polish 记着放上了这条主线（on_main）也算。
+    “现在的主线”是剪口播最近一次交付的那条（重剪后就是新主线；没有剪口播工程按 job.json）。返回没修音的主线名，修过或用不上（还没建项目、没有剪口播工程）给 ''。"""
+    if lite(job) or not job.get('aroll'): return ''
+    from .resolve import current_main
+    name, n = current_main(job)
+    if not name: return ''
+    try: rec = rj(Path(job['aroll']) / '修音' / 'job.json')
+    except (OSError, ValueError): rec = {}
+    if rec.get('voice_polish') and rec.get('main_timeline') == name and int(rec.get('frames') or 0) == n: return ''
+    v = job.get('voice_polish') or {}
+    if v.get('on_main') == name and int(v.get('frames') or 0) == n: return ''
+    return name
+
+
 def navbar(job):
     """章节导航条（成片顶上按章节分段的进度条；用户也叫它“时间线”“章节条”“进度条”）做到哪了：
     none 还没有／draft 有章节文字初稿（导航/project.json）、还没出条／made 出过条（合成/导航/导航整帧.mov）。页面审片栏据此给入口（2026-11-29）。"""
@@ -292,6 +308,8 @@ ASK_REBUILD = ('口播换过了，审核线要重建。请按 references/初稿�
 ASK_RECUT = ('口播重剪过了：口播精剪里保存了新的主线，可动画、字幕、审核线还是按原来那一版口播做的。请按新口播把项目更新过来：'
              '先 init --force --aroll <现在这个剪口播工程>（它会重读新主线、重算字时间），再按 references/初稿模式.md「占位怎么换」做后面的步骤（beats、受影响的动画、anim-assemble、aroll-render、pip、subs、导航条），'
              '最后 review 建新一版审核线。只改了几个字、时间差得很小的镜头不用重做的就别重做。哪一步做不了停在那一步说清楚。')
+ASK_POLISH = ('重新修音：主线还是相机原声（没修音），电视上听会偏小。请跑 thinkcut_edit.py aroll-polish {aroll}（剪口播工程），'
+              '它在主线副本上做达芬奇人声隔离和修音，再把修好的口播放到主线上、关掉主线的音频 1。做完告诉我响度、底噪，主线上放好了没有；做不成就停在那一步说清卡在哪。')
 ASK_NAV = ('给这个项目加章节导航条（成片顶上按章节分段的那条进度条）。先只出文字初稿：读文稿和口播字幕分好章节，用 thinkcut_edit.py nav-draft 写出 导航/project.json'
            '（每章一个两到五个字的短标签），写好后告诉我分了哪几章。先不要出条：我在审片栏看过、改过章节名，点“确认文字，出导航条”以后你再出。')
 ASK_NAV_RENDER = ('章节导航条的文字我看过了，就按现在的出条：章节名以审片栏里的为准（我改过的在 workbench --list 末尾“用户改的导航条文字”，先照它改进 导航/project.json 并 --reply 导航条 回写），'
@@ -742,12 +760,12 @@ def page_data(job, heard=False):
     d.update(script=lines, script_src=src)
     sp = board.script_path(job); pd = board.project_dir(job); pj = pd / '项目.json' if pd else None
     watch = (f, board.board_file(job), writing.data_file(job), materials.record_file(job), *script_files(job), *(x for x in (sp, pj, pd and pd / experience.CAND) if x), job.dir / '分镜.json',
-             job.dir / 'job.json', tl_record(job), job.dir / '导航' / 'project.json', job.dir / '合成' / '导航' / '导航整帧.mov', engine.project_file(job), *([Path(job['aroll'], '交付')] if not lite(job) and job.get('aroll') else []))
+             job.dir / 'job.json', tl_record(job), job.dir / '导航' / 'project.json', job.dir / '合成' / '导航' / '导航整帧.mov', engine.project_file(job), *([Path(job['aroll'], '交付'), Path(job['aroll'], '修音', 'job.json')] if not lite(job) and job.get('aroll') else []))
     kb = koubo.info(aroll_of(job))
     if not kb.get('ready'):                 # 用户点过“开始制作”、剪辑器还没出来：页面显示“AI 正在初剪”（2026-11-26 界面精修）
         with contextlib.suppress(Exception): kb = {**kb, 'kick_at': (board.load(job).get('kickoff') or {}).get('at')}
     d.update(version=sum(x.stat().st_mtime_ns for x in watch if x.exists()) + int(kb['ready']) + 3 * int(heard), title=job.get('title', job.dir.name), W=W, H=H, nav=list(job.fmt['nav']),
-             dur=round(job.get('frames', 0) / float(job.fps), 3), chapters=chapters(job), review_timeline=job.get('review_timeline', ''), main_timeline=job.get('main_timeline', ''), review_need=review_need(job), recut=recut(job), navbar=navbar(job), lite=lite(job), koubo=kb, shots=shot_spans(job), placeholders=placeholders_of(job))
+             dur=round(job.get('frames', 0) / float(job.fps), 3), chapters=chapters(job), review_timeline=job.get('review_timeline', ''), main_timeline=job.get('main_timeline', ''), review_need=review_need(job), recut=recut(job), polish_need=polish_need(job), navbar=navbar(job), lite=lite(job), koubo=kb, shots=shot_spans(job), placeholders=placeholders_of(job))
     d['board'] = board_meta(job, d, heard)
     d['tl_ask'] = tl_ask(job)
     return d
@@ -1208,6 +1226,12 @@ def make_handler(job, dv):
         if any(x['column'] == c for x in board.live(board.load(job)['items'])): raise Oops(f'{c}栏已经开始了：刷新页面看看最新状态')
         return tasks.start(c)
     STRICT['/api/col/start'] = chat_call(start_col)
+    def repolish(q):            # 顶上“重新修音”：开一个子任务跑 aroll-polish（2026-12-01；长活，达芬奇要渲一遍纯口播）
+        if not polish_need(job): raise Oops('主线已经有对得上的修音了：刷新页面看看最新状态')
+        if any(t.title.startswith('重新修音') and t.state() in ('排队', '在做', '等达芬奇', '等渲染') for t in tasks.list()):
+            raise Oops('「重新修音」已经在做了：点开它的卡片看进度')
+        return tasks.start('其他', ASK_POLISH.format(aroll=job['aroll']))
+    STRICT['/api/voice/repolish'] = chat_call(repolish)
     STRICT['/api/nav/add'] = ask_ai(ASK_NAV, lambda: navbar(job)['state'] == 'none')
     def nav_render(q):          # “确认文字，出导航条”：出条、放进成片是长活，开子任务做（2026-12-01）
         if navbar(job)['state'] != 'draft': raise Oops('现在不用做这一步：刷新页面看看最新状态')
@@ -1330,6 +1354,9 @@ def make_handler(job, dv):
                 except chat.Oops as e: return self.send({'ok': False, 'error': str(e)}, code=404)
             if p == '/api/chat/image':                                            # 对话里贴的图（缩略图）：只认带页面 cookie 的、对话附件里程序起的名字
                 got = talk.image_bytes((parse_qs(urlsplit(self.path).query).get('f') or [''])[0]) if page_cookie(self) == TOKEN else None
+                return self.send(got[0], got[1]) if got else self.send({'ok': False, 'error': '没有这张图'}, code=404)
+            if p == '/api/chat/pic':                                              # AI 回复里提到的图（2026-12-01）：只给这个项目文件夹、对话附件里的图片（chat.pic_ok）
+                got = talk.pic_bytes((parse_qs(urlsplit(self.path).query).get('p') or [''])[0]) if page_cookie(self) == TOKEN else None
                 return self.send(got[0], got[1]) if got else self.send({'ok': False, 'error': '没有这张图'}, code=404)
             if p == '/api/data':
                 seen['t'] = time.time(); follow_real(job); return self.send(meta())     # 开着审片台时交付了真口播：下一次取数据就换过去

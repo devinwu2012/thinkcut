@@ -312,7 +312,9 @@ class Tasks:
         act = [{'label': '打开子任务', 'task': t.id}]
         col = COLUMN.get(t.meta().get('kind') or '')
         if st == '等你看' and col: act.append({'label': '去那一栏', 'col': col})
-        self.main.add(role='note', text=text, task_done=t.id, actions=act)
+        try: pics = self.main.find_pics(summary) if summary and st != '出错' else []       # 子任务结果里提到的图，总对话里也直接显示
+        except Exception: pics = []
+        self.main.add(role='note', text=text, task_done=t.id, actions=act, **({'pics': pics} if pics else {}))
         self.main.edit(lambda d: d.setdefault('task_news', []).append({'id': t.id, 'title': t.title, 'state': st, 'summary': summary or err, 'at': now()}))
 
     def news_for_prompt(self):

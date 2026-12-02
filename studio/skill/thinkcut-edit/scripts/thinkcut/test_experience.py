@@ -61,11 +61,14 @@ class Review(unittest.TestCase):
         c = C.for_project(self.job)
         _, said = c.prompt('claude', '第一句', []); self.assertNotIn('经验刚更新', said, '新会话：经验在系统提示里')
         c.sessions.put('claude', 'S1')
-        _, said = c.prompt('claude', '第二句', []); self.assertNotIn('经验刚更新', said, '没变：不重复')
+        _, said = c.prompt('claude', '第二句', []); self.assertNotIn('经验刚更新', said, '没变：不重复'); self.assertNotIn('固定规矩以下面', said)
+        c2 = C.for_project(self.job); c2.sessions.put('claude', 'S1')  # 服务重启后接着旧会话：不知道它看到的是哪版规矩，整段补一次（2026-12-02）
+        said = c2.prompt('claude', '重启后', [])[1]; self.assertIn('固定规矩以下面这一版为准', said); self.assertIn('重新判断', said)
+        _, said = c.prompt('claude', '第三句', []); self.assertNotIn('固定规矩以下面', said)
         X.add(IP, '片头不放 logo', '动画')
-        _, said = c.prompt('claude', '第三句', [])                  # 接着的会话只认第一轮的系统提示：变了就在这句话里补
-        self.assertIn('经验刚更新', said); self.assertIn('[动画] 片头不放 logo', said)
-        self.assertNotIn('经验刚更新', c.prompt('claude', '第四句', [])[1])
+        _, said = c.prompt('claude', '第四句', [])                  # 接着的会话只认第一轮的系统提示：变了就在这句话里补新规矩整段
+        self.assertIn('固定规矩以下面这一版为准', said); self.assertIn('[动画] 片头不放 logo', said)
+        said = c.prompt('claude', '第五句', [])[1]; self.assertNotIn('经验刚更新', said); self.assertNotIn('固定规矩以下面', said)
 
     def test_review_words_pass_chat_gate(self):
         t = W.ask_review(self.job)

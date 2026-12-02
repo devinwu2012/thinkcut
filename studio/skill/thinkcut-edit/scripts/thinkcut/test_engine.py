@@ -3,7 +3,7 @@
 不碰钥匙串（THINKCUT_NO_KEYCHAIN）、不调付费接口（豆包识别换成假的）。run_tests.sh 会跑。
 走通：提交 → 后台处理 → 结果回到栏里 → 用户采纳；接着上次的会话；换引擎新开会话；停止；AI 提问；出错说人话；
 未装／未登录的提示和登录按钮；对话里挂着 --wait 时交给它（老办法）；权限参数收住；钥匙不回显、不进文件和 AI 的环境。"""
-import contextlib, json, os, shutil, stat, subprocess, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import contextlib, io, json, os, shutil, stat, subprocess, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -646,6 +646,34 @@ class ChatInputs1130(unittest.TestCase):
         self.assertEqual(c.parse({'type': 'user', 'message': {'content': [{'type': 'text', 'text': '插的话'}]}}), [('heard', '插的话')])
         self.assertEqual(c.parse({'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'x'}]}}), [], '工具结果不算读到插话')
         self.assertIn(('turn_end', ''), c.parse({'type': 'result', 'subtype': 'success', 'result': '好'}))
+
+    def test_parse_background_tasks(self):
+        """后台任务（run_in_background）开始、做完：新版的 system 事件、工具结果里的任务号、老版本的 <task-notification> 都认（2026-12-01）。"""
+        c = E.ENGINES['claude']
+        self.assertEqual(c.parse({'type': 'system', 'subtype': 'task_started', 'task_id': 'b1', 'is_backgrounded': True}), [('bg_start', 'b1')])
+        self.assertEqual(c.parse({'type': 'system', 'subtype': 'task_started', 'task_id': 'b9', 'is_backgrounded': False}), [], '前台的不算')
+        self.assertEqual(c.parse({'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': [{'type': 'text', 'text': 'Command running in background with ID: b2. Output'}]}]}}), [('bg_start', 'b2')])
+        self.assertEqual(c.parse({'type': 'system', 'subtype': 'task_notification', 'task_id': 'b1', 'status': 'completed'}), [('bg_end', 'b1')])
+        self.assertEqual(c.parse({'type': 'system', 'subtype': 'task_updated', 'task_id': 'b1', 'patch': {'status': 'failed'}}), [('bg_end', 'b1')])
+        self.assertEqual(c.parse({'type': 'system', 'subtype': 'task_updated', 'task_id': 'b1', 'patch': {'status': 'running'}}), [])
+        note = '<task-notification>\n<task-id>b3</task-id>\n<status>killed</status>\n</task-notification>'
+        self.assertIn(('bg_end', 'b3'), c.parse({'type': 'user', 'message': {'content': [{'type': 'text', 'text': note}]}}))
+
+    def test_live_waits_for_background_tasks(self):
+        """一轮说完、后台任务还在跑：不关标准输入（插话还能送进去）；后台做完、下一轮说完才关；干等太久也关。"""
+        class P:
+            def __init__(s): s.stdin = io.BytesIO(); s.stdin.close = lambda: setattr(s, 'shut', True); s.shut = False
+            def poll(s): return None
+        lv = E.Live(E.ENGINES['claude'], '第一句'); p = P(); lv.start(p); lv.heard('第一句')
+        lv.bg_start('b1'); lv.turn_end()
+        self.assertFalse(lv.closed, '后台任务没做完：不关'); self.assertTrue(lv.waiting_bg())
+        self.assertTrue(lv.say('插一句'), '这时“现在发”能送进去'); lv.heard('插一句')
+        lv.out(talking=True); self.assertFalse(lv.waiting_bg(), '它又开始说话了'); lv.bg_end('b1'); lv.turn_end()
+        self.assertTrue(lv.closed and p.shut, '后台做完、这一轮说完：关上让它结束'); self.assertFalse(lv.say('再一句'))
+        lv = E.Live(E.ENGINES['claude'], '第一句'); lv.start(P()); lv.heard('第一句'); lv.bg_start('b1'); lv.turn_end()
+        lv.tick(now=lv.last + 60); self.assertFalse(lv.closed)
+        lv.tick(now=lv.last + E.BG_IDLE + 1); self.assertTrue(lv.closed, f'等后台任务时 {E.BG_IDLE // 60} 分钟一个字没出：关上')
+        lv = E.Live(E.ENGINES['claude'], '第一句'); lv.start(P()); lv.turn_end(); self.assertFalse(lv.closed, '送进去的还没被读到：照旧等')
 
     def test_humane_chinese_with_fix(self):
         w = E.humane('claude', "You've hit your 5-hour limit · resets 12:10am (Asia/Taipei)")

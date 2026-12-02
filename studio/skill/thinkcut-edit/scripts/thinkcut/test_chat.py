@@ -99,6 +99,18 @@ if '插了一句话' in said:                     # Codex 停下重跑：接着�
 if '等插话' in said and live:                 # Claude 真插入：干着活时读到插进来的话，同一轮里改口
     step('sleep 30', '慢慢做'); r, _, _ = select.select([sys.stdin], [], [], 20)
     finish('收到插话：' + read_msg().strip().split('\n')[-1] if r else '没人插话')
+if '看样张' in said:                          # AI 回复里写样张文件夹（2026-12-01）：页面上直接出图
+    where = said.split('看样张 ', 1)[1].split('\n')[0].strip()
+    finish('三种样张出好了，在 `' + where + '`：A 深海蓝我推荐。\n选项：A 深海蓝｜B 标题蓝｜C 实黑')
+if '后台渲染' in said and live:              # 像 261114：命令放后台跑，这一轮先说完；后台做完它自己接着做下一轮（2026-12-01 “现在发”点了没反应）
+    step('python3 渲染.py', '后台渲染')
+    ev({'type': 'system', 'subtype': 'task_started', 'task_id': 'bg1', 'is_backgrounded': True, 'task_type': 'local_bash'})
+    ev({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output'}]}})
+    t = '字幕在后台重出（几分钟）'
+    ev({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': t}]}}); ev({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': t, 'session_id': sid})
+    r, _, _ = select.select([sys.stdin], [], [], 15); got = read_msg() if r else None
+    ev({'type': 'system', 'subtype': 'task_notification', 'task_id': 'bg1', 'status': 'completed'})
+    finish('后台做完了' + ('，收到插话：' + got.strip().split('\n')[-1] if got else '，没人插话'))
 if '稍等' in said:
     step('sleep 2', '稍等'); time.sleep(1.5); finish('稍等好了：' + said.strip()[-6:])
 if '占着' in said:                            # 起一个另开进程组、占着输出通道的子进程（像 Claude 跑命令那样），停止时要连它一起收掉
@@ -411,6 +423,14 @@ class SlashChat(ProjectChat):
 PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 64
 
 
+def tiny_png(rgb=(40, 90, 200)):
+    """一张真能显示的 4×4 小图（页面端到端要真加载出来）。"""
+    import struct, zlib
+    def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    raw = b''.join(b'\x00' + bytes(rgb) * 4 for _ in range(4))
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 4, 4, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+
+
 class QueueInterImage(ProjectChat):
     """2026-11-30 用户：“对话栏里它不能添加截图，不能排队命令……还有插话”；“停止它现在这个对话就卡死在这儿了”。"""
 
@@ -488,6 +508,29 @@ class QueueInterImage(ProjectChat):
         self.assertTrue(any('AI 看到了你插的话' in x['text'] for x in ais[0]['steps']), ais[0]['steps'])
         self.assertEqual(len(self.runs()), 1, '没有重起 AI')
 
+    def test_send_now_while_background_task_runs(self):
+        """2026-12-01 用户：“这个发信息框我点击不了，点击它没发出去这排队的信息”。AI 一轮说完、后台命令还在跑时，
+        “现在发”要真送进去（以前一轮说完就关了标准输入，那条悄悄换个号又排回去，看着像没反应）。"""
+        E.choose('claude'); self.ok('/api/chat/send', {'text': '后台渲染字幕'})
+        self.wait_for(lambda s: s['busy'] and '字幕在后台重出' in (self.last_ai(s).get('text') or ''))
+        q = self.ok('/api/chat/send', {'text': '底框改深海蓝', 'mode': 'queue'})['queued']
+        out = self.ok('/api/chat/now', {'id': q}); self.assertEqual(out['inter'], 'live', out)
+        s = self.idle(); ai = self.last_ai(s)
+        self.assertIn('收到插话：底框改深海蓝', ai['text']); self.assertEqual(ai['state'], '完成'); self.assertEqual(s['queue'], [])
+        self.assertFalse(any('没能现在送进去' in (m.get('text') or '') for m in s['messages']))
+
+    def test_send_now_late_keeps_item_and_says_why(self):
+        """真送不进去（AI 已经在收尾）：原样放回队列最前面（号不变），对话里说一句为什么、什么时候发。"""
+        talk = self.srv.chat; talk.edit(lambda d: d.update(queue=[{'id': 'q1', 'at': 'x', 'text': '第一条'}, {'id': 'q2', 'at': 'x', 'text': '第二条'}]))
+        class Closed:
+            def say(self, t): return False
+        talk.live, talk.cur_mid = Closed(), None
+        talk.thread = threading.Thread(target=time.sleep, args=(1.5,)); talk.thread.start()       # 看着在忙
+        out = talk.send_now('q2'); self.assertEqual(out['inter'], 'late')
+        d = talk.load(); self.assertEqual([x['id'] for x in d['queue']], ['q2', 'q1'], '原样放回最前面，号不变')
+        self.assertIn('没能现在送进去', d['messages'][-1]['text']); self.assertIn('自动先发它', d['messages'][-1]['text'])
+        talk.thread.join(); talk.live = None
+
     def test_interject_codex_stops_and_resumes(self):
         E.choose('codex'); self.ok('/api/chat/send', {'text': '慢慢整理素材'}); s = self.wait_for(lambda s: s['busy'] and self.last_ai(s)['steps'])
         self.assertEqual(s['inter'], 'restart')
@@ -510,6 +553,64 @@ class QueueInterImage(ProjectChat):
         self.assertEqual(self.last_ai(s)['state'], '已停止')
         time.sleep(0.3)
         with self.assertRaises(ProcessLookupError): os.kill(kid, 0)
+
+
+class AiPics(Base):
+    """AI 回复里提到的图片直接显示在对话里（2026-12-01 用户：“abc样式我看不到啊”“我觉得这个应该解决一下，在对话框里”）。
+    服务起法和 ProjectChat 一样；不继承它（免得把它的测试再跑一遍）。"""
+    img, get, wait_for, idle = QueueInterImage.img, QueueInterImage.get, QueueInterImage.wait_for, QueueInterImage.idle
+
+    def setUp(self):
+        super().setUp()
+        self.pd, self.job, _ = project(self.tmp); self.srv = W.make_server(self.job, 0, FakeDV())
+        self.port = self.srv.server_address[1]; self.base = f'http://127.0.0.1:{self.port}'; self.cookie = W.cookie_header(self.base)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.dir = self.pd / '02_制作' / '字幕样张 1201'; self.dir.mkdir(parents=True)          # 带空格的文件夹（真项目名也有空格、中文逗号）
+        for n in ('A_深海蓝.png', 'B_标题蓝.jpg', 'C_实黑.webp'): (self.dir / n).write_bytes(tiny_png())
+        (self.dir / '说明.txt').write_text('不是图片', encoding='utf-8'); (self.dir / '.隐藏.png').write_bytes(tiny_png())
+        self.out = Path(tempfile.mkdtemp()).resolve() / '外面'; self.out.mkdir(); self.addCleanup(shutil.rmtree, self.out.parent, True); (self.out / '外面.png').write_bytes(tiny_png())
+        (self.dir / '指到外面.png').symlink_to(self.out / '外面.png')
+        (self.pd / '指到外面的文件夹').symlink_to(self.out, target_is_directory=True)
+
+    def tearDown(self):
+        with contextlib.suppress(Exception): self.srv.chat.stop()
+        self.srv.shutdown(); self.srv.server_close(); super().tearDown()
+
+    def names(self, text): return [x['name'] for x in self.srv.chat.find_pics(text)]
+
+    def test_find_pics(self):
+        d = self.dir
+        self.assertEqual(self.names(f'样张在 {d}/B_标题蓝.jpg，你看看。'), ['B_标题蓝.jpg'], '完整路径（中间有空格、后面跟中文逗号）')
+        self.assertEqual(self.names(f'在 `{d}/`：A 我推荐'), ['A_深海蓝.png', 'B_标题蓝.jpg', 'C_实黑.webp'], '文件夹：里面的图按名字排，txt、隐藏文件、指到外面的软链接都不要')
+        self.assertEqual(self.names(f'在 {d}\n下一行'), ['A_深海蓝.png', 'B_标题蓝.jpg', 'C_实黑.webp'], '不带反引号的文件夹')
+        self.assertEqual(self.names('看 `02_制作/字幕样张 1201/C_实黑.webp` 和 02_制作/字幕样张\u00a01201/x.png'), ['C_实黑.webp'], '相对项目文件夹的路径')
+        self.assertEqual(self.names(f'{d}/A_深海蓝.png 和 `{d}/A_深海蓝.png` 又说一遍 {d}/A_深海蓝.png'), ['A_深海蓝.png'], '去重')
+        self.assertEqual(self.names(f'{d}/说明.txt、{self.out}/外面.png、`{self.out}`、{d}/../../项目.json、`../外面/外面.png`、{d}/指到外面.png、`指到外面的文件夹`、/etc/passwd'), [], '不是图片、项目外面、软链接指到外面、带 .. 的都不要')
+        self.assertEqual(self.names('这一句没有路径，只有 A/B/C 三个选项'), [])
+        many = self.pd / '02_制作' / '很多'; many.mkdir()
+        for i in range(15): (many / f'{i:02d}.png').write_bytes(tiny_png())
+        self.assertEqual(len(self.names(f'`{many}` 和 {d}')), C.PICS_MAX, f'一句最多 {C.PICS_MAX} 张')
+
+    def test_reply_shows_pics_and_endpoint(self):
+        self.ok('/api/chat/send', {'text': f'看样张 {self.dir}'}); s = self.idle(); m = self.last_ai(s)
+        self.assertEqual([x['name'] for x in m.get('pics') or []], ['A_深海蓝.png', 'B_标题蓝.jpg', 'C_实黑.webp'], '回复里写了样张文件夹：记下里面的图')
+        self.assertEqual(m['options'], ['A 深海蓝', 'B 标题蓝', 'C 实黑'], '选项照旧变成按钮，用户点或直接打字回')
+        told = ' '.join(self.runs()[-1]['argv'])                       # Claude：规矩在系统提示参数里
+        self.assertIn('图会直接显示在对话里', told, '提示里告诉 AI：写出图片的完整路径就会显示'); self.assertIn('不要叫用户自己去打开文件夹', told)
+        q = lambda p: '/api/chat/pic?p=' + urllib.parse.quote(str(p))
+        for x in m['pics']: self.assertEqual(self.get(q(x['p'])), (200, Path(x['p']).read_bytes()))
+        self.assertEqual(self.get(q(m['pics'][0]['p']), cookie=False)[0], 404, '没带页面 cookie 不给看')
+        fn = self.img()[1]['image']['file']
+        self.assertEqual(self.get(q(self.job.dir / '审片工作台' / '对话附件' / fn))[0], 200, '对话附件里的图也能看')
+        for bad in (self.dir / '说明.txt', self.out / '外面.png', self.dir / '指到外面.png', self.pd / '指到外面的文件夹' / '外面.png',
+                    f'{self.dir}/../../02_制作/字幕样张 1201/A_深海蓝.png', '02_制作/字幕样张 1201/A_深海蓝.png', self.dir / '没有.png', self.pd / '项目.json', '/etc/passwd', ''):
+            self.assertEqual(self.get(q(bad))[0], 404, bad)
+
+    def test_home_roots(self):
+        home = C.Chat('home', self.tmp / '首页对话' / C.FILE, lambda: self.tmp / '首页对话' / '工作区', lambda: [], self.tmp / 'b', None, roots=lambda: [self.pd.parent])
+        self.assertEqual([x['name'] for x in home.find_pics(f'`{self.dir}`')], ['A_深海蓝.png', 'B_标题蓝.jpg', 'C_实黑.webp'], '首页：放项目的文件夹里的图能看')
+        self.assertEqual(home.find_pics(f'{self.out}/外面.png'), [], '首页：放项目的文件夹外面的不行')
+        self.assertIsNone(home.pic_bytes(str(self.out / '外面.png'))); self.assertIsNotNone(home.pic_bytes(str(self.dir / 'A_深海蓝.png')))
 
 
 class Units(unittest.TestCase):

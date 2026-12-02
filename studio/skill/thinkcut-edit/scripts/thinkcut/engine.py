@@ -226,8 +226,18 @@ class Claude(Adapter):
         t = ev.get('type'); out = []
         if t == 'user' and not ev.get('parent_tool_use_id'):          # --replay-user-messages：它读到了我们送进去的话（工具结果不算）
             for c in (ev.get('message') or {}).get('content') or []:
-                if isinstance(c, dict) and c.get('type') == 'text': out.append(('heard', c.get('text') or ''))
+                if not isinstance(c, dict): continue
+                if c.get('type') == 'text':
+                    out.append(('heard', c.get('text') or ''))
+                    for tid, st in BG_NOTE.findall(c.get('text') or ''): out.append(('bg_end', tid))      # 老版本：后台任务做完以一条 <task-notification> 用户消息送进来
+                elif c.get('type') == 'tool_result':                    # 后台跑的命令（run_in_background）：结果里写着任务号
+                    body = c.get('content'); body = body if isinstance(body, str) else ' '.join(str(x.get('text') or '') for x in body or [] if isinstance(x, dict))
+                    out += [('bg_start', m) for m in BG_START.findall(body)]
             return out
+        if t == 'system' and ev.get('subtype') == 'task_started' and ev.get('is_backgrounded') and ev.get('task_id'): return [('bg_start', ev['task_id'])]
+        if t == 'system' and ev.get('subtype') in ('task_notification', 'task_updated') and ev.get('task_id'):
+            st = ev.get('status') or (ev.get('patch') or {}).get('status')
+            return [('bg_end', ev['task_id'])] if st in BG_DONE else []
         if ev.get('session_id') and t in ('system', 'result'): out.append(('session', ev['session_id']))
         if t == 'system' and ev.get('subtype') == 'compact_boundary':          # /compact 压缩了前面的对话（之后它会重放最后留下的那条旧回复，不算新说的）
             m = ev.get('compact_metadata') or {}; out.append(('compact', f"{(m.get('pre_tokens') or 0) / 1000:.1f}k → {(m.get('post_tokens') or 0) / 1000:.1f}k"))
@@ -567,7 +577,9 @@ def davinci_note():
             '不用 MCP 改——MCP 每改一次时间线会自动多存一条“<名字>_archived_vNN”备份时间线；实在没有程序命令才用 MCP 改，改动尽量少、做完说清改了什么，备份时间线别去删（这一轮做完审片台会收）。'
             '不要另建或复制时间线留底（改动前程序／MCP 已有备份）；实在要建临时线，用完不必删（MCP 删不了），这一轮新建的线做完审片台会先存 DRT 再一并收走，做完说一句建了哪条。'
             '必须新建时间线（含 review --name 起审核线名）时名字要短、写清做什么或改了什么（如 v4_审核_换导航），不带日期哈希这类对用户没意义的字。'
-            '渲染导出、删除、切换工程或项目库、装插件被护栏拦，不要想办法绕；别处正在写达芬奇时写操作会被拒，等一会儿再试或告诉用户。')
+            '时间线里面的删能直接用 MCP 做（2026-12-02 用户：剪辑 AI 要能改）：删轨（timeline delete_track）、删片段（timeline delete_clips）、删标记、删关键帧这些，'
+            '改之前 MCP 自动备份；删轨、波纹删 MCP 会先回一个 confirm_token，带上它再调一次才真删。用户叫你删就删，别叫用户手动删；删之前说清删哪几条、哪几条在用不删，删完读回核对。'
+            '渲染导出、删媒体池里的素材／文件夹／整条时间线、切换工程或项目库、装插件被护栏拦，不要想办法绕；别处正在写达芬奇时写操作会被拒，等一会儿再试或告诉用户。')
 
 
 def nav_note():
@@ -719,12 +731,22 @@ class Runner:
         return '完成', '', final, said
 
 
+BG_START = re.compile(r'running in background with ID:\s*([A-Za-z0-9_-]+)')
+BG_NOTE = re.compile(r'<task-notification>.*?<task-id>\s*([A-Za-z0-9_-]+)\s*</task-id>.*?<status>\s*(completed|failed|killed|stopped)\s*</status>', re.S)
+BG_DONE = ('completed', 'failed', 'killed', 'stopped')
+BG_IDLE = 30 * 60                # 等后台任务时，AI 这么久一个字都没出就当它不会再接着做了，关上标准输入
+
+
 class Live:
     """live 时（插话，2026-11-30）往 AI 的标准输入里送话。sent：送进去还没被它读到的；它读到一条回显一条（heard），
-    一轮做完（turn_end）时都读到了就关上标准输入让它结束；还有没读到的就等它另起的那一轮。"""
+    一轮做完（turn_end）时都读到了、也没有后台任务在跑，就关上标准输入让它结束；还有没读到的就等它另起的那一轮。
+    后台任务（2026-12-01 修：用户“点击它没发出去这排队的信息”）：AI 用 run_in_background 起了命令（渲染这类），一轮说完以后它还会等命令做完、
+    自己接着做下一轮。以前一轮说完就关了标准输入，之后用户点“现在发”送不进去。现在 bg 记着还没做完的后台任务号（bg_start／bg_end），
+    有就不关，等它下一轮说完、后台都做完了再关；等着的时候 AI 超过 BG_IDLE 一个字都没出也关（tick）。"""
 
     def __init__(self, adapter, first):
         self.a, self.first, self.p, self.lock, self.sent, self.closed = adapter, first, None, threading.Lock(), [], False
+        self.bg, self.ended, self.last = set(), False, time.time()      # bg：还在跑的后台任务；ended：上一轮说完了、标准输入还开着在等
 
     def start(self, p):
         self.p = p
@@ -746,7 +768,28 @@ class Live:
 
     def turn_end(self):
         with self.lock:
-            if not self.sent: self.close(locked=True)
+            self.ended = True
+            if not self.sent and not self.bg: self.close(locked=True)
+
+    def bg_start(self, tid):
+        with self.lock: self.bg.add(tid)
+
+    def bg_end(self, tid):
+        with self.lock: self.bg.discard(tid)
+
+    def out(self, talking=False):
+        """AI 吐了一行：记下时间。talking：它在说话、用工具（新的一轮开始了），就不算“说完在等”。"""
+        self.last = time.time()
+        if talking: self.ended = False
+
+    def tick(self, now=None):
+        """读输出空闲时调：说完一轮、在等后台任务，可 AI 超过 BG_IDLE 没出声，就关上标准输入。"""
+        with self.lock:
+            if self.ended and not self.closed and (now or time.time()) - self.last > BG_IDLE: self.close(locked=True)
+
+    def waiting_bg(self):
+        """一轮说完了、标准输入还开着在等后台任务（页面上说明“AI 在等后台的命令”）。"""
+        with self.lock: return bool(self.ended and self.bg and not self.closed)
 
     def close(self, locked=False):
         if not locked:
@@ -779,8 +822,11 @@ def run_once(a, argv, cwd, env, log, on, keep=lambda p: None, live=None):
         except ValueError:
             tail = (tail + [line])[-5:]; return
         if not isinstance(ev, dict): return
+        if live: live.out(ev.get('type') in ('assistant', 'stream_event'))
         for kind, val in a.parse(ev):
             if kind == 'error': err = val
+            elif kind in ('bg_start', 'bg_end'):
+                if live: getattr(live, kind)(val)
             elif kind == 'heard':
                 if live: live.heard(val)
                 on(kind, val)
@@ -797,6 +843,7 @@ def run_once(a, argv, cwd, env, log, on, keep=lambda p: None, live=None):
                 while b'\n' in buf:
                     raw, buf = buf.split(b'\n', 1); handle(raw)
                 continue
+            if live: live.tick()
             if p.poll() is not None:
                 dead = dead or time.time()
                 if time.time() - dead > 2: break
