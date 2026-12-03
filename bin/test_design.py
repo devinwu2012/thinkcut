@@ -23,6 +23,7 @@ MARK = '<!--THINKCUT_TOKENS-->'
 EXCEPTIONS = [
     ('审片工作台/文案剪辑.html', '.caption{position:absolute;left:5%;right:5%;bottom:6%;', '画面字幕预览＝成片字幕的样子：白字、黑描边、阴影，字号跟画面宽度缩放'),
     ('审片工作台/文案剪辑.html', '@media(max-width:640px){.copy{font-size:17px}}', '窄屏时口播正文的阅读字号（正文字号由用户 A−/A+ 调，不进字号表）'),
+    ('审片工作台/index.html', "g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height)", '贴图缩小转 JPEG 时垫的白底：是图片内容（透明的地方变白），不是界面颜色'),
     ('审片工作台/index.html', "g.fillStyle='rgba(18,18,20,.94)'", '导航条预览画的是成片里的导航条：底色和成片一致'),
     ('审片工作台/index.html', "g.fillStyle=i<k?'#64A9E8'", '导航条预览：已播 / 当前 / 未播的格子颜色和成片一致'),
     ('审片工作台/index.html', "g.fillStyle=i===k?'#fff':'#C4C4C4'", '导航条预览：章节字颜色和成片一致'),

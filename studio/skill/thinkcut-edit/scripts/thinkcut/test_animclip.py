@@ -50,4 +50,17 @@ class AnimClipTests(unittest.TestCase):
             self.assertEqual(animclip.clip(job, '动1')['video'], r['video'])         # 再要一次不重切
 
 
+    def test_voice_prefers_real_polished_voice_over_old_render(self):
+        """2026-12-02 用户：“带口播播放怎么能用机器人口播？”——A肉.mov 是老成片（可能是占位配音），有修音后的真人口播就用它。"""
+        with tempfile.TemporaryDirectory() as t:
+            job = _job(t); comp = job.dir / '合成'; comp.mkdir(); (comp / 'A肉.mov').write_bytes(b'x')
+            self.assertEqual(animclip.voice(job)[0], comp / 'A肉.mov')
+            aroll = Path(t) / '口播AI剪辑'; (aroll / '修音').mkdir(parents=True); wav = aroll / '修音' / '口播_隔离修音.wav'; wav.write_bytes(b'x')
+            (aroll / '修音' / 'job.json').write_text(json.dumps({'main_timeline': 'v4_主线_A', 'voice_polish': {'file': str(wav)}}), encoding='utf-8')
+            jj = job.dir / 'job.json'; jj.write_text(json.dumps({'project': '测试片', 'aroll': str(aroll), 'main_timeline': 'v4_主线_A'}), encoding='utf-8')
+            job = Job(str(job.dir))
+            f, said = animclip.voice(job); self.assertEqual(f, wav); self.assertIn('你的口播', said)
+            jj.write_text(json.dumps({'project': '测试片', 'aroll': str(aroll), 'main_timeline': 'v4_主线_B'}), encoding='utf-8')
+            self.assertEqual(animclip.voice(Job(str(job.dir)))[0], comp / 'A肉.mov')   # 修音是别的主线修的（口播重剪过）：不拿来对不上的声音
+
 if __name__ == '__main__': unittest.main()

@@ -209,7 +209,7 @@ function tcard(t){if(!t)return '<div class="note"><span>这个子任务不在了
   return `<div class="tcard"><div class="th2"><b title="${esc(t.want||t.title)}">子任务 · ${esc(t.title)}</b><span class="tst ${TCLS[t.state]||''}">${live&&t.state!=='排队'?'<i class="dot ai"></i>':''}${esc(t.state)}</span></div>${sub?`<div class="tsub">${md(sub).replace(/<\/?p>/g,'')}</div>`:''}<div class="tmeta">${t.secs?'已用 '+tdur(t.secs)+' · ':''}${esc(t.by==='页面'?'你在栏目里开的':'总管 AI 开的')}${t.want?' · 要求：'+esc(t.want.length>40?t.want.slice(0,40)+'…':t.want):''}</div><div class="row"><button class="b tint" type="button" data-task="${esc(t.id)}">打开</button>${live?`<button class="b ghost" type="button" data-tstop="${esc(t.id)}">停下</button>`:''}${t.state==='等你看'&&t.column?`<button class="b ghost" type="button" data-act='${esc(JSON.stringify({col:t.column}))}'>去那一栏</button>`:''}</div></div>`}
 function render(){if(!S)return;const e=S.engine||{};const live=S.busy||S.other;if(!view)MAIN=S;
   const dot=live?'ai':e.online?'ok':e.state==='出错'?'no':'';
-  put($('tcEng'),`<i class="dot ${dot}"></i><span>${esc(e.name||'AI')} · ${esc(S.busy?'回复中':S.other?'处理提交的意见':e.state||'')}</span>`);
+  put($('tcEng'),`<i class="dot ${dot}"></i><span>${esc(S.busy?'回复中':S.other?'处理提交的意见':'')}</span>`);$('tcEng').hidden=!(S.busy||S.other);   // 2026-12-02 整体改版：AI 名字和在线状态只在顶栏状态按钮说，这里只在回复中时出一句
   $('tcEng').title=e.why||'';
   if(btn){let d=btn.querySelector('.tc-dot');if(!d){d=document.createElement('i');d.className='tc-dot';btn.appendChild(d)}d.hidden=!(S.busy||(MAIN&&(MAIN.tasks||[]).some(t=>t.busy)))}
   const tl=(S.tasks||[]).filter(t=>TLIVE.includes(t.state)),T=S.task;

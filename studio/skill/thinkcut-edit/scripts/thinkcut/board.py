@@ -388,6 +388,7 @@ def ustate_marker(m, cur_round, ids, settled):
     """审核线的一条标记 → 4 个状态之一；以前轮次的、还没写字的是 ''。AI 回了（已改／没改）是待你看；用户点了“这一栏定了”就是已定。"""
     if m['round'] != cur_round: return ''
     s = ids.get(f"#{m['id']}")
+    if m.get('ok') and s not in ('unsent', 'sent', 'doing'): return '已定'   # 用户在卡片上点了“✓ 可以”（2026-12-02 改动追踪）：这条收进“已解决”
     if s == 'unsent': return '待发送'
     if s in ('sent', 'doing'): return 'AI 在改'
     if m.get('status') == '问你': return '待你看'          # AI 回问了：等用户在卡片上回答

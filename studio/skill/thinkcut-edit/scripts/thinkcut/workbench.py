@@ -963,7 +963,9 @@ def make_handler(job, dv):
         w = listening(); ai = engine.page_info(job, w, runner)            # 右上角：当前引擎和状态；“AI 正在做什么”的要点
         d = page_data(job, ai['online']); d['ai'] = ai; d['board']['send']['waiter'] = w
         d['home'] = home_url(); d['wait_cmd'] = wait_cmds(job); d['lesson'] = lesson_info(job); d['col_order'] = engine.read_settings().get('栏目顺序') or []
-        d['ai_busy'] = ''; d['tasks'] = tasks.cards(); return d          # 子任务并行（2026-12-01）：栏目“开始做…”不用等总对话空着
+        d['ai_busy'] = ''; d['tasks'] = tasks.cards()
+        d['chat_live'] = {'busy': talk.busy(), 'step': task.live_step(talk)}   # 右上角“AI 在做什么”（2026-12-02）：总对话在不在做、做到哪一步
+        return d          # 子任务并行（2026-12-01）：栏目“开始做…”不用等总对话空着
 
     def mark(_):
         s = call(dv.status)
@@ -1106,6 +1108,15 @@ def make_handler(job, dv):
             d['markers'].append(m); return m
         return edit(job, f)
 
+    def resolve(q):             # 改动追踪（2026-12-02 用户：“改得 OK 了，点个确认，这个对话框就没了”）：这一轮 AI 改完的意见，用户点“✓ 可以”收进已解决；on=false 撤回
+        def f(d):
+            m = marker(d, int(q['id']))
+            if m['round'] != d['round']: raise Oops('以前轮次的意见不用点：已经算通过了')
+            if q.get('on', True): m['ok'] = now()
+            else: m.pop('ok', None)
+            return {'ok': True}
+        return edit(job, f)
+
     def nav(q):
         base = {c['id']: c['label'] for c in chapters(job)}
         def f(d):
@@ -1237,7 +1248,7 @@ def make_handler(job, dv):
         if navbar(job)['state'] != 'draft': raise Oops('现在不用做这一步：刷新页面看看最新状态')
         return tasks.start('导航条')
     STRICT['/api/nav/render'] = chat_call(nav_render)
-    POST = {'/api/mark': mark, '/api/markrange': mark_range, '/api/range': set_range, '/api/shot': shot, '/api/upload': upload, '/api/delimg': del_img, '/api/text': set_text, '/api/delete': delete, '/api/again': again, '/api/nav': nav, '/api/markkind': set_kind, '/api/answer': answer, '/api/replyimg': reply_img,
+    POST = {'/api/mark': mark, '/api/markrange': mark_range, '/api/range': set_range, '/api/shot': shot, '/api/upload': upload, '/api/delimg': del_img, '/api/text': set_text, '/api/delete': delete, '/api/again': again, '/api/resolve': resolve, '/api/nav': nav, '/api/markkind': set_kind, '/api/answer': answer, '/api/replyimg': reply_img,
             '/api/goto': lambda q: call(dv.goto, float(q['t'])), '/api/play': lambda q: call(dv.toggle_play), '/api/navshot': navshot}
 
     class H(BaseHTTPRequestHandler):

@@ -98,13 +98,18 @@ def bench_steps(base, pics):
         {'name': '切到文稿栏', 'do': 'js', 'code': "(location.hash='#写稿',true)"},
         {'name': '文稿栏显示出正文', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('wbody'))&&document.getElementById('wbody').innerText.trim().length>5"},
         {'name': '点“对全文提意见”', 'do': 'click', 'sel': '#wall'},
-        {'name': '写一条意见', 'do': 'type', 'text': '开头再直接一点'},
+        {'name': '写一条意见', 'do': 'type', 'text': '开头再直接一点（等一会儿）'},   # 替身 AI 做 8 秒：小卡只在 AI 干活时出现
         {'name': '点空白处（意见自动保存）', 'do': 'click', 'sel': '[data-sum="写稿"]'},
         {'name': '主按钮变成“提交 AI（1）”', 'do': 'wait', 'expr': "[...document.querySelectorAll('button')].some(b=>b.getBoundingClientRect().width>0&&b.textContent.trim().startsWith('提交 AI（1'))"},
         {'name': '点“提交 AI（1）”', 'do': 'click', 'sel': 'button', 'text': '提交 AI（1'},
         {'name': '右下角出现 AI 小卡', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('aiact'))", 'ms': 20000},
         {'name': '小卡开着时滚动区末尾留出了它的高度（底下的按钮不被盖住）', 'do': 'wait', 'expr': "parseInt(getComputedStyle(document.documentElement).getPropertyValue('--aiact-h'))>=40"},
         {'name': '截图', 'do': 'shot', 'file': '审片台_文稿栏.jpg'},
+        # —— 右上角状态按钮：全局的“AI 在做什么”（2026-12-02 整体改版） ——
+        {'name': '点右上角状态按钮', 'do': 'click', 'sel': '#aipop>summary'},
+        {'name': '浮层里列出“AI 在做什么”和提交 AI 的这一批', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('aiwork'))&&document.getElementById('aiwork').innerText.includes('AI 在做什么')&&document.getElementById('aiwork').innerText.includes('提交 AI')", 'ms': 20000},
+        {'name': '截图', 'do': 'shot', 'file': '审片台_状态浮层.jpg'},
+        {'name': '关浮层', 'do': 'js', 'code': "(document.getElementById('aipop').open=false,true)"},
     ]
 
 
@@ -238,7 +243,7 @@ def main(argv):
         cfg = rj(job.dir / 'job.json'); old = cfg.pop('review_timeline'); cfg['main_timeline'] = 'v2_主线'; wj(job.dir / 'job.json', cfg)      # 换了口播：没有审核线名，以前建过
         wj(job.dir / '快照' / f'{old}_建好时.json', {}); shutil.rmtree(job.dir / '导航', ignore_errors=True)
         t0 = time.time()
-        while srv.chat.busy() and time.time() - t0 < 30: time.sleep(0.2)
+        while (srv.chat.busy() or srv.runner.busy()) and time.time() - t0 < 30: time.sleep(0.2)      # 文稿栏提交 AI 的那一批（替身做 8 秒）也做完
         run('换口播以后', rebuild_steps(base))
         t0 = time.time()
         while srv.chat.busy() and time.time() - t0 < 30: time.sleep(0.2)

@@ -50,6 +50,28 @@ def beats(it):
     return sorted(set(out))
 
 
+def voice(job):
+    """带口播用哪条声音（2026-12-02 用户：“带口播播放怎么能用机器人口播？……应该用我自己的声音来播放”）：
+    真人口播修音后的整条（和成片时间一一对上）优先——动画项目 job.json 的 voice_polish，没有再看剪口播工程 修音/job.json 的（要是现在这条主线修的）；
+    都没有才用 合成/A肉.mov（老流程拼的口播，早的片子里可能还是占位的机器配音）。返回 (文件, 说明)。"""
+    def ok(v):
+        f = Path((v or {}).get('file') or '')
+        return f if f.name and f.is_file() else None
+    f = ok(job.get('voice_polish'))
+    if f: return f, '你的口播（修音后）'
+    a = job.get('aroll')
+    if a:
+        try: d = json.loads((Path(a) / '修音' / 'job.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError): d = {}
+        f = ok(d.get('voice_polish'))
+        if f:
+            from .resolve import current_main
+            main = current_main(job)[0]
+            if not main or d.get('main_timeline') in (None, main): return f, '你的口播（修音后）'
+    va = job.dir / '合成' / 'A肉.mov'
+    return (va, '合成/A肉.mov 里的口播') if va.exists() else (None, '')
+
+
 def clip(job, iid, make=True):
     """给页面的：{ok, a, b, shots, video（审片台下的相对路径）, chars, beats, older}。older＝成片比这一版动画旧（AI 还没把新版出进成片）。"""
     d = board.load(job)
@@ -57,16 +79,16 @@ def clip(job, iid, make=True):
     if not it: raise Oops(f'没有这一项：{iid}')
     if it.get('column') != '动画': raise Oops('带口播播放只在动画栏')
     a, b, ids = span(job, it)
-    comp = job.dir / '合成'; vb, va = comp / 'B肉.mp4', comp / 'A肉.mov'
-    out = {'ok': True, 'a': a, 'b': b, 'shots': ids, 'chars': chars(job, a, b), 'beats': [x for x in beats(it) if a - 0.5 <= x <= b + 0.5]}
-    if not vb.exists() or not va.exists():
-        out.update(video=None, why='还没出成片（合成/B肉.mp4、A肉.mov），AI 出片以后这里就能带口播看')
+    comp = job.dir / '合成'; vb = comp / 'B肉.mp4'; va, said = voice(job)
+    out = {'ok': True, 'a': a, 'b': b, 'shots': ids, 'chars': chars(job, a, b), 'beats': [x for x in beats(it) if a - 0.5 <= x <= b + 0.5], 'voice': said}
+    if not vb.exists() or not va:
+        out.update(video=None, why='还没出成片（合成/B肉.mp4）或还没有口播声音，AI 出片以后这里就能带口播看')
         return out
     import time
     ver_at = board.latest(it).get('at') or ''
     try: out['older'] = bool(ver_at) and time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(vb.stat().st_mtime)) < ver_at
     except OSError: out['older'] = False
-    key = f'{a:.3f}-{b:.3f}-{int(vb.stat().st_mtime)}-{int(va.stat().st_mtime)}'
+    key = f'{a:.3f}-{b:.3f}-{int(vb.stat().st_mtime)}-{int(va.stat().st_mtime)}-{va.stem[-12:]}'
     dest = board.store(job) / iid / '带口播' / f'{key}.mp4'
     out['video'] = str(dest.relative_to(board.store(job)))
     if dest.exists() or not make: return out

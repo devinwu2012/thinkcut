@@ -178,7 +178,7 @@ def main():
                     dst = out / f'{sid}_{t:.2f}.png'; shutil.copyfile(got[f'{t - a0:.3f}'], dst); made.append((sid, t, dst))
                 local_rm(tmp)
         if not made: die('这些时刻不在要出的镜头里：' + a.still)
-        say('样张（半尺寸）：\n' + '\n'.join(str(f) for _, _, f in made) + '\n样张会发到审片台“动画”栏，用户在页面上点“可以”就是确认（只在对话里说可以时再 anim-confirm --kind 样张），然后整段出片')
+        say('样张（半尺寸）：\n' + '\n'.join(str(f) for _, _, f in made) + '\n样张已自动发到审片台“动画”栏给用户事后看；不用等用户点“可以”，自己看过没问题就接着整段出片、放进主线，再回审核线那条意见写“已改”（用户 2026-12-02：“动画你应该直接做，如果不对再改”）')
         anim.still_sheet(job, made, out / f"样张拼图_{'_'.join(dict.fromkeys(s for s, _, _ in made))}.jpg", HERE); return
     anim.require(job, HERE, ids, True)
     out = HERE / '出片'; out.mkdir(exist_ok=True); files = {}

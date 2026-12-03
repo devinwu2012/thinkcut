@@ -35,6 +35,15 @@ LIVE = ('排队', '在做')
 def now(): return time.strftime('%Y-%m-%d %H:%M:%S')
 
 
+def live_step(talk):
+    """一段对话（子任务的、或项目总对话）正在做哪一步：最后一条过程要点；没在做是 ''。"""
+    if not talk.busy(): return ''
+    msgs = talk.load()['messages']; ai = next((x for x in reversed(msgs) if x.get('role') == 'ai'), None)
+    if not ai: return '正在想…'
+    st = [x for x in ai.get('steps') or [] if x.get('kind') == 'step']
+    return re.sub(r' ×\d+$', '', st[-1]['text']) if st else ('正在回复' if ai.get('live') or ai.get('text') else '正在想…')
+
+
 def secs(a, b=None):
     try:
         t0 = time.mktime(time.strptime(a, '%Y-%m-%d %H:%M:%S'))
@@ -180,11 +189,7 @@ class Task:
 
     def step(self):
         """正在做哪一步（最后一条过程要点）。"""
-        msgs = self.chat.load()['messages']; ai = next((x for x in reversed(msgs) if x.get('role') == 'ai'), None)
-        if not ai: return ''
-        st = [x for x in ai.get('steps') or [] if x.get('kind') == 'step']
-        if self.chat.busy(): return re.sub(r' ×\d+$', '', st[-1]['text']) if st else ('正在回复' if ai.get('live') or ai.get('text') else '正在想…')
-        return ''
+        return live_step(self.chat)
 
     def card(self):
         m = self.meta(); st = self.state(); end = m.get('ended') if st not in ('在做', '等达芬奇', '等渲染') else None

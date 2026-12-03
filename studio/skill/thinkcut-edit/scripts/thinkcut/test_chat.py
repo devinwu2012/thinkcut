@@ -111,6 +111,8 @@ if '后台渲染' in said and live:              # 像 261114：命令放后台�
     r, _, _ = select.select([sys.stdin], [], [], 15); got = read_msg() if r else None
     ev({'type': 'system', 'subtype': 'task_notification', 'task_id': 'bg1', 'status': 'completed'})
     finish('后台做完了' + ('，收到插话：' + got.strip().split('\n')[-1] if got else '，没人插话'))
+if '等一会儿' in said:                       # 做 8 秒：页面上 AI 小卡、状态浮层看得到“在做”（2026-12-02 整体改版：小卡只在干活时出现）
+    step('sleep 8', '等一会儿'); time.sleep(8); finish('好了')
 if '稍等' in said:
     step('sleep 2', '稍等'); time.sleep(1.5); finish('稍等好了：' + said.strip()[-6:])
 if '占着' in said:                            # 起一个另开进程组、占着输出通道的子进程（像 Claude 跑命令那样），停止时要连它一起收掉

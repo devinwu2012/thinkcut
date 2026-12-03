@@ -91,12 +91,14 @@ button:disabled{cursor:default}button:disabled:not(.btn){opacity:.45}
 #toast.show{opacity:1;transform:translate(-50%,0)}#toast.err{background:var(--s-err-bg);color:var(--s-err-t)}
 /* AI 正在做什么（2026-11-26：审片台后台直接调本机 AI）：右下角一张小卡，只写进度要点，不贴原始日志；处理中有“停止” */
 .dvdot.ai{background:var(--s-ai);box-shadow:0 0 0 2px var(--s-ai-bg)}
-#aiact{position:fixed;right:16px;bottom:16px;width:340px;max-width:calc(100vw - 32px);background:var(--card);border-radius:var(--r-xl);box-shadow:var(--sh-pop);z-index:35;font-size:var(--fs-13);line-height:var(--lh-13);animation:popin var(--dur-2) var(--ease)}
+#aiact{position:fixed;right:16px;bottom:16px;width:280px;max-width:calc(100vw - 32px);background:var(--card);border-radius:var(--r-xl);box-shadow:var(--sh-pop);z-index:35;font-size:var(--fs-13);line-height:var(--lh-13);animation:popin var(--dur-2) var(--ease)}
 #aiact .ah{display:flex;align-items:center;gap:8px;padding:12px 12px 8px 16px}#aiact .ah b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--fw-b)}
 #aiact .ah .link{text-decoration:none;color:var(--t3);font-size:var(--fs-12);border-radius:var(--r-s);padding:0 6px;line-height:24px}#aiact .ah .link:hover{background:var(--fill)}
-#aiact ol{list-style:none;margin:0;padding:0 16px;max-height:190px;overflow:auto}#aiact li{display:flex;gap:8px;padding:2px 0;color:var(--t3)}#aiact li i{font-style:normal;color:var(--t4);flex:none;font-size:var(--fs-11);padding-top:1px}
+#aiact ol{list-style:none;margin:0;padding:0 16px;max-height:130px;overflow:auto}#aiact li{display:flex;gap:8px;padding:2px 0;color:var(--t3)}#aiact li i{font-style:normal;color:var(--t4);flex:none;font-size:var(--fs-11);padding-top:1px}
 #aiact li.say{color:var(--t1)}#aiact .af{padding:8px 12px 12px 16px;display:flex;gap:8px;align-items:center}#aiact .af .w{flex:1;font-size:var(--fs-12);color:var(--t3)}#aiact .af .w.bad{color:var(--s-err-t)}
 #aiact.min ol,#aiact.min .af .w{display:none}
+#aiact .ah{cursor:grab;touch-action:none}#aiact.drag{animation:none;user-select:none}#aiact.drag .ah{cursor:grabbing}
+body.tc-chat-on #aiact{display:none}
 /* 小卡开着时，各栏滚动区、右边意见栏末尾多留出它的高度：最底下的按钮（采纳、回复）能滚到小卡上面，不被盖住（2026-11-29 QA走查） */
 .pane-scroll::after,.ops::after{content:"";display:block;flex:none;height:var(--aiact-h,0px)}
 .st.st-wait-ai{color:var(--s-ai-t);background:var(--s-ai-bg)}.st.st-wait-ai::before{background:none;box-shadow:inset 0 0 0 1.5px var(--s-ai)}
@@ -285,6 +287,7 @@ mark.old{text-decoration:underline 1.5px dotted var(--t4);text-underline-offset:
 .aireply{position:relative;margin:8px 0 0;font-size:var(--fs-13);padding:6px 8px 6px 24px;color:var(--t2);white-space:pre-wrap}.aireply b{color:var(--s-ai-t)}.aireply.did b{color:var(--s-ok-t)}
 .imgs{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0}.imgs figure{margin:0;position:relative}.imgs img{height:96px;border-radius:var(--r-m);display:block;cursor:zoom-in;background:var(--media)}
 .imgs .x{display:none}.imgs figure:hover .x{display:block}
+.imgs figure.up img,.rimgs figure.up img{opacity:.55}.imgs figure.up::after,.rimgs figure.up::after{content:'上传中…';position:absolute;left:0;right:0;bottom:0;padding:2px 0;font-size:11px;text-align:center;color:var(--on-media);background:color-mix(in srgb,var(--media) 60%,transparent);border-radius:0 0 var(--r-s) var(--r-s)}
 .op .del,.wn .del{position:absolute;top:8px;right:8px;width:24px;height:24px;border:0;border-radius:var(--r-s);background:none;color:var(--t3);font-size:var(--fs-15);cursor:pointer;line-height:22px;padding:0;transition:background-color var(--dur-1) var(--ease)}.op .del:hover,.wn .del:hover{background:var(--fill)}
 .op .bar{display:flex;gap:6px;align-items:center;margin-top:6px;font-size:var(--fs-12);flex-wrap:wrap}
 .op .btn,.wn .btn,.rbox .btn,.aiask .btn,.item .ibar .btn{min-height:24px;padding:0 10px;font-size:var(--fs-12);border-radius:var(--r-s)}
@@ -409,11 +412,11 @@ section h2 .sq{font-size:var(--fs-12);font-weight:var(--fw-r);color:var(--s-todo
 #cols{flex:0 0 auto}
 .tb-title{flex:0 1 180px;min-width:0}
 @container tb (max-width:1360px){.topbar .totals{display:none}}
-@container tb (max-width:1180px){.topbar #aiword,.topbar #dvword{display:none}.topbar .dvsum{padding:0 7px}.tb-title h1{display:none}}
+@container tb (max-width:1180px){.topbar .dvsum{padding:0 7px}.tb-title h1{display:none}}
 @container tb (max-width:1000px){#cols .cs{display:none}#cols button{padding:0 8px}}
 @container tb (max-width:860px){#tcChatBtn .tc-l,#tcChatBtn kbd{display:none}.topbar{gap:8px}.tb-main .mainbtn{min-width:0;padding:0 12px}.topbar .listenb{padding:0 6px}}
 @container tb (max-width:720px){.tb-title{flex:0 1 auto;max-width:96px}}
-@container tb (max-width:600px){.tb-title{display:none}#cols{flex:0 1 auto;min-width:0;scroll-snap-type:x proximity;-webkit-mask-image:linear-gradient(to right,transparent,var(--t1) 14px,var(--t1) calc(100% - 14px),transparent);mask-image:linear-gradient(to right,transparent,var(--t1) 14px,var(--t1) calc(100% - 14px),transparent)}#cols button{scroll-snap-align:start}}
+@container tb (max-width:600px){.tb-title{min-width:0;max-width:80px}#cols{flex:0 1 auto;min-width:0;scroll-snap-type:x proximity;-webkit-mask-image:linear-gradient(to right,transparent,var(--t1) 14px,var(--t1) calc(100% - 14px),transparent);mask-image:linear-gradient(to right,transparent,var(--t1) 14px,var(--t1) calc(100% - 14px),transparent)}#cols button{scroll-snap-align:start}}
 
 /* 方向 C：动画、封面、口播试听的卡片占满窗口宽，几个选项等分一排，图和视频跟着变大（封面墙“全部摆开”不受影响） */
 .pane[data-col="动画"] .items,.pane[data-col="封面"] .items,.pane[data-col="口播试听"] .items{max-width:none}
@@ -470,7 +473,7 @@ section h2 .sq{font-size:var(--fs-12);font-weight:var(--fw-r);color:var(--s-todo
 .pane[data-col="上传文案"] .pane-scroll{background:var(--surface)}
 .pane[data-col="上传文案"] .side .items{gap:10px;margin-bottom:12px}
 .pane[data-col="上传文案"] .side .item{padding:10px 12px}
-.pane[data-col="上传文案"] .side .ihead b{font-size:var(--fs-13)}.pane[data-col="上传文案"] .ibar .ok{display:none}
+.pane[data-col="上传文案"] .side .ihead b{font-size:var(--fs-13)}
 
 /* 动画栏“带口播播放”：左边成片里这一段（画面＋口播声音），右边这段口播的字跟着声音亮，下面卡点条 */
 .vo{display:flex;gap:16px;margin:10px 0 14px;align-items:stretch}.vo>.muted{margin:4px 0}
@@ -482,6 +485,7 @@ section h2 .sq{font-size:var(--fs-12);font-weight:var(--fw-r);color:var(--s-todo
 .vo-beat{position:absolute;top:-4px;width:3px;height:30px;margin-left:-1px;background:var(--s-todo);border-radius:var(--r-pill)}
 .vo-beats{display:flex;gap:14px;font-size:var(--fs-12);color:var(--t3)}.vo-beats span::before{content:"卡点 ";color:var(--s-todo-t)}
 .vo-ctl{display:flex;gap:8px;align-items:center;margin-top:auto}
+.golinks{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.golink,.goback{color:var(--blue);font-weight:var(--fw-b)}
 
 /* 审核线全片时间条（2026-11-24 用户：“占得短一点、简洁一点”；2026-11-26 用户定：浅色模式改浅灰底）：44 高，章节名 11px 写在条上、0.5px 分隔，
    意见是 8px 状态色圆点（带一圈时间条底色描边，编号、内容鼠标放上去才出来），镜头是贴底的 3px 细条，2px 红线是播放头 */
@@ -517,49 +521,92 @@ section h2 .sq{font-size:var(--fs-12);font-weight:var(--fw-r);color:var(--s-todo
 @keyframes spin{to{transform:rotate(360deg)}}.wunsaved{color:var(--s-todo-t)!important}
 /* 键盘聚焦：按钮类一律 3px 蓝光圈（输入框另有蓝边＋光圈） */
 button:focus-visible,summary:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:0!important;box-shadow:0 0 0 3px var(--ring)!important}
+
+/* ══ 整体改版（2026-12-02 用户：“整个逻辑上我觉得现在是不太顺畅的”；方案 internal/审片台改版方案.md）══
+   顶栏只放在哪、去哪、全局状态；“待审阅 N”合计去掉（点栏目上的数字跳第一处）；复盘去发布栏、要你听去口播精剪 */
+.topbar .totals{display:none!important}
+.tb-title{min-width:120px}   /* 项目名一直看得见（2026-12-02 整体改版） */
+#cols .cs{cursor:pointer;border-radius:var(--r-s)}
+/* 状态按钮：AI＋达芬奇合成一个；点开是全局的“AI 在做什么”（2026-12-02 用户：“无论是这 6 栏里哪个部分，它都能看见这个状态”） */
+.stsum{gap:5px}.stsum .dvdot+.dvdot{margin-left:-2px}#stword{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stdone{font-weight:var(--fw-b);padding:0 6px;border-radius:var(--r-pill);font-size:var(--fs-11)}.stdone.ok{color:var(--s-ok-t);background:var(--s-ok-bg)}.stdone.err{color:var(--s-err-t);background:var(--s-err-bg)}
+.stbody{width:440px;max-width:calc(100vw - 32px)}.stbody .aibody{width:auto!important}
+.stbody .sth{display:flex;align-items:baseline;gap:8px;margin:14px 0 6px;font-size:var(--fs-12);color:var(--t3)}.stbody .sth:first-child{margin-top:0}.stbody .sth span{font-weight:var(--fw-r);color:var(--t3)}
+#dvpart #dvnote{margin:0 0 6px}#dvpart .dvhow summary{cursor:pointer;color:var(--blue-t);font-size:var(--fs-12)}
+.aw{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--sp-2);width:100%;padding:6px 8px;margin:0 -8px;border:0;background:none;border-radius:var(--r-m);text-align:left;cursor:pointer;font:inherit;color:var(--t1);transition:background-color var(--dur-1) var(--ease)}
+.aw:hover{background:var(--fill)}.aw-t{min-width:0;display:flex;flex-direction:column}.aw-t b{font-weight:var(--fw-b);font-size:var(--fs-13);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aw-t small{font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.aw-go{color:var(--t4)}.aw-none{margin:0;font-size:var(--fs-12)}
+@container tb (max-width:1240px){#stword{display:none}.stdone{display:none}}
+@container tb (max-width:1120px){#tcChatBtn .tc-l,#tcChatBtn kbd{display:none}.tb-title{min-width:96px}}
+/* 帮助：只讲当前这一栏 */
+.helpbody{width:400px}#helpcol ul{margin-bottom:6px}.helpall>summary{cursor:pointer;color:var(--blue-t);font-size:var(--fs-12);margin-top:10px}
+/* 栏头：字号带数字；达芬奇断开只在顶栏说一次 */
+.fsz{display:inline-flex;align-items:center;gap:2px}.fsz .fsn{min-width:22px;text-align:center;font-size:var(--fs-12);color:var(--t2);font-variant-numeric:tabular-nums}
+.colhead [data-dverr]{display:none!important}
+#navst{margin-left:6px;color:var(--t3);font-weight:var(--fw-r)}
+.colhead .ch-tools .lsnpop-in>summary,.colhead .ch-tools #lsnpop>summary{height:28px;display:inline-flex;align-items:center;padding:0 12px;border-radius:var(--r-m);background:var(--btn);box-shadow:var(--sh-btn);color:var(--t1);font-size:var(--fs-13)}
+.colhead .ch-tools #lsnpop .pop-body{right:auto;left:0;top:34px}
+/* 提示条只留一条：最要紧的一件，其余“还有 N 件” */
+.rv-bar p.nhide{display:none}.rv-bar .nmore{margin-left:8px;font-weight:var(--fw-b);color:inherit;background:none;border:0;cursor:pointer;font:inherit;text-decoration:underline}
+/* 意见栏＝改动追踪（2026-12-02 用户：“改得 OK 了，点个确认……就没了”“能定位到那儿查看”）：等你看／AI 在改／待提交／已解决 */
+.ogrp{display:flex;margin:0 0 10px}.ogrp button{flex:1;padding:0 6px}
+.onav{display:flex;align-items:center;gap:6px;background:var(--s-wait-bg);color:var(--s-wait-t);border-radius:var(--r-m);padding:6px 10px;margin:0 0 10px;font-size:var(--fs-12)}
+.onav .btn{min-height:22px;height:22px;padding:0 8px}
+.okrow{display:flex;align-items:center;gap:8px;margin-top:8px}.okrow .muted{font-size:var(--fs-12)}
+.ops-add{margin-top:12px;width:100%;justify-content:center}
+#content mark.s-done{background:var(--s-wait-bg);box-shadow:0 0 0 1.5px var(--s-wait);border-radius:var(--r-tip)}
+#content mark.s-done[data-n]::after{content:attr(data-n);font-size:11px;font-weight:600;color:var(--s-wait-t);margin-left:3px;vertical-align:super;line-height:0}
+.vo.vo2{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start}
+.vo2 .vo-v{grid-column:1;grid-row:1;height:min(46vh,430px);width:auto;aspect-ratio:3/4;object-fit:contain}
+.vo2 .vo-frames{grid-column:2;grid-row:1;min-width:0}
+.pane[data-col="动画"] .vo2 .vo-frames .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.pane[data-col="动画"] .vo2 .vo-frames .opt img{width:100%;height:auto;max-height:min(40vh,380px);object-fit:contain}
+.vo2 .vo-side{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px}
+.vo2 .vo-h{order:1;flex:1 1 100%}.vo2 .vo-ctl{order:2;margin-top:0}.vo2 .vo-txt{order:3;flex:1 1 300px;font-size:var(--fs-15)}.vo2 .vo-beats{order:4}.vo2 .vo-bar{order:5;flex:1 1 100%}
+/* 封面“选这个”在每张图右上角；发布栏 AI 初稿也有“可以” */
+.pane[data-col="封面"] .item .opt{position:relative}.pane[data-col="封面"] .item .opt>.pick{position:absolute;top:8px;right:8px;z-index:2;box-shadow:var(--sh2)}
 </style>
 <header class="topbar"><button id="goHome" class="tbicon" hidden title="全部项目：返回首页查看所有项目、新建项目（本项目的状态均保留）" aria-label="全部项目"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2" width="5.5" height="5.5" rx="1.3"/><rect x="9" y="2" width="5.5" height="5.5" rx="1.3"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.3"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.3"/></svg></button><div class="tb-title"><span id="filmname" class="film"></span><h1>ThinkCut<span class="cn"> 思刻</span> · 审片台</h1></div><nav id="cols" aria-label="栏目"></nav>
-<button id="listenBtn" class="tt listenb" hidden title="口播要你听一下再拍板的东西（机器配音占位、气口或修音的新旧对比）">要你听</button><div class="totals"><button id="tTurn" class="tt" title="待审阅与待提交的事项：点击跳到第一处">待审阅 <b>0</b></button><span class="bar-sep">｜</span><button id="tAi" class="tt" title="已提交 AI 的事项：点击跳到第一处">AI 处理中 <b>0</b></button></div>
-<details id="lsnpop" class="pop ovl" hidden><summary class="tt" title="复盘：把这个项目里你纠正过的、新定的做法整理成经验，以后 AI 开工照做">复盘<b id="lsnN"></b></summary><div class="pop-body lsnbody" id="lsnbody"></div></details>
-<details id="aipop" class="pop ovl"><summary class="dvsum" title="当前用哪个 AI、它的状态：点开看详情、换 AI"><i id="aidot" class="dvdot"></i><span id="aiword">AI</span></summary><div class="pop-body aibody" id="aibody"></div></details>
-<details id="dvpop" class="pop ovl"><summary class="dvsum" title="达芬奇：点开看详情"><i id="dvdot" class="dvdot"></i><span id="dvword">达芬奇</span><span id="clock"></span></summary><div class="pop-body">
-<p id="dvnote">正在连达芬奇…</p>
-<h3>和达芬奇联动</h3><ul>
+<div class="totals"><button id="tTurn" class="tt" title="待审阅与待提交的事项：点击跳到第一处">待审阅 <b>0</b></button><span class="bar-sep">｜</span><button id="tAi" class="tt" title="已提交 AI 的事项：点击跳到第一处">AI 处理中 <b>0</b></button></div>
+
+
+
+<details id="aipop" class="pop ovl"><summary class="dvsum stsum" title="AI 在做什么、等你确认的、换 AI、达芬奇：点开看"><i id="aidot" class="dvdot"></i><i id="dvdot" class="dvdot"></i><span id="stword">AI</span><span id="stdone" hidden></span></summary><div class="pop-body stbody"><div id="aiwork"></div><h3 class="sth">AI<span id="aiword"></span></h3><div class="aibody" id="aibody"></div><div id="dvpart"><h3 class="sth">达芬奇<span id="dvword"></span><span id="clock"></span></h3><p id="dvnote">正在连达芬奇…</p>
+<details class="dvhow"><summary>和达芬奇联动怎么用 ›</summary><ul>
 <li>在达芬奇中打开审核线（审片用的时间线），停在“剪辑”页。</li>
 <li>审片栏：在页面上按<b>空格</b>（或点“▶ 播放／暂停”）让达芬奇播放，再按一次暂停；正在写字时空格就是空格。第一次用要在系统设置里给“辅助功能”权限，页面上会说怎么给。</li>
 <li>在达芬奇中播放或拖动时，审片栏全文里黑底白字的那一小句随之移动（自己翻页时先停 6 秒不跟）；在这里点字、点意见卡、点时间条，达芬奇跳过去。</li>
 <li>达芬奇播放时不报位置，这里先不跟；暂停后马上跟上。</li>
-<li>正在渲染、开着别的工程、不在“剪辑”页时不能跳转和截图，这里会写原因。</li></ul></div></details>
-<details id="help" class="pop ovl"><summary class="helpq" title="怎么用">?</summary><div class="pop-body">
+<li>正在渲染、开着别的工程、不在“剪辑”页时不能跳转和截图，这里会写原因。</li></ul></details></div></div></details><details id="help" class="pop ovl"><summary class="helpq" title="这一栏怎么用">?</summary><div class="pop-body helpbody"><div id="helpcol"></div>
 <h3>4 个状态（全站一样）</h3><div class="legend4"><span class="st st-wait">待审阅</span><span>AI 交来新内容、新版本或回复，等你审阅</span><span class="st st-todo">待提交</span><span>你已确认或填写，尚未提交 AI</span><span class="st st-ai">AI 处理中</span><span>已提交 AI，AI 正在处理（AI 不在线时写“已存下，等 AI 上线”，上线后自动开始）</span><span class="st st-ok">✓ 已定稿</span><span>你点了“可以”“选这个”，或点了“定稿”</span></div>
-<h3>只有三种动作</h3><ul>
+<details class="helpall"><summary>全部说明 ›</summary><h3>只有三种动作</h3><ul>
 <li><b>可以／选这个</b>：在每一项上点，就是确认，不用再在对话里说。</li>
 <li><b>提意见</b>：哪里不对写下来，边写边自动保存；AI 改完换新版，旧版在卡片下面的“历史”里。</li>
 <li><b>窗口右上角的主按钮</b>（随当前栏目变化）：确认或填写后点“提交 AI（N）”，AI 随即开始处理本栏；全部审阅无误后点“定稿”（发布栏的字由你撰写，定稿即生效，修改的字同时提交 AI；审片栏定稿时导航条文字一并定稿）。定稿后内容若有变化需重新定稿；点“取消”可撤回。</li></ul>
 <h3>各栏</h3><ul>
-<li><b>顶部一排按制作顺序排列</b>（按钮旁的小点和数字表示该栏状态）。灰色“未开始”表示尚未进行到这一步。点击顶部“待审阅 N”跳到第一处待你审阅或提交的地方。</li>
+<li><b>顶部一排按制作顺序排列</b>（按钮旁的小点和数字表示该栏状态）。灰色“未开始”表示尚未进行到这一步。点栏目上的数字，跳到这一栏第一处待你审阅或提交的地方。</li>
 <li><b>文稿：</b>在此撰写标题、封面文字和口播正文，自动保存。需要 AI 修改时，选中一段文字点“＋ 提意见”（选中的文字仅用于定位），或点“对全文提意见”（只有题目、想让 AI 先写一版也可以），完成后点右上“提交 AI”。AI 的改写逐处列在右侧（原文 → 改后），点“采纳”才写入文稿，点“不要”则不变；采纳后仍可手动修改。逐处处理完毕后，该意见收起为“已解决”，展开可查看当时的对话与改动。“版本”中可查看每版改动并退回。完成后点“定稿”：AI 先按标题建立项目；把口播录像、B-roll 放入项目的 01_原始素材，或在栏头下方注明素材位置，准备好后点“开始制作”，AI 才开始制作初剪。定稿后再修改需重新定稿。</li>
 <li><b>口播精剪：</b>以编辑文字的方式精剪口播（拖选删除、拖动蓝线调整顺序、修改字幕、回车分段），完成后点右上“保存到达芬奇”。标题、封面文字和原稿在文稿栏修改。</li>
 <li><b>审片：在达芬奇中看片。</b>直接在全文里选一段字，点冒出来的“＋ 提意见”，右边意见区出一张卡片，可以点类型（字幕、花字、动画……）、写哪里不对。看到画面有问题，在达芬奇里停在那一帧点“这一帧有问题”（截下那一帧、选中正在说的那一小句）。选中的卡片对应的字两头有拖动条，能调范围。卡片里能截达芬奇当前画面，也能 ⌘V 贴图、把图拖上去。上面的时间条标着章节、动画和实拍镜头、每条意见的位置，点哪里达芬奇跳哪里。</li>
 <li><b>选中的字只是定位：</b>告诉 AI 大概在哪。它会按你的意思判断要改多大范围（这一处、这一句、上下句、全片同类的、前后呼应的）；拿不准时会在卡片上“AI 问你”，在下方回答后再点“提交 AI”。AI 实际改了哪几处列在卡片上（点了跳过去），全文和时间条上用淡紫波浪线标出。</li>
 <li><b>AI 回了话，就在卡片最下面直接回它：</b>AI 给了几种做法就直接点那个按钮；觉得都不对就在“回复 AI”框里写几句，还能截达芬奇画面、⌘V 贴图、把图拖进来，点“回复”。回复后该条变为“待提交”，点右上“提交 AI”发出。AI 修改后仍不满意，同样在此继续回复。</li>
-<li><b>轮次：</b>默认只看这一轮。AI 改完你没再说话就当通过；以前的还不行，在“以前轮次”里点“这条还不行”，会在这一轮再记一条。</li>
+<li><b>改动追踪：</b>右边意见按“等你看／AI 在改／待提交／已解决”分组。AI 改完的在“等你看”，点“‹ ›”逐处跳到改过的地方；满意点“✓ 可以”收进已解决，不满意在同一张卡里接着说。不点也照旧算通过，不挡定稿。以前轮次的在“已解决”里，还不行点“这条还不行”。</li>
 <li><b>封面：</b>点“全部摆开”把所有方向、所有版本摆成一面墙，滑杆调大小；点图看大图，← → 换图，“选来对比”选两张并排看；每张图下能直接提意见。</li>
 <li><b>导航条文字</b>即审片栏全文里每一章的标题：直接点标题改，自动保存；改过、AI 还没做进导航条的标题旁有“改过”记号；栏头“导航条预览”按你改的字画在达芬奇当前这一帧上。</li>
 <li><b>发布：</b>简介、标签直接改，自动保存进 项目.json（标签 8–10 个、数字只用口播里说过的，不合要求会写原因、先存成草稿）。</li>
-<li>写的字都自动保存，不用点保存。</li></ul></div></details><button id="tcChatBtn" type="button" title="跟 AI 说一句（⌘K）" aria-label="对话（⌘K）" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3h9c.83 0 1.5.67 1.5 1.5V10c0 .83-.67 1.5-1.5 1.5H8l-3 2.5v-2.5H3.5C2.67 11.5 2 10.83 2 10V4.5C2 3.67 2.67 3 3.5 3z"/></svg><span class="tc-l">对话</span><kbd>⌘K</kbd></button><div class="ch-main tb-main" id="tbmain"></div></header>
+<li>写的字都自动保存，不用点保存。</li></ul></details></div></details><button id="tcChatBtn" type="button" title="跟 AI 说一句（⌘K）" aria-label="对话（⌘K）" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3h9c.83 0 1.5.67 1.5 1.5V10c0 .83-.67 1.5-1.5 1.5H8l-3 2.5v-2.5H3.5C2.67 11.5 2 10.83 2 10V4.5C2 3.67 2.67 3 3.5 3z"/></svg><span class="tc-l">对话</span><kbd>⌘K</kbd></button><div class="ch-main tb-main" id="tbmain"></div></header>
 <div id="netbar" class="netbar" role="status" hidden></div>
 <div id="tlask" class="rv-bar" role="status" hidden></div>
 <div id="polbar" class="rv-bar" role="status" hidden></div>
 <div class="shell"><div class="panes">
 <div class="pane" data-col="写稿"><div class="colhead"><div class="ch-name"><h2>文稿</h2><span class="ch-sum" data-sum="写稿"></span></div>
-<div class="ch-tools"><span class="wfs" title="正文的字号"><button id="wfm" class="btn">A−</button><button id="wfp" class="btn">A+</button></span>
+<div class="ch-tools"><span class="wfs fsz" title="正文的字号"><button id="wfm" class="btn">A−</button><span class="fsn" id="wfn"></span><button id="wfp" class="btn">A+</button></span>
 <details id="wver" class="pop ovl wver"><summary class="btn" title="每次采纳、手改一段时间、退回都自动留一个版本：能看改了哪里、能退回">版本</summary><div class="pop-body" id="wverBody"></div></details>
 <button id="wtrk" class="btn" hidden title="AI 的改写直接画在正文里：删的划掉、加的标绿，每处点 ✓ 采纳、✕ 不要">修订痕迹</button>
 <button id="wall" class="btn go" title="不选字，对整篇提意见；只写了题目、想让 AI 先写一版也点这里">对全文提意见</button></div>
 <div class="ch-main" data-main="写稿"></div></div><p class="ch-err" data-err="写稿" hidden></p><div id="wkick" class="wkick" hidden></div>
 <div class="pane-scroll" id="wscroll"><div class="wrow"><div id="wdoc"></div><aside class="wside" id="wside"></aside></div></div></div>
-<div class="pane" data-col="文案"><div class="colhead wenan-head"><div class="ch-name"><h2>口播精剪</h2><span class="ch-sum" data-sum="文案"></span></div><div class="ch-main" data-main="文案"></div></div><p class="ch-err" data-err="文案" hidden></p>
+<div class="pane" data-col="文案"><div class="colhead wenan-head"><div class="ch-name"><h2>口播精剪</h2><span class="ch-sum" data-sum="文案"></span></div><div class="ch-tools"><button id="listenBtn" class="btn tt listenb" hidden title="口播要你听一下再拍板的东西（机器配音占位、气口或修音的新旧对比）">要你听</button></div><div class="ch-main" data-main="文案"></div></div><p class="ch-err" data-err="文案" hidden></p>
 <div class="pane-scroll wenan" id="wenan"><div class="wenan-top"><div class="items" data-items="文案"></div><div id="scripted"></div></div>
 <div id="koubo" class="koubo" hidden><div id="kouboFrame" class="koubo-frame"><p id="kouboWait" class="koubo-wait">正在打开口播精剪…（首次需等待十余秒）</p></div></div></div></div>
 <div class="pane ovl listen" data-col="口播试听" id="listen" hidden><div class="colhead"><div class="ch-name"><h2>要你听</h2><button id="listenSend" class="btn primary sm" hidden>提交 AI</button><span class="ch-sum" data-sum="口播试听"></span></div><div class="ch-main" data-main="口播试听"></div></div><p class="ch-err" data-err="口播试听" hidden></p>
@@ -567,9 +614,9 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[tabindex]:focus-visi
 <div class="pane" data-col="动画"><div class="colhead"><div class="ch-name"><h2>动画</h2><span class="ch-sum" data-sum="动画"></span></div><div class="ch-main" data-main="动画"></div></div><p class="ch-err" data-err="动画" hidden></p>
 <div class="pane-scroll"><div class="items" data-items="动画"></div></div></div>
 <div class="pane" data-col="审核线"><div class="colhead"><div class="ch-name"><h2>审片</h2><span class="ch-sum" data-sum="审核线" id="summary">正在读取…</span><span id="dvline" class="chip" hidden></span></div>
-<div class="ch-tools"><div id="filter" class="seg"><button data-f="cur" class="on" title="只看这一轮的意见">这一轮</button><button data-f="all" title="以前轮次的意见也标在全文上">全部轮次</button></div>
-<button id="play" class="btn" title="让达芬奇播放／暂停（页面上按空格也行，正在写字时不算）">▶ 播放／暂停（空格）</button>
-<button id="navbtn" class="btn" title="按你改的章节标题，把导航条画在达芬奇当前这一帧上看看">导航条预览</button><span id="navst" class="chip" hidden></span><button id="navadd" class="btn" hidden></button><button id="flag" class="btn go" title="截下达芬奇当前这一帧，并选中正在说的那一小句">这一帧有问题</button></div><div class="ch-main" data-main="审核线"></div></div>
+<div class="ch-tools"><div id="filter" class="seg" hidden><button data-f="cur" class="on" title="只看这一轮的意见">这一轮</button><button data-f="all" title="以前轮次的意见也标在全文上">全部轮次</button></div>
+<button id="play" class="btn" title="让达芬奇播放／暂停（页面上按空格也行，正在写字时不算）">▶ 空格</button><span class="wfs fsz" title="正文的字号"><button class="btn" data-rfs="-1">A−</button><span class="fsn" id="rfn"></span><button class="btn" data-rfs="1">A+</button></span>
+<button id="navbtn" class="btn" title="按你改的章节标题，把导航条画在达芬奇当前这一帧上看看">导航条预览<span id="navst" hidden></span></button><button id="navadd" class="btn go" hidden></button><button id="flag" class="btn go" title="截下达芬奇当前这一帧，并选中正在说的那一小句">这一帧有问题</button></div><div class="ch-main" data-main="审核线"></div></div>
 <p class="ch-err" data-err="审核线" hidden></p><p class="ch-err" data-dverr="审核线" hidden></p><div id="rvbar" class="rv-bar" hidden></div><div id="phline" class="ph-line" hidden></div>
 <div id="strip" class="strip" hidden></div>
 <div class="rv-body"><main class="document" id="doc"><div id="page"><div id="content"></div><div id="hs" class="hd s" hidden></div><div id="he" class="hd e" hidden></div></div></main><aside id="ops" class="ops"></aside></div></div>
@@ -577,7 +624,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[tabindex]:focus-visi
 <div class="ch-tools"><div id="cview" class="seg"><button data-v="card" class="on">卡片</button><button data-v="wall">全部摆开</button></div><label id="wsize" class="wsize" hidden>大小<input id="wslider" type="range" min="100" max="420" step="10" value="200"></label><button id="cmpbtn" class="btn" hidden>并排比（0/2）</button></div>
 <div class="ch-main" data-main="封面"></div></div><p class="ch-err" data-err="封面" hidden></p>
 <div class="pane-scroll" id="coverScroll"><div class="items" data-items="封面"></div></div></div>
-<div class="pane" data-col="上传文案"><div class="colhead"><div class="ch-name"><h2>发布</h2><span class="ch-sum" data-sum="上传文案"></span></div><div class="ch-main" data-main="上传文案"></div></div><p class="ch-err" data-err="上传文案" hidden></p>
+<div class="pane" data-col="上传文案"><div class="colhead"><div class="ch-name"><h2>发布</h2><span class="ch-sum" data-sum="上传文案"></span></div><div class="ch-tools"><details id="lsnpop" class="pop ovl" hidden><summary class="tt" title="复盘：把这个项目里你纠正过的、新定的做法整理成经验，以后 AI 开工照做">复盘<b id="lsnN"></b></summary><div class="pop-body lsnbody" id="lsnbody"></div></details><button class="btn go upask">让 AI 写简介和标签</button></div><div class="ch-main" data-main="上传文案"></div></div><p class="ch-err" data-err="上传文案" hidden></p>
 <div class="pane-body"><div class="pane-scroll"><div id="uploaded"></div></div><aside class="side"><div class="items" data-items="上传文案"></div><div id="upside"></div></aside></div></div>
 </div></div>
 <button id="selbtn">＋ 提意见<small>选中的字只是告诉 AI 大概在哪</small></button><button id="wselbtn">＋ 提意见<small>选中的字只是告诉 AI 大概在哪</small></button>
@@ -669,7 +716,10 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const open=[.
 function say(s,err){const t=$('toast');t.textContent=fix(s);t.className='show'+(err?' err':'');clearTimeout(toastT);toastT=setTimeout(()=>t.className='',err?7000:2200);
   const e=cur&&document.querySelector(`[data-err="${cur}"]`);if(!e)return;if(err){e.textContent=fix(s)+'　（修正后请重试；仍不成功请告诉 AI）';e.hidden=false}else if(!/^正在/.test(s))e.hidden=true}
 const typing=()=>{const a=document.activeElement;return !!a&&(a.isContentEditable||/^(TEXTAREA|INPUT)$/.test(a.tagName)&&a.type!=='range'&&a.type!=='checkbox'&&a.type!=='radio')};
-const P=/[，。？！、；：]/,mk=id=>D.markers.find(m=>m.id===id),isCur=m=>m.round===D.round,shown=m=>view==='all'||isCur(m);
+const P=/[，。？！、；：]/,mk=id=>D.markers.find(m=>m.id===id),isCur=m=>m.round===D.round,shown=m=>OTAB==='已解决'||!done(m);
+// 意见栏＝改动追踪（2026-12-02 用户：“改得 OK 了，点个确认，这个对话框就没了”“它一改完我就知道……可以定位到那儿查看……改得好我就点确认，改得不好我再提意见”“可能是并行的”）
+const done=m=>!isCur(m)||!!m.ok,grp=m=>done(m)?'已解决':m.ustate==='待你看'?'等你看':m.ustate==='AI 在改'?'AI 在改':'待提交',GRPS=['等你看','AI 在改','待提交','已解决'];
+let OTAB=null,ONAV=0;
 const MK=['字幕','花字','动画','B-roll','节奏','声音','其它'];   // 提意见时可以点的类型（存进标记的 kind）
 // —— 审核线：全文一句一项、每字一个时间；章节按导航条分 ——
 function index(){G='';CT=[];ROWS=[];for(const s of D.script||[]){ROWS.push({off:G.length,len:s.text.length,t:s.t});G+=s.text;CT.push(...s.ct)}
@@ -683,12 +733,12 @@ function chapterText(k){const rows=ROWS.filter(r=>r.ch===k),ms=D.markers.filter(
   rows.forEach((r,n)=>{if(n&&has(r)&&has(rows[n-1]))h+='<span class="pb"></span>';const a0=r.off,b0=r.off+r.len,
     cuts=[...new Set([a0,b0,...ms.flatMap(m=>[m._s,m._e]).filter(x=>x>a0&&x<b0)])].sort((a,b)=>a-b);
     for(let i=0;i<cuts.length-1;i++){const a=cuts[i],b=cuts[i+1],on=ms.filter(m=>m._s<=a&&m._e>=b),t=esc(G.slice(a,b));
-      const c0=on.find(isCur),cls=c0?'s-'+(UST[c0.ustate]||'none'):'old';
-      h+=on.length?`<mark class="${c0&&cls==='s-wait'?'':cls}" data-c="${on.map(m=>m.id).join(' ')}">${t}</mark>`:t}});return h}
-function imgsHtml(m,can){const a=[m.frame,...(m.imgs||[])].filter(Boolean);return a.length?`<div class="imgs">${a.map(n=>`<figure><img src="/${encodeURI(n)}" alt="">${can?`<button class="x" data-n="${esc(n)}" title="拿掉这张">×</button>`:''}</figure>`).join('')}</div>`:''}
+      const c0=on.find(m=>isCur(m)&&!m.ok),cls=c0?'s-'+(UST[c0.ustate]||'none'):'old',dn=c0&&cls==='s-wait'&&(c0.reply||(c0.thread||[]).length);
+      h+=on.length?`<mark class="${dn?'s-done':c0&&cls==='s-wait'?'':cls}" data-c="${on.map(m=>m.id).join(' ')}"${dn&&b===c0._e?` data-n="${c0.status==='问你'?'AI 问你':'已改'} #${NO[c0.id]}"`:''}>${t}</mark>`:t}});return h}
+function imgsHtml(m,can){const a=[m.frame,...(m.imgs||[])].filter(Boolean),up=UPI[m.id]||[];return a.length||up.length?`<div class="imgs">${a.map(n=>`<figure><img src="/${encodeURI(n)}" alt="">${can?`<button class="x" data-n="${esc(n)}" title="拿掉这张">×</button>`:''}</figure>`).join('')}${up.map(u=>`<figure class="up"><img src="${u}" alt=""></figure>`).join('')}</div>`:''}
 let NO={};
 // 意见区的一张卡（2026-11-22 用户：“让我和AI都能看清楚审核线”）：默认展开——序号、时间、选的字、状态、类型、你的话、截图、AI 的回复
-function opHtml(m){const cur=isCur(m),quote=G.slice(m._s,m._e)||m.quote||'';
+function opHtml(m){const cur=isCur(m)&&!m.ok,quote=G.slice(m._s,m._e)||m.quote||'';
   const aiWord=st=>st==='已改'?'AI 已改':st==='没改'?'AI 没改':st==='问你'?'AI 问你':'AI 回复';
   // 问答按时间顺序（thread）；老标记没有 thread，照旧显示 AI 最近一次的话（reply）
   const th=m.thread||[],rp=th.length?`<div class="thread">${th.map(x=>x.who==='AI'?`<div class="t-ai"><b>${aiWord(x.status)} · ${esc(x.at.slice(5,16))}：</b>${esc(x.text)}</div>`:`<div class="t-me"><b>你回复 · ${esc(x.at.slice(5,16))}：</b>${x.picked?`<span class="picked">你选了：${esc(x.picked)}</span>`:''}${x.picked&&x.text===`选了：${x.picked}`?'':esc(x.text)}${cimgs(x.imgs)}</div>`).join('')}</div>`
@@ -697,28 +747,46 @@ function opHtml(m){const cur=isCur(m),quote=G.slice(m._s,m._e)||m.quote||'';
   const ask=cur&&(m.reply||th.length)?replyBox('m',m.id,m.opts,m.status==='问你'):'';
   const tch=(m.touched||[]).length?`<div class="touched" title="AI 按这条意见实际改的地方（全文、时间条上淡紫波浪线）">AI 改了这几处：${m.touched.map(x=>`<button class="tch" data-a="${x.a}" data-b="${x.b}">${mmss(x.a)}${x.b>x.a?'–'+mmss(x.b):''}</button>`).join('')}</div>`:'';
   return `<div class="op ${cur?'':'old'} ${active===m.id?'on':''} u-${UST[m.ustate]||'none'}" data-c="${m.id}">
-<div class="op-h"><b class="no">${NO[m.id]}</b><button class="tm" title="达芬奇跳到这里">${mmss(m.t)}${m.t_end!=null?'–'+mmss(m.t_end):''}</button>${cur?tag(m.ustate):`<span class="rd">第 ${m.round} 轮 · #${m.id}</span>`}${m.ustate==='AI 在改'?hint():''}${m.of?`<span class="rd">接着第 ${m.of} 条</span>`:''}${cur?'<button class="del" title="删掉这条">×</button>':''}</div>
+<div class="op-h"><b class="no">${NO[m.id]}</b><button class="tm" title="达芬奇跳到这里">${mmss(m.t)}${m.t_end!=null?'–'+mmss(m.t_end):''}</button>${cur?tag(m.ustate):m.ok&&isCur(m)?'<span class="st st-ok">✓ 已解决</span>':`<span class="rd">第 ${m.round} 轮 · #${m.id}</span>`}${m.ustate==='AI 在改'?hint():''}${m.of?`<span class="rd">接着第 ${m.of} 条</span>`:''}${cur?'<button class="del" title="删掉这条">×</button>':''}</div>
 ${quote?`<p class="q" title="点这里让达芬奇跳过去">“${esc(quote)}”</p>`:''}
 ${cur?`<div class="kinds" title="这条是哪方面的问题（可以不选）">${MK.map(k=>`<button class="kd${m.kind===k?' on':''}" data-k="${k}">${k}</button>`).join('')}</div>`:(m.kind?`<span class="kind1">${esc(m.kind)}</span>`:'')}
-${cur?`<textarea rows="2" placeholder="这段哪里不对、想怎么改…（自动保存）">${esc(m.text)}</textarea>`:`<p class="txt">${esc(m.text)||'<span class="muted">（没写字）</span>'}</p>`}${imgsHtml(m,cur)}${rp}${tch}
-${ask?'':`<div class="bar">${cur?'<button class="btn ghost shot">＋ 截达芬奇当前画面</button><span class="muted">⌘V 贴图、拖图进来都行</span>':'<button class="btn ghost again">这条还不行</button>'}</div>`}${ask}</div>`}
+${cur?`<textarea rows="2" placeholder="这段哪里不对、想怎么改…（自动保存）">${esc(m.text)}</textarea>`:`<p class="txt">${esc(m.text)||'<span class="muted">（没写字）</span>'}</p>`}${imgsHtml(m,cur)}${rp}${goLinks(m)}${tch}
+${cur&&m.ustate==='待你看'&&m.status!=='问你'&&(m.reply||th.length)?'<div class="okrow"><span class="muted">改得满意就点；不满意在下面接着说</span><span class="grow"></span><button class="btn primary okm">✓ 可以</button></div>':''}${ask?'':`<div class="bar">${cur?'<button class="btn ghost shot">＋ 截达芬奇当前画面</button><span class="muted">⌘V 贴图、拖图进来都行</span>':m.ok&&isCur(m)?'<button class="btn ghost unok">撤回“可以”</button><button class="btn ghost again">这条还不行</button>':'<button class="btn ghost again">这条还不行</button>'}</div>`}${ask}</div>`}
 const byPos=(a,b)=>a._s-b._s||a.id-b.id;
 // —— 对话：“回复 AI”框（审核线标记 kind='m'、其余栏卡片 kind='i'），草稿和待带的图先记在页面里，点“回复”一起发 ——
 const RT={},RP={};   // key（m:编号／i:编号）→ 回复草稿、待带的图（已存到服务端的名字）
 const imgUrl=n=>'/'+String(n).split('/').map(encodeURIComponent).join('/');
 const cimgs=a=>(a||[]).length?`<div class="cimgs">${a.map(n=>`<img src="${imgUrl(n)}" alt="">`).join('')}</div>`:'';
-function rimgsHtml(key){return (RP[key]||[]).map(n=>`<figure><img src="${imgUrl(n)}" alt=""><button class="rx" data-n="${esc(n)}" title="不带这张">×</button></figure>`).join('')}
+function rimgsHtml(key){return (RP[key]||[]).map(n=>`<figure><img src="${imgUrl(n)}" alt=""><button class="rx" data-n="${esc(n)}" title="不带这张">×</button></figure>`).join('')+(RUPI[key]||[]).map(u=>`<figure class="up"><img src="${u}" alt=""></figure>`).join('')}
+// 贴图马上显示（2026-12-02 用户：“粘贴图不能实时预览，太难受了”）：贴下先用本地预览出小图、标“上传中…”，后台缩小再传；以前整张原图（Retina 截图几 MB）转 base64 传完、整页重拉才出来
+const UPI={},RUPI={};
+const SHRINK=2400;   // 长边超过这个、或文件超过 1.5 MB：缩到长边 2400 转 JPEG（截图上的字照样清楚）；GIF 不动（可能是动图）
+async function shrink(f){if(f.type==='image/gif'||!window.createImageBitmap)return asData(f);let b;try{b=await createImageBitmap(f)}catch(e){return asData(f)}
+  const k=Math.min(1,SHRINK/Math.max(b.width,b.height));if(k===1&&f.size<1.5e6){b.close?.();return asData(f)}
+  const c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(b,0,0,c.width,c.height);b.close?.();
+  return c.toDataURL('image/jpeg',.9)}
+function cardImgs(id){const m=mk(id),card=document.querySelector(`#ops .op[data-c="${id}"]`);if(!m||!card)return;const old=card.querySelector('.imgs'),html=imgsHtml(m,true);
+  if(old){if(html)old.outerHTML=html;else old.remove()}else if(html){const at=card.querySelector('textarea');at?at.insertAdjacentHTML('afterend',html):card.insertAdjacentHTML('beforeend',html)}}
 function replyBox(k,id,opts,asking){const key=k+':'+id;
   return `<div class="rbox${asking?' asking':''}" data-rk="${k}" data-rid="${esc(id)}">${asking?'<b>AI 问你（问题在上面）：点一个选项，或写几句、带张图回复</b>':''}
 ${(opts||[]).length?`<div class="ropts">${opts.map(o=>`<button class="btn ropt" data-o="${esc(o)}" title="点了就是用这个回答">${esc(o)}</button>`).join('')}</div>`:''}
 <textarea class="rtext" rows="2" placeholder="回复 AI…（不对就说哪里不对；可以 ⌘V 贴图、把图拖进来）">${esc(RT[key]||'')}</textarea><div class="rimgs">${rimgsHtml(key)}</div>
 <div class="row">${k==='m'?'<button class="btn ghost rshot">＋ 截达芬奇当前画面</button>':''}<span class="muted">⌘V 贴图、拖图进来都行</span><span class="grow"></span><button class="btn primary rsend">回复</button></div></div>`}
-function renderOps(){const box=$('ops'),cur=D.markers.filter(isCur).sort(byPos),old=D.markers.filter(m=>!isCur(m)).sort((a,b)=>b.round-a.round||byPos(a,b));
+function renderOps(){const box=$('ops');
   if(box.contains(document.activeElement)&&document.activeElement.tagName==='TEXTAREA')return;   // 正在写：不重画
   const y=box.scrollTop,rank={'待你看':0,'待发送':1,'AI 在改':2,'已定':3},nits=(BD?.items||[]).filter(x=>x.column==='导航文字').sort((a,b)=>(rank[a.ustate]??1)-(rank[b.ustate]??1));
-  box.innerHTML=(nits.length?`<div class="navitems"><h4>导航标签（AI 发来请你看的导航条短标签）</h4>${nits.map(itemHtml).join('')}</div>`:'')+`<div class="ops-h"><b>意见</b><span class="muted">第 ${D.round} 轮 · ${cur.length} 条</span></div>`+(cur.length?cur.map(opHtml).join(''):'<p class="ops-empty">选中一段文字点“＋ 提意见”；画面有问题请点“这一帧有问题”。</p>')
-    +(old.length?`<details class="olds"${view==='all'?' open':''}><summary>以前轮次（${old.length} 条，只读；还不行点“这条还不行”）</summary>${old.map(opHtml).join('')}</details>`:'');
+  const by={};for(const g of GRPS)by[g]=D.markers.filter(m=>grp(m)===g).sort(g==='已解决'?(a,b)=>b.round-a.round||byPos(a,b):byPos);
+  if(!OTAB||(!by[OTAB].length&&OTAB!=='已解决'&&!OPICK))OTAB=GRPS.find(g=>g!=='已解决'&&by[g].length)||(by['已解决'].length?'已解决':'待提交');
+  const list=by[OTAB];ONAV=Math.max(0,Math.min(ONAV,list.length-1));
+  const EMPTY={'等你看':'AI 改完的会出现在这里。','AI 在改':'现在没有交给 AI 正在改的意见。','待提交':'选中一段文字点“＋ 提意见”；画面有问题点栏头“这一帧有问题”。','已解决':'点了“✓ 可以”的、以前轮次的都在这里。'};
+  box.innerHTML=(nits.length?`<div class="navitems"><h4>导航标签（AI 发来请你看的导航条短标签）</h4>${nits.map(itemHtml).join('')}</div>`:'')
+    +`<div class="ops-h"><b>意见</b><span class="muted">全部 ${D.markers.length} 条</span></div><div class="seg ogrp" role="tablist">${GRPS.map(g=>`<button role="tab" data-og="${g}" class="${g===OTAB?'on':''}" aria-selected="${g===OTAB}">${g} ${by[g].length}</button>`).join('')}</div>`
+    +(OTAB==='等你看'&&list.length?`<div class="onav"><b>AI 改完 ${list.length} 处，逐处看</b><span class="grow"></span><button class="btn sm" data-on="-1" aria-label="上一处">‹</button><b>${ONAV+1} / ${list.length}</b><button class="btn sm" data-on="1" aria-label="下一处">›</button></div>`:'')
+    +(list.length?list.map(opHtml).join(''):`<p class="ops-empty">${EMPTY[OTAB]}</p>`)
+    +`<button class="btn go ops-add" title="在左边全文里选一段字，再点它">＋ 提意见</button>`;
   box.querySelectorAll('textarea').forEach(grow);box.scrollTop=y}
+let OPICK=0;
+function onavGo(d){const list=D.markers.filter(m=>grp(m)==='等你看').sort(byPos);if(!list.length)return;ONAV=(ONAV+d+list.length)%list.length;renderOps();const m=list[ONAV];setActive(m.id);showCard(m.id);showMark(m.id);jump(m.t)}
 function draw(light){const y=$('doc').scrollTop;index();for(const m of D.markers)[m._s,m._e]=spanOf(m);
   NO={};[...D.markers].sort(byPos).forEach((m,k)=>NO[m.id]=k+1);
   const cur=D.markers.filter(isCur);
@@ -822,6 +890,17 @@ function renderLesson(){const L=D&&D.lesson,p=$('lsnpop');if(!p)return;p.hidden=
         :ed?`<button class="btn primary sm" data-lsn="save">采纳改好的</button><button class="btn ghost sm" data-lsn="cancel">取消</button>`
         :`<button class="btn primary sm" data-lsn="adopt">采纳</button><button class="btn sm" data-lsn="edit">改一下再采纳</button><button class="btn ghost sm" data-lsn="drop">不要</button>`)+'</div></div>'}
   $('lsnbody').innerHTML=h}
+const HELP={'写稿':['写标题、封面文字、口播正文，自动保存。','要 AI 改：选中一段字点“＋ 提意见”，或点栏头“对全文提意见”，写完点右上“提交 AI”。','AI 的改写：点“修订痕迹”在正文里逐处 ✓ ✕；或在右边逐段看“原文 → 改后”。全部点完自动收成“已解决”。','“版本”里能看每版改了什么、能退回。','写完点“定稿”；素材准备好再点“开始制作”。'],
+  '文案':['拖选文字就是删掉这段口播；拖蓝线调顺序；改字幕、回车分段；⌘Z 撤销。','改完点右上“保存到达芬奇”。','栏头“要你听”：AI 发来要你听的（机器配音占位、修音前后对比），点开听，满意点“可以”。'],
+  '动画':['左边是样张；“带口播播放”边放边亮字，看卡点对不对（空格也行）。','满意点右上“可以”；不对在右边意见栏“＋ 提意见”。','← → 或底下小图换一项；“回到审片意见”跳回对应的意见。'],
+  '审核线':['在达芬奇里看片；这里按空格让达芬奇播放／暂停，点字达芬奇跳过去。','选一段字点“＋ 提意见”；画面有问题点栏头“这一帧有问题”。','AI 改完的在右边“等你看”，“‹ ›”逐处跳到改过的地方；满意点“✓ 可以”收进已解决，不满意在卡里接着说。','章节标题就是导航条上的字，点上去改；“导航条预览”看效果。','都看完点右上“定稿”。'],
+  '封面':['三个方向里点图右上角“选这个”；选了 3:4 会问要不要出全部比例。','“全部摆开”把所有版本摆成一面墙，能并排比、能在图下提意见。','不对在右边“＋ 提意见”。'],
+  '上传文案':['标题在文稿栏改；简介、标签直接改，自动写回 项目.json。','“让 AI 写简介和标签”开一个子任务写初稿；满意在右边点“可以”。','选“只存草稿”或“定时发布”，点右上“存到蚁小二草稿”（审片栏定稿以后才能点）。','做完点栏头“复盘”，把这次定下的做法记进“我的经验”。']};
+function helpCol(){const c=cur||'写稿',li=(HELP[c]||[]).map(x=>`<li>${esc(x)}</li>`).join('');let ed='';
+  if(c==='文案'&&D?.koubo?.ready){try{const d=KB.frame?.contentDocument,p=[...(d?.querySelectorAll('details.pop')||[])].find(x=>x.querySelector('summary')?.textContent.trim()==='帮助');
+    const ls=p?[...p.querySelectorAll('li')].map(x=>x.textContent.trim()).filter(Boolean):[];if(ls.length)ed=`<h3>剪辑器的用法和快捷键</h3><ul>${ls.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`}catch(e){}}
+  $('helpcol').innerHTML=`<h3>${esc(nm(c))}栏怎么用</h3><ul>${li}</ul>${ed}`}
+$('help').addEventListener('toggle',()=>{if($('help').open)helpCol()});
 $('lsnpop').addEventListener('toggle',()=>{if($('lsnpop').open)load(true).catch(()=>{})});      // 打开就现取：对话框里正在打字时页面不自动刷新，候选可能是旧的
 $('lsnbody').addEventListener('click',async e=>{const b=e.target.closest('[data-lsn]');if(!b)return;const k=b.dataset.lsn,id=b.closest('.lsn')?.dataset.id;
   if(k==='edit'){LSN_EDIT=id;renderLesson();$('lsnTa')?.focus();return}
@@ -846,7 +925,7 @@ function tlAsk(){const el=$('tlask');if(!el||!D)return;const n=D.tl_ask||[];
 let POLB='';
 function polBar(){const el=$('polbar');if(!el||!D)return;const m=D.polish_need||'';
   const h=m?`<p><span>主线还是相机原声（没修音），电视上听会偏小</span><button class="btn primary sm" data-rv="repolish" title="开一个子任务：在主线「${esc(m)}」的副本上做达芬奇人声隔离和修音，再把修好的口播放到主线上（几分钟，达芬奇会渲一遍纯口播）">重新修音</button></p>`:'';
-  if(h!==POLB){POLB=h;el.innerHTML=h}el.hidden=!m}
+  if(h!==POLB){POLB=h;el.innerHTML=h}el.hidden=!m;nArb()}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-tla]');if(!b||b.disabled||!D)return;const k=b.dataset.tla,names=D.tl_ask||[];
   document.querySelectorAll('[data-tla]').forEach(x=>x.disabled=true);
   try{if(k==='drop')say('正在存备份并收走…');const r=await post('/api/tl/'+k,{names});
@@ -859,18 +938,28 @@ function rvBar(){tlAsk();const el=$('rvbar');if(!el||!D)return;const rows=[];
   if(DVW){const k=DVW.want_kind||'审核线';rows.push(`<p><span>${esc(DVW.wrong==='project'?`达芬奇开着的工程是「${DVW.now_project}」，不是这个项目的。`:`达芬奇开着的时间线是「${DVW.now_timeline}」，不是这个项目的${k}「${DVW.want_timeline}」。`)}页面上的字和它对不上，先不播、不跳、不截图。</span>${DVW.want_timeline?`<button class="btn primary sm" data-rv="switch" title="先保存达芬奇当前开着的工程，再切到这个项目的${esc(k)}">切到${esc(k)}</button>`:''}</p>`)}
   if(D.review_need)rows.push(`<p><span>口播换过了，审核线要重建：以前那条「${esc(D.review_need)}」是按旧口播做的。重建好之前，达芬奇里看的是口播主线（只有口播，动画、字幕还没按新口播重做）。</span><button class="btn sm" data-rv="rebuild" title="交给后台 AI：按新口播重做卡点、动画、字幕，再建新一版审核线；过程在对话栏里看">让 AI 重建审核线</button></p>`);
   else if(D.recut)rows.push(`<p><span>口播重剪过了：口播精剪里最新保存的是「${esc(D.recut)}」，这条审核线还是按原来的「${esc(D.main_timeline||'')}」做的，你后来在口播精剪里的改动它里面没有。</span><button class="btn sm" data-rv="rebuild" title="交给后台 AI：按新口播更新卡点、动画、字幕，再建新一版审核线；过程在对话栏里看">让 AI 按新口播重建审核线</button></p>`);
-  const h=rows.join('');if(h!==RVB){RVB=h;el.innerHTML=h}el.hidden=!rows.length;
+  const h=rows.join('');if(h!==RVB){RVB=h;el.innerHTML=h}el.hidden=!rows.length;nArb();
   const ln=$('dvline');if(ln){ln.hidden=!DVL;if(DVL){ln.textContent='达芬奇：'+DVL.timeline+(DVL.line&&DVL.line!=='审核线'?`（${DVL.line}）`:'');ln.title='达芬奇现在放的是这条线，页面上的字和高亮按它走'}}
   const nb=D.navbar||{},na=$('navadd'),ns=$('navst'),dr=nb.state==='draft';
   if(na){na.hidden=!(nb.state==='none'||dr);na.dataset.rv=dr?'navrender':'navadd';na.textContent=dr?'确认文字，出导航条':'添加章节导航条';
     na.title=dr?'章节名就是全文里每章的小标题，点上去能改；改好点这里，AI 按它出导航条':'成片顶上按章节分段的进度条：点了由 AI 按文稿分章节出文字初稿，你确认文字后再出条'}
-  if(ns){ns.hidden=!(dr||nb.state==='made');ns.textContent=nb.state==='made'?`导航条 ${nb.n} 章 ✓`:`导航条：文字初稿 ${nb.n} 章`;ns.title=nb.state==='made'?'章节导航条已经出过条；改章节名：点全文里的小标题':'AI 分好了章节，还没出条'}}
+  if(ns){ns.hidden=!(dr||nb.state==='made');ns.textContent=nb.state==='made'?`${nb.n} 章 ✓`:`文字初稿 ${nb.n} 章`;ns.title=nb.state==='made'?'章节导航条已经出过条；改章节名：点全文里的小标题':'AI 分好了章节，还没出条'}}
+// 提示条只留一条（2026-12-02 整体改版）：审核线开错／要重建 > 主线没修音 > 陌生时间线；只在相关的栏出现（没修音：口播精剪、审片；陌生时间线：审片），放在栏头下面；几件同时有只显示第一件，“还有 N 件 ▸”展开
+let NEXP=false;
+function nArb(){const pane=document.querySelector('.pane.on');if(!pane||!D)return;const c=pane.dataset.col,rel={rvbar:c==='审核线',polbar:c==='文案'||c==='审核线',tlask:c==='审核线'};
+  let at=c==='审核线'?$('rvbar'):pane.querySelector('.ch-err')||pane.querySelector('.colhead');
+  for(const id of ['polbar','tlask']){const el=$(id);if(rel[id]&&at&&el.previousElementSibling!==at)at.after(el);if(rel[id])at=el}
+  const rows=[];for(const id of ['rvbar','polbar','tlask']){const el=$(id);el.querySelector('.nmore')?.remove();const ps=[...el.querySelectorAll(':scope>p')];
+    if(!rel[id]){if(id!=='rvbar')el.hidden=true;continue}if(id!=='rvbar')el.hidden=!ps.length;rows.push(...ps)}
+  rows.forEach((p,i)=>p.classList.toggle('nhide',i>0&&!NEXP));
+  if(rows.length>1){const b=document.createElement('button');b.className='nmore';b.textContent=NEXP?'收起':`还有 ${rows.length-1} 件 ▸`;b.onclick=()=>{NEXP=!NEXP;nArb()};rows[0].querySelector('span')?.append(b)}
+  for(const id of ['rvbar','polbar','tlask']){const el=$(id);if(rel[id]&&[...el.querySelectorAll(':scope>p')].every(p=>p.classList.contains('nhide')))el.hidden=true;else if(rel[id]&&el.querySelector(':scope>p'))el.hidden=false}}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-rv]');if(!b||b.disabled)return;const k=b.dataset.rv;b.disabled=true;
   try{if(k==='switch'){say('正在保存达芬奇当前的工程并切过去…');const r=await post('/api/dv/switch',{});if(!r.ok)say('没切过去：'+r.error,1);else{say(`已切到${r.kind}「${r.switched}」`);DVW=null;rvBar()}}
     else{const r=await post({rebuild:'/api/review/rebuild',navadd:'/api/nav/add',navrender:'/api/nav/render',repolish:'/api/voice/repolish'}[k],{});if(!r.ok)say(r.error,1);else if(r.task){openTask(r.task);say(`开了子任务「${r.title}」：过程在右边对话栏里`)}else{window.tcChat&&window.tcChat.open();say('已交给 AI，过程在右边对话栏里')}}}
   finally{b.disabled=false}});
 let busy=false,PB=null;   // PB：达芬奇在播放时，开始播放那一刻的位置（达芬奇播放时不报位置，按服务给的“播了多少秒”往前推；暂停后按达芬奇实际位置校准）
-function dvShow(kind,word,note,err){$('dvdot').className='dvdot '+kind;$('dvword').textContent=word;$('dvword').parentNode.title=word+'：点开看详情';$('dvnote').textContent=note;$('dvnote').className=err?'err':'';
+function dvShow(kind,word,note,err){$('dvdot').className='dvdot '+kind;$('dvword').textContent=word;$('dvnote').textContent=note;$('dvnote').className=err?'err':'';stShow();
   document.querySelectorAll('[data-dverr]').forEach(e=>{e.textContent=err?(DVW?'达芬奇开着别的 ▸':'达芬奇已断开 ▸'):'';e.title=err?'达芬奇：'+note:'';e.hidden=!err})}
 async function tick(){if(busy||D?.lite||PAUSED)return;busy=true;try{const s=await api('/api/dv');
     if(!s.ok){const pl=s.error.startsWith('达芬奇正在播放');   // 播放时达芬奇不回话：不算出错
@@ -887,6 +976,9 @@ async function tick(){if(busy||D?.lite||PAUSED)return;busy=true;try{const s=awai
   catch(e){dvShow('err','连不上服务',OFFLINE,true)}finally{busy=false}}
 setInterval(tick,500);
 // —— 空格：让达芬奇播放／暂停 ——
+let RFS=18;try{RFS=+localStorage.getItem('shenpian.rfont')||18}catch{}
+function rFont(d){RFS=Math.max(14,Math.min(30,RFS+d));try{localStorage.setItem('shenpian.rfont',RFS)}catch{}document.querySelector('.pane[data-col="审核线"]').style.setProperty('--read',RFS+'px');$('rfn').textContent=RFS;if(D)handles()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rfs]');if(b)rFont(+b.dataset.rfs)});rFont(0);
 async function togglePlay(){const r=await post('/api/play',{});if(!r.ok)say('达芬奇没播：'+r.error,1)}
 $('play').onclick=togglePlay;
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b)setTimeout(()=>b.blur(),0)},true);   // 点完按钮就松开焦点：不然再按空格会把这个按钮又点一次
@@ -912,7 +1004,7 @@ function playing(quiet){if(!D||!CT.length)return;const ci=charAt(T+0.02),[s,e]=c
   if(quiet||typing()||drag||Date.now()-manual<6000)return;const box=$('doc').getBoundingClientRect(),q=r.getBoundingClientRect();
   if(q.top<box.top+60||q.bottom>box.bottom-60)$('doc').scrollBy({top:q.top-box.top-box.height/2,behavior:'smooth'})}
 // —— 新建意见（标记） ——
-async function focusCard(id){await load(true);setActive(id);showCard(id);const ta=document.querySelector(`.op[data-c="${id}"] textarea`);if(ta)ta.focus({preventScroll:true})}
+async function focusCard(id){await load(true);{const m=mk(id);if(m&&grp(m)!==OTAB){OTAB=grp(m);OPICK=0;renderOps()}}setActive(id);showCard(id);const ta=document.querySelector(`.op[data-c="${id}"] textarea`);if(ta)ta.focus({preventScroll:true})}
 $('flag').onclick=()=>guard('flag',$('flag'),async()=>{say('正在截取达芬奇当前画面…');const m=await post('/api/mark',{});if(!m.ok)return say('未能记录：'+m.error,1);
   if(G){const [s,e]=clause(charAt(m.t+0.02));const b=rangeBody(s,e);delete b.t;await post('/api/range',{id:m.id,...b})}
   view='cur';setView();say('已记录：请在右侧写明问题');focusCard(m.id)});
@@ -934,8 +1026,12 @@ let tchHover=0;$('content').addEventListener('mousemove',e=>{if(!TCH.length||Dat
   const g=pointToChar(e.clientX,e.clientY),tc=g!=null&&TCH.find(x=>g>=x.s&&g<x.e);st.title=tc?`AI 按第 ${NO[tc.id]} 条意见连带改了这里（点一下看那条意见）`:''});
 // —— 意见区：点卡片、改字、类型、截图、删 ——
 $('ops').addEventListener('click',async e=>{const t=e.target;
-  if(t.closest('.olds>summary')){e.preventDefault();view=view==='all'?'cur':'all';setView();draw();return}
+  const og=t.closest('[data-og]');if(og){OTAB=og.dataset.og;OPICK=1;ONAV=0;draw();return}
+  const nv=t.closest('[data-on]');if(nv){onavGo(+nv.dataset.on);return}
+  if(t.closest('.ops-add')){if(pending)return $('selbtn').click();return say('先在左边全文里选一段字，再点“＋ 提意见”；画面有问题点栏头“这一帧有问题”')}
   const card=t.closest('.op'),m=card&&mk(+card.dataset.c);if(!m)return;
+  if(t.classList.contains('okm')||t.classList.contains('unok')){const on=t.classList.contains('okm'),r=await post('/api/resolve',{id:m.id,on});if(!r.ok)return say(r.error,1);
+    say(on?`第 ${NO[m.id]} 条收进“已解决”`:`第 ${NO[m.id]} 条回到“等你看”`);if(!on){OTAB='等你看';OPICK=0}await load(true);if(on&&OTAB==='等你看')onavGo(0);return}
   if(t.classList.contains('del')){if(m.text.trim()&&!confirm('删掉这条意见？'))return;const r=await post('/api/delete',{id:m.id});r.ok?(active=null,load(true)):say(r.error,1)}
   else if(t.classList.contains('x')){const r=await post('/api/delimg',{id:m.id,name:t.dataset.n});r.ok?load(true):say(r.error,1)}
   else if(t.classList.contains('shot')){say('正在截达芬奇这一帧…');const r=await post('/api/shot',{id:m.id});r.ok?(say('截好了'),load(true)):say('没截到：'+r.error,1)}
@@ -956,6 +1052,10 @@ $('ops').addEventListener('focusin',e=>{const card=e.target.closest('.op');if(ca
 const rkey=b=>b.dataset.rk+':'+b.dataset.rid;
 function rboxRefresh(key){document.querySelectorAll('.rbox').forEach(b=>{if(rkey(b)===key)b.querySelector('.rimgs').innerHTML=rimgsHtml(key)})}
 async function rStage(box,body){const k=box.dataset.rk,id=box.dataset.rid,key=rkey(box);
+  if(body.file){const u=URL.createObjectURL(body.file);(RUPI[key]=RUPI[key]||[]).push(u);rboxRefresh(key);let d;try{d=await shrink(body.file)}catch(e){d=await asData(body.file)}
+    body={data:d};const done=()=>{RUPI[key]=(RUPI[key]||[]).filter(x=>x!==u);setTimeout(()=>URL.revokeObjectURL(u),5000)};try{return await rStage0(box,body,k,id,key)}finally{done();rboxRefresh(key)}}
+  return rStage0(box,body,k,id,key)}
+async function rStage0(box,body,k,id,key){
   const r=k==='m'?await post('/api/replyimg',{id:+id,...body}):await post('/api/item/replyimg',{id,...body});
   if(!r.ok)return say('图没放上：'+r.error,1);(RP[key]=RP[key]||[]).push(r.name);rboxRefresh(key);say('图片已添加，点“回复”一并发送')}
 async function rSend(box,picked){return guard('r:'+box.dataset.rk+box.dataset.rid,LASTBTN,()=>rSend0(box,picked))}
@@ -975,13 +1075,15 @@ document.addEventListener('input',e=>{const box=e.target.closest?.('.rbox');if(b
 const imgFiles=list=>[...list].filter(f=>f&&f.type&&f.type.startsWith('image/'));
 const asData=f=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});
 document.addEventListener('paste',async e=>{const box=document.activeElement?.closest?.('.rbox');if(!box)return;const fs=imgFiles([...e.clipboardData.items].map(i=>i.getAsFile()));if(!fs.length)return;
-  e.preventDefault();e.stopImmediatePropagation();for(const f of fs)await rStage(box,{data:await asData(f)})},true);
+  e.preventDefault();e.stopImmediatePropagation();for(const f of fs)await rStage(box,{file:f})},true);
 document.addEventListener('dragover',e=>{const box=e.target.closest?.('.rbox');if(!box)return;e.preventDefault();e.stopPropagation();box.classList.add('drop')},true);
 document.addEventListener('dragleave',e=>{const box=e.target.closest?.('.rbox');if(box)box.classList.remove('drop')},true);
-document.addEventListener('drop',async e=>{const box=e.target.closest?.('.rbox');if(!box)return;e.preventDefault();e.stopPropagation();box.classList.remove('drop');for(const f of imgFiles(e.dataTransfer.files))await rStage(box,{data:await asData(f)})},true);
+document.addEventListener('drop',async e=>{const box=e.target.closest?.('.rbox');if(!box)return;e.preventDefault();e.stopPropagation();box.classList.remove('drop');for(const f of imgFiles(e.dataTransfer.files))await rStage(box,{file:f})},true);
 // —— 贴图、拖图进卡片 ——
-async function addImages(id,files){for(const f of files){const url=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});
-  const r=await post('/api/upload',{id,data:url});if(!r.ok)say('没放上：'+r.error,1)}load(true)}
+async function addImages(id,files){const urls=files.map(f=>URL.createObjectURL(f));(UPI[id]=UPI[id]||[]).push(...urls);cardImgs(id);
+  for(const [i,f] of files.entries()){let r;try{r=await post('/api/upload',{id,data:await shrink(f)})}catch(e){r={ok:false,error:String(e)}}
+    UPI[id]=(UPI[id]||[]).filter(u=>u!==urls[i]);if(r.ok){const m=mk(id);if(m&&!m.frame)m.frame=r.name;else if(m)(m.imgs=m.imgs||[]).push(r.name)}else say('没放上：'+r.error,1);cardImgs(id);setTimeout(()=>URL.revokeObjectURL(urls[i]),5000)}
+  load(true)}
 document.addEventListener('paste',e=>{const files=[...e.clipboardData.items].filter(i=>i.type.startsWith('image/')).map(i=>i.getAsFile());if(!files.length||cur!=='审核线')return;e.preventDefault();
   const m=active!=null&&mk(active);if(!m||!isCur(m))return say('先点一下这一轮的一张意见卡（或选字点“＋ 提意见”），再粘贴图片',1);addImages(m.id,files)});
 $('ops').addEventListener('dragover',e=>{if(e.target.closest('.op:not(.old)'))e.preventDefault()});
@@ -1054,7 +1156,7 @@ function setCol(c,quiet){c=MERGE[c]||c;if(!c||!document.querySelector(`.pane[dat
   if(c==='审核线'&&D){handles();lastClause='';playing(true)}
   if(c!=='审核线'&&navOpen)navPop(false)
   if(c!=='写稿')$('wselbtn').style.display='none';else if(D){wPaint();wLay()}
-  if(c==='文案'&&D)koubo()}
+  if(c==='文案'&&D)koubo();nArb()}
 const ucol=c=>(BD.ucols||{})[c]||{state:'',off:false,counts:{}};
 const scol=c=>(BD.send?.cols||{})[c]||{unsent:0,sent:0,doing:0};
 // 审核线栏连带导航文字（并进来的）：这一栏要一起算的数据栏目（导航文字有章节、有卡片或改过字时才算）
@@ -1074,13 +1176,24 @@ function jumpTo(kind){const want=kind==='ai'?['AI 在改']:['待你看','待发�
   if(STAGE_COLS.includes(c)){const it=BD.items.find(x=>x.column===c&&want.includes(x.ustate));if(it)STAGE[c]=it.id}
   setCol(c);if(c==='文案'&&listenItems().some(x=>want.includes(x.ustate)))listenOpen(true);setTimeout(()=>{const el=document.querySelector(want.map(w=>`.pane.on .item.u-${UST[w]},.pane.on .op.u-${UST[w]},.pane.on .wn.u-${UST[w]}`).join(','));
     if(el){el.scrollIntoView({block:'center',behavior:'smooth'});if(el.classList.contains('op')){setActive(+el.dataset.c);showMark(+el.dataset.c)}}},60)}
+// 点栏目上的数字（2026-12-02 整体改版：顶栏“待审阅 N”合计去掉，用它代替）：切到这一栏并跳到第一处待审阅／待提交
+function jumpCol(c){const want=['待你看','待发送'];if(STAGE_COLS.includes(c)){const it=BD.items.find(x=>x.column===c&&want.includes(x.ustate));if(it)STAGE[c]=it.id}
+  setCol(c);if(STAGE_COLS.includes(c))renderBoard();if(c==='审核线'){const m=D.markers.find(m=>isCur(m)&&want.includes(m.ustate));if(m){OTAB=grp(m);renderOps()}}
+  if(c==='文案'&&listenItems().some(x=>want.includes(x.ustate)))listenOpen(true);
+  setTimeout(()=>{const el=document.querySelector(want.map(w=>`.pane.on .item.u-${UST[w]},.pane.on .op.u-${UST[w]},.pane.on .wn.u-${UST[w]}`).join(','));
+    if(el){el.scrollIntoView({block:'center',behavior:'smooth'});if(el.classList.contains('op')){setActive(+el.dataset.c);showMark(+el.dataset.c)}}},60)}
 // —— 口播精剪的“要你听”（原“配音试听”栏，2026-11-26 并进来）：AI 发来要用户听一下再拍板的（机器配音占位、气口或修音新旧对比） ——
 function listenItems(){return BD?BD.items.filter(x=>x.column===LISTEN):[]}
 function listenBtn(){const b=$('listenBtn');if(!b||!BD)return;const its=listenItems(),need=its.filter(x=>['待你看','待发送'].includes(x.ustate)).length;
   b.hidden=!(cur==='文案'&&its.length);b.innerHTML=`<i class="sdot"></i>要你听 ${need||its.length}`;b.classList.toggle('quiet',!need);
-  const n=scol(LISTEN).unsent,sb=$('listenSend');sb.hidden=!n;sb.textContent=`提交 AI（${n}）`;if(b.hidden&&!$('listen').hidden)$('listen').hidden=true}
-function listenOpen(on){const p=$('listen');if(on===undefined)on=p.hidden;p.hidden=!on;if(!on)return;const r=$('listenBtn').getBoundingClientRect(),w=Math.min(760,innerWidth-32);
-  p.style.width=w+'px';p.style.top=(r.bottom+8)+'px';p.style.left=Math.max(16,Math.min(innerWidth-w-16,r.right-w))+'px'}
+  const n=scol(LISTEN).unsent,sb=$('listenSend');sb.hidden=!n;sb.textContent=`提交 AI（${n}）`;if(b.hidden&&!$('listen').hidden)$('listen').hidden=true;listenMirror()}
+function listenMirror(){const d=KB.frame?.contentDocument,act=d?.querySelector('.actions'),b=$('listenBtn');if(!act||!b)return;let m=d.getElementById('tcListen');
+  if(!m){m=d.createElement('button');m.id='tcListen';m.className='btn';m.style.cssText='color:var(--s-wait-t);background:var(--s-wait-bg);box-shadow:none;font-weight:600';m.onclick=()=>listenOpen();act.prepend(m)}
+  m.hidden=b.hidden;if(m.textContent!==b.textContent)m.textContent=b.textContent;
+  const hp=[...d.querySelectorAll('details.pop')].find(x=>x.querySelector('summary')?.textContent.trim()==='帮助');if(hp)hp.style.display='none'}   // 剪辑器自己的“帮助”并进顶栏“?”（2026-12-02）
+function listenOpen(on){const p=$('listen');if(on===undefined)on=p.hidden;p.hidden=!on;if(!on)return;let r=$('listenBtn').getBoundingClientRect();const w=Math.min(760,innerWidth-32);
+  if(!r.width){const m=KB.frame?.contentDocument?.getElementById('tcListen'),f=KB.frame?.getBoundingClientRect();if(m&&f){const q=m.getBoundingClientRect();r={left:f.left+q.left,right:f.left+q.right,bottom:f.top+q.bottom}}}
+  p.style.width=w+'px';p.style.top=(r.bottom+8)+'px';p.style.left=Math.max(16,Math.min(innerWidth-w-16,r.left-24))+'px'}
 $('listenBtn').onclick=()=>listenOpen();$('listenSend').onclick=()=>sendNow(LISTEN);
 $('tTurn').onclick=()=>jumpTo('turn');$('tAi').onclick=()=>jumpTo('ai');
 // 顶栏：回首页、AI 在不在等（2026-11-24 首页）
@@ -1091,8 +1204,8 @@ if(!EMB&&/AppleWebKit/.test(navigator.userAgent)&&!/Safari\//.test(navigator.use
 const AIDOT={'在线':'ok','处理中':'ai','未装':'off','未登录':'off','出错':'err'};
 function setUrl(){return '/settings?back='+encodeURIComponent(location.pathname+location.search+location.hash)}
 function aiShow(){$('goHome').hidden=!(EMB||HOMEQ||D?.home);const a=D?.ai||{},c=D?.wait_cmd||{},st=a.state||'未装';
-  $('aidot').className='dvdot '+(AIDOT[st]||'off');$('aiword').textContent=`${a.name||'AI'} · ${st==='在线'&&a.waiter?'在线（对话）':st}`;$('aiword').parentNode.title=$('aiword').textContent+'：点开看详情、换 AI';
-  aiAct();if(!$('aipop').open)aiPick()}
+  $('aidot').className='dvdot '+(AIDOT[st]||'off');$('aiword').textContent=`${a.name||'AI'} · ${st==='在线'&&a.waiter?'在线（对话）':st}`;
+  aiAct();stShow();if(!$('aipop').open)aiPick();else $('aiwork').innerHTML=aiWorkHtml()}
 // 点右上角 AI 状态：直接列出这台 Mac 上的 AI，点一下就换（2026-11-26 用户：“我一点就能自动切换到那个 AI”）；模型、豆包、蚁小二在设置页
 async function aiPick(){const r=await api('/api/settings').catch(()=>null),box=$('aibody');if(!box)return;const a=D?.ai||{};
   if(!r||!r.engines){box.innerHTML='<h3>AI</h3><p class="muted">读不到 AI 设置，稍后再试。</p>';return}
@@ -1103,21 +1216,70 @@ async function aiPick(){const r=await api('/api/settings').catch(()=>null),box=$
   box.querySelectorAll('[data-login]').forEach(x=>x.onclick=async ev=>{ev.stopPropagation();x.disabled=true;const j=await post('/api/settings/login',{engine:x.dataset.login});x.disabled=false;
     say(j&&j.ok?(j.opened?'已经在“终端”里打开登录：按提示用你自己的账号登录，登录完回来就能用':'没能自动打开终端：请在“终端”里运行 '+j.cmd):(j?.error||'没能打开登录'),!(j&&j.ok))});
   $('goSet').onclick=()=>{flushSaves();location.href=setUrl()}}
-$('aipop').addEventListener('toggle',()=>{if($('aipop').open)aiPick()});
+$('aipop').addEventListener('toggle',()=>{if($('aipop').open){aiPick();$('aiwork').innerHTML=aiWorkHtml()}});
+// 全局“AI 在做什么”（2026-12-02 用户：“最好有个地方能看整个 AI 在工作的状态，而且无论是这 6 栏里哪个部分，它都能看见……干完了还是没干完，还是卡在那儿……我一点就能找到它这个位置”）：
+// 提交 AI 的这一批、对话、每个子任务（在做／做完／卡住／出错、做到哪一步），以及“等你确认”的（AI 问你的、子任务做好等你看的）；点一条跳过去
+const AWLIVE=['排队','在做','等达芬奇','等渲染'];
+function aiWork(){const rows=[],wait=[];if(!D)return {rows,wait,doing:0};const a=D.ai||{},r=a.run,ago=t=>t?Math.max(0,(Date.now()-Date.parse(String(t).replace(' ','T')))/60000):1e9;
+  if(r&&r.n&&(r.state==='处理中'||ago(r.ended)<30)){const st=r.state==='处理中'?'在做':r.state==='完成'?((r.left||[]).length?'没做完':'做完'):r.state;
+    rows.push({k:'col',t:`提交 AI：${(r.columns||[]).map(c=>nm(MERGE[c]||c)).join('、')||'这一批'}`,st,col:MERGE[(r.columns||[])[0]]||(r.columns||[])[0]||'',
+      step:r.state==='处理中'?((r.steps||[]).filter(x=>x.text).at(-1)?.text||'正在启动…'):r.state==='完成'?(r.summary||'')+((r.left||[]).length?`（还有 ${r.left.length} 件没处理，已退回待提交）`:''):(r.error||'')})}
+  const cl=D.chat_live||{};if(cl.busy)rows.push({k:'chat',t:'对话（⌘K）',st:'在做',step:cl.step||''});
+  for(const t of D.tasks||[]){if(t.state==='等你看')continue;if(!(AWLIVE.includes(t.state)||['出错','已中断'].includes(t.state)||ago(t.ended)<30))continue;
+    rows.push({k:'task',id:t.id,t:`子任务「${t.title}」`,st:t.state,step:AWLIVE.includes(t.state)?(t.step||'')+(t.secs?` · ${Math.round(t.secs/60)} 分钟`:''):(t.summary||t.error||'')})}
+  if(BD)for(const c of shownCols()){const n=gcols(c).reduce((a,k)=>a+(scol(k).stale||0),0);if(n)rows.push({k:'col',col:c,t:`${nm(c)}：提交 AI 后 ${n} 项长时间没回`,st:'卡住',step:'点进去可以“再次提醒”或“撤回”'})}
+  for(const m of D.markers||[])if(isCur(m)&&m.status==='问你'&&m.ustate==='待你看')wait.push({k:'mark',id:m.id,t:`审片 #${NO[m.id]||m.id}：AI 问你`,step:m.reply||''});
+  for(const it of BD?.items||[])if(it.ustate==='待你看'&&(it.opts||[]).length){const c=MERGE[it.column]||it.column;wait.push({k:'item',id:it.id,col:c,t:`${nm(c)}：${it.versions.at(-1).title} · AI 问你`})}
+  for(const n of BD?.writing?.notes||[])if(n.status==='问你'&&n.ustate==='待你看')wait.push({k:'col',col:'写稿',t:'文稿：AI 问你',step:n.text||''});
+  for(const t of D.tasks||[])if(t.state==='等你看')wait.push({k:'task',id:t.id,t:`「${t.title}」做好了，等你看`,step:t.summary||''});
+  return {rows,wait,doing:rows.filter(x=>AWLIVE.includes(x.st)).length}}
+const AWST={'在做':'ai','排队':'off','等达芬奇':'ai','等渲染':'ai','做完':'ok','出错':'err','已中断':'err','已停止':'off','卡住':'todo','没做完':'todo','等你':'wait'};
+function aiWorkHtml(){const W=aiWork();
+  const row=x=>`<button class="aw" data-aw="${x.k}" data-id="${esc(x.id??'')}" data-col="${esc(x.col||'')}"><span class="st st-${AWST[x.st]||'wait'}">${esc(x.st)}</span><span class="aw-t"><b>${esc(x.t)}</b>${x.step?`<small title="${esc(x.step)}">${esc(x.step)}</small>`:''}</span><span class="aw-go">›</span></button>`;
+  return `<h3 class="sth">AI 在做什么</h3>${W.rows.length?W.rows.map(row).join(''):'<p class="muted aw-none">现在没有在做的事。</p>'}${W.wait.length?`<h3 class="sth">等你确认 ${W.wait.length}</h3>${W.wait.map(x=>row({...x,st:'等你'})).join('')}`:''}`}
+function stShow(){const w=$('stword');if(!w||!D)return;const a=D.ai||{},st=a.state||'未装',W=aiWork(),dbad=!D.lite&&/\berr\b/.test($('dvdot').className),p=[];
+  if(W.doing)p.push(`AI 在做 ${W.doing} 件`);if(W.wait.length)p.push(`等你 ${W.wait.length}`);
+  const t=p.join(' · ')||(st!=='在线'?`${a.name||'AI'} · ${st}`:dbad?$('dvword').textContent:D.lite?`${a.name||'AI'} · 在线`:'都已连上');
+  if(w.textContent!==t)w.textContent=t;$('aidot').className='dvdot '+(W.doing?'ai':(AIDOT[st]||'off'));
+  w.parentNode.title=`${a.name||'AI'} · ${st}${D.lite?'':'；'+($('dvword').textContent||'达芬奇')}：点开看 AI 在做什么、等你确认的、换 AI、达芬奇`}
+let DFT=0;
+function doneFlash(r){const d=$('stdone');d.textContent=r.state==='完成'?((r.left||[]).length?'没做完 ›':'做完了 ›'):r.state==='出错'?'出错了 ›':'停下了 ›';d.className='stdone '+(r.state==='完成'&&!(r.left||[]).length?'ok':'err');d.hidden=false;clearTimeout(DFT);DFT=setTimeout(()=>d.hidden=true,5000)}
+$('aiwork').addEventListener('click',e=>{const b=e.target.closest('[data-aw]');if(!b)return;const k=b.dataset.aw,id=b.dataset.id,c=b.dataset.col;$('aipop').open=false;
+  if(k==='chat'){window.tcChat&&window.tcChat.open();return}
+  if(k==='task'){openTask(id);return}
+  if(k==='mark'){setCol('审核线');OTAB='等你看';renderOps();setActive(+id);showCard(+id);showMark(+id);return}
+  if(k==='item'){if(STAGE_COLS.includes(c))STAGE[c]=id;setCol(c);renderBoard();setTimeout(()=>document.querySelector(`.pane.on .item[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block:'center',behavior:'smooth'}),60);return}
+  if(c)jumpCol(c)});
+// 悬浮框（2026-12-02 用户：“我都展开了，这个悬浮还在这悬浮吗？”“应该小的，应该可以在这里随意地来回移动”）：⌘K 对话栏开着就不显示（同样的进度对话栏里有）；
+// 按住标题那一行拖到哪就停在哪（记住位置，换窗口大小自动收回屏内）；双击标题回到右下角
+const AIPOS_K='aiact:pos';
+function aiPlace(){const box=$('aiact');let p=null;try{p=JSON.parse(localStorage.getItem(AIPOS_K)||'null')}catch(e){}
+  if(!p){Object.assign(box.style,{left:'',top:'',right:'',bottom:''});return false}
+  const w=box.offsetWidth||280,h=box.offsetHeight||48;
+  Object.assign(box.style,{left:Math.max(8,Math.min(innerWidth-w-8,p.x))+'px',top:Math.max(8,Math.min(innerHeight-h-8,p.y))+'px',right:'auto',bottom:'auto'});return true}
+$('aiact').addEventListener('pointerdown',e=>{const box=$('aiact');if(e.button!==0||!e.target.closest('.ah')||e.target.closest('button'))return;e.preventDefault();
+  const r=box.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;box.classList.add('drag');
+  const mv=ev=>{const p={x:ev.clientX-dx,y:ev.clientY-dy};try{localStorage.setItem(AIPOS_K,JSON.stringify(p))}catch(_){}
+    if(!aiPlace())Object.assign(box.style,{left:p.x+'px',top:p.y+'px',right:'auto',bottom:'auto'})};
+  const up=()=>{box.classList.remove('drag');removeEventListener('pointermove',mv);removeEventListener('pointerup',up);document.documentElement.style.setProperty('--aiact-h','0px')};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up)});
+$('aiact').addEventListener('dblclick',e=>{if(!e.target.closest('.ah')||e.target.closest('button'))return;try{localStorage.removeItem(AIPOS_K)}catch(_){}aiAct()});
+addEventListener('resize',()=>{if(!$('aiact').hidden)aiPlace()});
+let CHATON=false;new MutationObserver(()=>{const on=document.body.classList.contains('tc-chat-on');if(on!==CHATON){CHATON=on;aiAct()}}).observe(document.body,{attributes:true,attributeFilter:['class']});   // 对话栏开关：重新算底部留白
 // “AI 正在做什么”：处理中一直显示；做完、出错、停止后显示到用户点“×”（记住看过第几次）
-let AIDONE=null,AIDONET=0,AIRUN=null;
+let AIDONE=null,AIDONET=0,AIRUN=null,AIWAS=null;
 function aiAct(){const box=$('aiact'),a=D?.ai||{},r=a.run;document.documentElement.style.setProperty('--aiact-h','0px');if(!r||!r.n){box.hidden=true;return}
   let seen=0;try{seen=+localStorage.getItem('aiact:'+location.pathname)||0}catch(e){}
-  const on=r.state==='处理中';if(!on&&seen>=r.n){box.hidden=true;return}
+  const on=r.state==='处理中';if(!on){box.hidden=true;if(AIWAS===r.n&&AIDONE!==r.n){AIDONE=r.n;doneFlash(r)}return}AIWAS=r.n;   // 2026-12-02 整体改版：小卡只在 AI 干活时出现；做完不留在右下角，状态按钮旁说一句、详细在状态浮层和对话栏里
   const title={'处理中':`AI 正在做什么 · ${r.name||''}`,'完成':`${r.name||'AI'} 处理完了`,'出错':`${r.name||'AI'} 出错了`,'已停止':'已停止','已中断':'上次处理被中断了'}[r.state]||r.state;
   const steps=(r.steps||[]).slice(-8).map(x=>`<li class="${x.kind==='say'?'say':''}"><i>${esc((x.at||'').slice(11,16))}</i><span>${esc(x.text)}</span></li>`).join('');
   const foot=on?'<span class="w">处理完会自动回到对应的栏目</span><button class="btn" id="aiStop">停止</button>':
     `<span class="w${r.state==='完成'?'':' bad'}">${esc(r.state==='完成'?(r.summary||'')+((r.left||[]).length?`（还有 ${r.left.length} 件没处理，已退回待提交）`:''):r.error||'没处理完的已退回“待提交”')}</span>`;
   box.hidden=false;box.innerHTML=`<div class="ah"><i class="dvdot ${on?'ai':r.state==='完成'?'ok':'err'}"></i><b>${esc(title)}</b><button class="link" id="aiMin">${box.classList.contains('min')?'展开':'收起'}</button>${on?'':'<button class="link" id="aiX" title="关掉">×</button>'}</div><ol>${steps||'<li><span>正在启动…</span></li>'}</ol><div class="af">${foot}</div>`;
-  const ol=box.querySelector('ol');ol.scrollTop=ol.scrollHeight;
+  const ol=box.querySelector('ol');ol.scrollTop=ol.scrollHeight;const moved=aiPlace();
   if(!on&&AIDONE!==r.n){AIDONE=r.n;clearTimeout(AIDONET);AIDONET=setTimeout(()=>{if(!box.matches(':hover')){box.classList.add('min');aiAct()}},10000)}   // 处理完：10 秒后自己收成一行（鼠标正放在上面就不收），不一直占着右下角
   if(on&&AIDONE!==null&&box.classList.contains('min')&&AIRUN!==r.n)box.classList.remove('min');AIRUN=r.n;
-  document.documentElement.style.setProperty('--aiact-h',(box.offsetHeight+24)+'px');
+  if(!moved&&!document.body.classList.contains('tc-chat-on'))document.documentElement.style.setProperty('--aiact-h',(box.offsetHeight+24)+'px');
   $('aiMin').onclick=()=>{box.classList.toggle('min');aiAct()};
   if($('aiX'))$('aiX').onclick=()=>{try{localStorage.setItem('aiact:'+location.pathname,String(r.n))}catch(e){}box.hidden=true};
   if($('aiStop'))$('aiStop').onclick=async e=>{e.target.disabled=true;e.target.textContent='正在停…';const j=await post('/api/ai/stop',{});if(j&&j.ok===false)say(j.error||'没停下来',true);else say('已停止：没处理完的已退回“待提交”');load(true)}}
@@ -1125,16 +1287,16 @@ function renderBoard(){BD=D.board;if(!BD)return;
   $('filmname').textContent=BD.name||D.title;$('filmname').title=BD.name||D.title;
   const tt=BD.totals||{};$('tTurn').innerHTML=`待审阅 <b>${tt['轮到你']||0}</b>`;$('tAi').innerHTML=`${online()?'AI 处理中':'等 AI 上线'} <b>${tt['AI 在改']||0}</b>`;
   $('tTurn').classList.toggle('on-turn',!!tt['轮到你']);$('tAi').classList.toggle('on-ai',!!tt['AI 在改']);
-  $('dvpop').hidden=!!D.lite;liteNotes();aiShow();
+  $('dvpart').hidden=$('dvdot').hidden=!!D.lite;liteNotes();aiShow();
   if(!$('cols').classList.contains('sorting'))$('cols').innerHTML=shownCols().map(c=>{const u=mcol(c),s=u.state,n=s&&s!=='已定'?(u.counts[s]||''):'',w=u.off?'未开始':s?(s==='已定'?'✓ 已定稿':`${SN[s]} ${n}`):'';
-    return `<button data-col="${esc(c)}" class="${c===cur?'on':''}${u.off?' off':''} u-${UST[s]||'none'}" title="${esc((LABEL[c]||c)+(w?'：'+w:''))}"><span class="cn">${esc(LABEL[c]||c)}</span><span class="cs">${s?'<i class="sdot"></i>':''}<b class="cnum">${s==='已定'?'✓':n}</b><span class="cw">${esc(w)}</span></span></button>`}).join('');
+    return `<button data-col="${esc(c)}" class="${c===cur?'on':''}${u.off?' off':''} u-${UST[s]||'none'}" title="${esc((LABEL[c]||c)+(w?'：'+w:'')+(s&&s!=='已定'&&!u.off?'（点数字跳到第一处）':''))}"><span class="cn">${esc(LABEL[c]||c)}</span><span class="cs">${s?'<i class="sdot"></i>':''}<b class="cnum">${s==='已定'?'✓':n}</b><span class="cw">${esc(w)}</span></span></button>`}).join('');
   document.querySelectorAll('.pane').forEach(p=>{const c=p.dataset.col;p.classList.toggle('off',!!(BD.ucols&&mcol(c).off))});
   for(const box of document.querySelectorAll('[data-items]')){const c=box.dataset.items;
     if(c==='封面'&&coverView==='wall'){box.innerHTML=wallHtml();continue}
     const its=BD.items.filter(x=>x.column===c),ed=c==='文案'||c==='导航文字'||c==='上传文案',rank={'待你看':0,'待发送':1,'AI 在改':2,'已定':3};
     const sorted=its.map((x,k)=>[rank[x.ustate]??1,k,x]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
     if(STAGE_COLS.includes(c)&&sorted.length){const cur=sorted.find(x=>x.id===STAGE[c])||sorted[0];STAGE[c]=cur.id;const ov=box.querySelector('.vo-v');box.innerHTML=itemHtml(cur)+stripHtml(c,sorted,cur.id);
-      const nv=box.querySelector('.vo-v');if(ov&&nv&&ov.dataset.k===nv.dataset.k&&!ov.paused)nv.replaceWith(ov);continue}
+      const nv=box.querySelector('.vo-v');if(ov&&nv&&ov.dataset.k===nv.dataset.k){nv.replaceWith(ov);const bt=box.querySelector('.vo-play');if(bt)bt.textContent=ov.paused?'▶ 带口播播放':'❚❚ 暂停';if(ov.paused)setTimeout(voTick,0)}continue}   // 同一段视频留着原来那个（暂停了也留：不然一重画就回到开头）
     box.innerHTML=sorted.length?sorted.map(itemHtml).join(''):(ed?'':startHtml(c)||emptyHtml('未开始','AI 进行到这一步时，会把待审阅的内容发到这里。'))}
   scriptEditor();writingEditor();uploadEditor();koubo();shownCols().forEach(c=>{renderMain(c);sumText(c)});tbMain();cmpBar();renderOps();   // 意见区里的“导航标签”卡片跟着项的数据重画
   document.querySelectorAll('.pane.on textarea.ed:not(.big)').forEach(fit);
@@ -1148,7 +1310,7 @@ function pubHtml(){const P=BD.publish;if(!P)return '';const s=P.settings,r=P.req
 <div class="pub-when" role="radiogroup" aria-label="什么时候发"><label><input type="radio" name="pubmode" value="draft"${sch?'':' checked'}> 只存草稿（在蚁小二中手动发布）</label>
 <label><input type="radio" name="pubmode" value="schedule"${sch?' checked':''}> 定时发布</label><input type="datetime-local" id="pubtime" value="${esc((s.time||'').replace(' ','T'))}"${sch?'':' disabled'} aria-label="定时发布的日期和时间"></div>
 <h3>发布说明<span class="st2">不填写则发布到该 IP 配置的全部平台</span></h3><textarea id="pubnote" class="ed" rows="2" placeholder="例如：本次只发抖音和小红书；小红书标题精简；B 站分区选家居">${esc(s.note)}</textarea>${st}
-${P.gate.ok?'':`<p class="pub-st warn">还不能存：${esc(P.gate.why)}</p>`}</div>`}
+</div>`}
 async function pubCancel(){if(!confirm('撤回这次存草稿请求？\n若 AI 已开始上传，蚁小二里可能已有部分草稿，请到客户端核对。'))return;
   const r=await post('/api/publish/cancel',{});if(!r.ok)return say(r.status===404?'当前服务版本不支持撤回，请在对话里告诉 AI 取消':'未能撤回：'+r.error,1);say('已撤回，可修改设置后重新提交');load(true)}
 async function cancelSend(col){if(!confirm(`撤回“${nm(col)}”已提交 AI 的内容？撤回后可修改，再重新提交。`))return;const bad=[];
@@ -1199,7 +1361,7 @@ function tbMain(){listenBtn();const b=$('tbmain');if(!b||!BD)return;const kb=cur
 function kbSave(){const b=$('tbmain'),d=KB.frame?.contentDocument,sb=d?.getElementById('saveResolve');if(!b||cur!=='文案')return;
   if(d?.documentElement)d.documentElement.classList.add('in-shenpian');
   const dis=!sb||sb.disabled,txt=sb?.textContent||'保存到达芬奇',h=`<button class="btn mainbtn${dis?'':' primary'}" id="kbsave"${dis?' disabled':''}>${esc(txt)}</button>`;if(b.innerHTML!==h)b.innerHTML=h}
-setInterval(()=>{if(cur==='文案'&&D?.koubo?.ready)kbSave()},400);
+setInterval(()=>{if(cur==='文案'&&D?.koubo?.ready){kbSave();listenMirror()}},400);
 document.addEventListener('click',e=>{if(e.target.closest('#kbsave'))KB.frame?.contentDocument?.getElementById('saveResolve')?.click()});
 function renderMain(c){const boxes=document.querySelectorAll(`[data-main="${c}"]`);if(!boxes.length||!BD)return;const x={...mainInfo(c)};if(BUSY.has('main:'+c)){x.dis=true;x.busy=true;x.alt=null}const stl=gcols(c).reduce((a,k)=>a+(scol(k).stale||0),0);if(stl&&c!=='上传文案')x.why=`有 ${stl} 项提交 AI 后长时间未回复：可“再次提醒”或“撤回”`;const _=0,n=msend(c),away=(n.sent||n.doing)&&!BD.send?.listening;
   const h=`<span class="why">${esc(fix(x.why||''))}${away?(x.why?'<br>':'')+hint()+(n.sent?' <button class="link recall">再次提醒</button>':''):''}${stl&&!away&&c!=='上传文案'?' <button class="link recall">再次提醒</button>':''}${(n.sent||n.doing)&&c!=='上传文案'?' <button class="link cancelsend" title="撤回已提交 AI 的内容">撤回</button>':''}</span>${x.done?'<button class="link undo" title="撤回定稿">取消</button>':''}${x.alt?`<button class="btn mainbtn" data-act="${x.alt.act}">${esc(x.alt.label)}</button>`:''}<button class="btn mainbtn${x.done?' done':x.busy?' primary busy':x.dis?'':' primary'}" data-act="${x.act||''}"${x.dis?' disabled':''}${x.done?' tabindex="-1"':''}>${esc(x.busy?'处理中…':x.label)}</button>`;
@@ -1262,7 +1424,7 @@ function phLine(){const el=$('phline');if(!el)return;const ps=(D&&D.placeholders
 document.addEventListener('click',e=>{if(PHOPEN&&!e.target.closest('.ph-line')){PHOPEN=false;phLine()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&PHOPEN){PHOPEN=false;phLine()}});
 document.addEventListener('click',e=>{if(e.target.closest('#wkask')&&window.tcChat)window.tcChat.open()});   // 定稿后 AI 的回话里带着问题：以前只是一句话，没处回（2026-11-29 QA走查）
-document.addEventListener('click',e=>{if(e.target.closest('[data-dverr]')){const d=$('dvpop');if(d)d.open=true}});
+document.addEventListener('click',e=>{if(e.target.closest('[data-dverr]'))$('aipop').open=true});
 document.addEventListener('click',e=>{if(e.target.closest('.ph-sum')){PHOPEN=!PHOPEN;phLine()}});
 function lookHtml(s){return s?`<details class="look"><summary title="点开看全文">${esc(s)}</summary></details>`:''}
 function itemState(it){const ver=it.versions.at(-1),k=it.events.map(e=>e.type==='publish'&&e.v===ver.v).lastIndexOf(true),after=it.events.slice(k+1),
@@ -1293,16 +1455,30 @@ document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||typin
 // 服务按这一项的镜头从成片（B肉＋A肉）切出那一段，给每个字的时间和卡点（图上写的“第 N 秒”）；放的时候字一个个亮，卡点条上看画面变化落在哪个字
 const VO={},VOING={};
 function voFetch(id){if(VOING[id])return;VOING[id]=1;api('/api/animclip?id='+encodeURIComponent(id)).then(r=>{VO[id]=r;renderBoard()}).catch(e=>{VO[id]={ok:false,error:'连不上审片台服务'};renderBoard()})}
-function voHtml(it){const c=VO[it.id];if(!c){voFetch(it.id);return '<div class="vo"><p class="muted">正在从成片里切这一段（带口播）…</p></div>'}
+function voHtml(it,o){const c=VO[it.id];if(!c){voFetch(it.id);return '<div class="vo"><p class="muted">正在从成片里切这一段（带口播）…</p></div>'}
   if(!c.ok)return `<div class="vo"><p class="muted">带口播播放：${esc(c.error)}</p></div>`;
   if(!c.video)return `<div class="vo"><p class="muted">带口播播放：${esc(c.why||'还没出成片')}</p></div>`;
   const span=Math.max(.1,c.b-c.a),pct=t=>Math.max(0,Math.min(100,(t-c.a)/span*100)).toFixed(2);
-  return `<div class="vo" data-vo="${esc(it.id)}" data-a="${c.a}" data-b="${c.b}"><video class="vo-v" data-k="${esc(c.video)}" src="/审片台/${c.video.split('/').map(encodeURIComponent).join('/')}" preload="auto" playsinline></video>
-<div class="vo-side"><div class="vo-h">这一段口播 · 成片 ${mmss(c.a)}–${mmss(c.b)}${c.older?'<span class="vo-old">成片还是这一版之前出的，AI 出片后自动换</span>':''}</div>
+  return `<div class="vo vo2" data-vo="${esc(it.id)}" data-a="${c.a}" data-b="${c.b}"><video class="vo-v" data-k="${esc(c.video)}" src="/审片台/${c.video.split('/').map(encodeURIComponent).join('/')}" preload="auto" playsinline></video><div class="vo-frames">${o||''}</div>
+<div class="vo-side"><div class="vo-h">这一段口播 · 成片 ${mmss(c.a)}–${mmss(c.b)}${c.voice?' · 声音：'+esc(c.voice):''}${c.older?'<span class="vo-old">成片还是这一版之前出的，AI 出片后自动换</span>':''}</div>
 <div class="vo-txt">${c.chars.map(([ch,t0,t1])=>`<span data-t0="${t0}" data-t1="${t1}">${esc(ch)}</span>`).join('')||'<span class="muted">这一段没有口播</span>'}</div>
 <div class="vo-bar"><i class="vo-pg"></i>${c.beats.map(t=>`<b class="vo-beat" style="left:${pct(t)}%" title="卡点 ${mmss(t)}"></b>`).join('')}</div>
 <div class="vo-beats">${c.beats.map(t=>`<span>${mmss(t)}</span>`).join('') }</div>
 <div class="vo-ctl"><button class="btn primary vo-play">▶ 带口播播放</button><button class="btn vo-back">⏮ 从头</button><span class="muted">空格也行；点字跳到那里</span></div></div></div>`}
+// 审片意见 ↔ 动画样张互相跳（2026-12-02 用户：“应该有个按钮，一点就能跳过去，然后还能反过来到这一块”）：
+// 样张的回话/说明里写了“审核线#N”就按它对；没写就按时间对（意见的时间段和样张图上标的“第 N 秒”重叠）
+function animSecs(it){return (it.versions.at(-1).files||[]).map(f=>+((f.label||'').match(/第\s*([\d.]+)\s*秒/)||[])[1]).filter(x=>!isNaN(x))}
+function animOf(m){if(!BD)return [];const its=BD.items.filter(it=>it.column==='动画'&&it.versions.at(-1).anim&&!it['撤回']),said=[],near=[];
+  for(const it of its){const txt=it.events.filter(e=>e.type==='reply').map(e=>e.text).join(' ')+' '+(it.versions.at(-1).look||''),ns=[...txt.matchAll(/审核线\s*#(\d+)/g)].map(x=>+x[1]);
+    if(ns.length){if(ns.includes(m.id))said.push(it);continue}const s=animSecs(it);if(!s.length)continue;
+    const d=Math.max(0,Math.min(...s)-(m.t_end??m.t),m.t-Math.max(...s));if(d<=1.5)near.push([d,it])}   // 按时间：离得最近的那一个（夹在两段中间、一样近就都给）
+  const best=Math.min(...near.map(x=>x[0]));return said.concat(near.filter(x=>x[0]===best).map(x=>x[1]))}
+function markOf(it){return (D?.markers||[]).filter(m=>isCur(m)&&animOf(m).includes(it))}
+function goLinks(m){const a=animOf(m);return a.length?`<div class="golinks">${a.map(it=>`<button class="btn sm golink" data-go="${esc(it.id)}">去动画栏看：${esc(it.versions.at(-1).title)} →</button>`).join('')}</div>`:''}
+function backLinks(it){const ms=markOf(it);return ms.length?`<div class="golinks">${ms.map(m=>`<button class="btn sm goback" data-back="${m.id}">← 回到审片意见 #${NO[m.id]||m.id}（${mmss(m.t)}）</button>`).join('')}</div>`:''}
+document.addEventListener('click',e=>{const g=e.target.closest?.('.golink,.goback');if(!g)return;
+  if(g.dataset.go){STAGE['动画']=g.dataset.go;setCol('动画');renderBoard();document.querySelector('.pane.on [data-items="动画"]')?.scrollIntoView({block:'start'});return}
+  const id=+g.dataset.back;setCol('审核线');setActive(id);showCard(id);showMark(id)});
 function voTick(){const v=document.querySelector('.pane.on .vo-v');if(!v){VOT=0;return}const box=v.closest('.vo'),a=+box.dataset.a,b=+box.dataset.b,t=a+v.currentTime;
   box.querySelectorAll('.vo-txt span[data-t0]').forEach(s=>{const t0=+s.dataset.t0,t1=+s.dataset.t1;s.className=t>=t1?'said':t>=t0?'now':''});
   const pg=box.querySelector('.vo-pg');if(pg)pg.style.width=Math.min(100,(t-a)/Math.max(.1,b-a)*100)+'%';
@@ -1310,11 +1486,16 @@ function voTick(){const v=document.querySelector('.pane.on .vo-v');if(!v){VOT=0;
   VOT=v.paused?0:requestAnimationFrame(voTick)}
 let VOT=0;
 function voToggle(){const v=document.querySelector('.pane.on .vo-v');if(!v)return false;if(v.paused){if(v.ended)v.currentTime=0;v.play().catch(()=>{})}else v.pause();setTimeout(voTick,30);return true}
-document.addEventListener('click',e=>{const t=e.target;if(t.closest('.vo-play')){voToggle();return}
-  if(t.closest('.vo-back')){const v=t.closest('.vo').querySelector('.vo-v');v.currentTime=0;voTick();return}
-  const s=t.closest('.vo-txt span[data-t0]');if(s){const box=s.closest('.vo'),v=box.querySelector('.vo-v');v.currentTime=Math.max(0,+s.dataset.t0-+box.dataset.a);voTick()}});
+// 鼠标按下就动（2026-12-02 用户：“暂停不了”）：AI 干活时页面几百毫秒重画一次，按下和松开之间按钮被换掉，click 就丢了；键盘触发（detail=0）照旧走 click
+function voDo(t){if(t.closest('.vo-play')){voToggle();return true}
+  if(t.closest('.vo-back')){const v=t.closest('.vo').querySelector('.vo-v');v.currentTime=0;voTick();return true}
+  const s=t.closest('.vo-txt span[data-t0]');if(s){const box=s.closest('.vo'),v=box.querySelector('.vo-v');v.currentTime=Math.max(0,+s.dataset.t0-+box.dataset.a);voTick();return true}return false}
+document.addEventListener('pointerdown',e=>{if(e.button===0&&e.target.closest?.('.vo'))voDo(e.target)});
+document.addEventListener('click',e=>{if(e.detail===0&&e.target.closest?.('.vo'))voDo(e.target)});
 document.addEventListener('play',e=>{if(e.target.classList?.contains('vo-v'))voTick()},true);document.addEventListener('pause',e=>{if(e.target.classList?.contains('vo-v'))voTick()},true);
 document.addEventListener('keydown',e=>{if(e.key!==' '||e.metaKey||e.ctrlKey||typing()||cur!=='动画'||document.querySelector('.ovl[open],#zoom.on'))return;if(voToggle())e.preventDefault()});
+// 动画栏（2026-12-02 整体改版）：样张（成片里那一段）和卡点那几帧放一屏，“带口播播放”收成下面一条
+function animBlock(it,ver,pickable,chosen){const o=optsHtml(ver,pickable,chosen);if(it.column!=='动画'||!ver.anim)return o;const v=voHtml(it,o);return v.includes('vo-frames')?v:v+o}
 function itemHtml(it){const {ver,after,dec,last,editing,convo,open,decided}=itemState(it);
   const chosen=decided&&dec?dec.pick:null,pickable=ver.kind==='多选一'&&!decided;
   const evs=after.filter(e=>convo||!(editing&&e===last)).map(evText).join('');
@@ -1324,8 +1505,8 @@ function itemHtml(it){const {ver,after,dec,last,editing,convo,open,decided}=item
   return `<div class="item u-${UST[it.ustate]||'none'}" data-id="${esc(it.id)}" data-v="${ver.v}"><div class="i-main">
 <div class="ihead"><b>${esc(ver.title)}</b>${tag(it.ustate)}${chips(ver)}${it.ustate==='AI 在改'?hint():''}<span class="meta" title="${esc(it.id)} · ${ver.at.slice(5,16)}${ver.anim?' · '+esc(ver.anim.kind)+'（点了就是确认）':''}">第 ${ver.v} 版</span>
 <span class="ibar">${decided?`<span class="done-note">✓ 已定稿${dec?'（'+dec.at.slice(5,16)+(dec.pick?' 选了 '+esc(dec.pick):' 点了可以')+'）':''}</span>`:(ver.kind!=='多选一'?'<button class="btn primary ok">可以</button>':'')}</span></div>
-${lookHtml(ver.look)}
-${it.column==='动画'&&ver.anim?voHtml(it):''}${optsHtml(ver,pickable,chosen)}${coverAsk(it,ver,chosen)}</div>
+${lookHtml(ver.look)}${it.column==='动画'?backLinks(it):''}
+${animBlock(it,ver,pickable,chosen)}${coverAsk(it,ver,chosen)}</div>
 <aside class="i-talk"><div class="it-head"><b>意见</b>${open||convo?'':`<button class="btn ghost ask">＋ 提意见</button>`}</div>
 ${assumeHtml(ver)}${ver.note&&ver.v>1?`<p class="ainote">AI 这一版改了：${esc(ver.note)}</p>`:''}
 ${open?`<textarea class="asktext" rows="3" placeholder="问题和修改意见…（自动保存；完成后点右上“提交 AI”，修改后会出新版本）">${esc(editing?last.text:'')}</textarea>`:''}
@@ -1394,8 +1575,8 @@ function wOff(node,offset){let o=0;for(const x of wParts()){if(x.n===node)return
 function wRange(a,b){try{const r=document.createRange();r.setStart(...wPos(a));r.setEnd(...wPos(b));return r}catch{return null}}
 const wPara=off=>{const ls=wRaw().split('\n');let o=0,k=0;for(const l of ls){if(l.trim())k++;o+=l.length+1;if(o>off)break}return Math.max(1,k)};
 function wCount(){const t=WR.built?wText():(BD.writing?.fields?.['口播正文']||''),n=t.split('\n').filter(l=>!/^\s*(#|>|---|\*\*\*|```)/.test(l)).join('').replace(/\s/g,'').length;return [n,Math.round(n*60/(BD.writing?.rate||340))]}
-function wFont(d){WR.font=Math.max(14,Math.min(30,WR.font+d));try{localStorage.setItem('shenpian.wfont',WR.font)}catch{}if($('wbody')){$('wbody').style.fontSize=$('wtrack').style.fontSize=WR.font+'px';wLay()}}
-function writingEditor(){const w=BD.writing,box=$('wdoc');if(!w||!box)return;
+function wFont(d){WR.font=Math.max(14,Math.min(30,WR.font+d));try{localStorage.setItem('shenpian.wfont',WR.font)}catch{}if($('wfn'))$('wfn').textContent=WR.font;if($('wbody')){$('wbody').style.fontSize=$('wtrack').style.fontSize=WR.font+'px';wLay()}}
+function writingEditor(){const w=BD.writing,box=$('wdoc');if(!w||!box)return;if($('wfn'))$('wfn').textContent=WR.font;
   if(!w.ok){box.innerHTML=emptyHtml('未开始',esc(fix(w.why||'')));WR.built=false;$('wside').innerHTML='';return}
   if(!WR.built){box.innerHTML=`<div class="wdoc"><p class="wwhy" id="wwhy" hidden></p><input id="wtitle" class="wtitle" placeholder="标题" autocomplete="off">
 <div class="wl">封面文字<span class="muted">一行一行写，每行是封面上的一行字；没想好可以先空着</span></div><textarea id="wcover" class="wcover" rows="2"></textarea>
@@ -1478,7 +1659,7 @@ function wTrack(){const box=$('wtrack'),btn=$('wtrk');if(!box||!btn)return;const
     else{const k=at(c.old);if(k<0||repl[k]){miss.push({n,c});continue}repl[k]=`${c.op==='删'?`<del>${esc(c.old)}</del>`:wInline(c.old,c.new)}${tool(n,c)}`}}
   let h='';ls.forEach((l,k)=>{(before[k]||[]).forEach(x=>h+=x);h+=`<p class="${/^\s*(#|>)/.test(l)?'tsub':''}">${repl[k]??(esc(l)||'&nbsp;')}</p>`});(before[ls.length]||[]).forEach(x=>h+=x);
   box.innerHTML=`<p class="muted tnote">只看不改：删的划掉、加的标绿；每处点 ✓ 采纳、✕ 不要。${miss.length?`另有 ${miss.length} 处在正文里找不到原句（原文已改过），在右边逐处看。`:''}</p>`+h}
-document.addEventListener('click',async e=>{const t=e.target;if(t.id==='wtrk'){flushSaves();WR.trk=!WR.trk;wTrack();wLay();return}
+document.addEventListener('click',async e=>{const t=e.target;if(t.id==='wtrk'){flushSaves();WR.trk=!WR.trk;wSide();wLay();return}
   if(t.classList.contains('tok')||t.classList.contains('tno')){const ok=t.classList.contains('tok');await wAct('/api/draft/decide',{id:t.dataset.n,which:[+t.dataset.i],accept:ok},ok?'已采纳并写入文稿（已保留版本）':'已放弃此处，文稿未改动')}});
 const wLab=(c,next)=>c.field!=='口播正文'?c.field:c.op==='加'?(next?'再加一段（接着上一段）':c.k?`第 ${c.k} 段后面加一段`:'最前面加一段'):c.op==='删'?`删掉第 ${c.k} 段`:`第 ${c.k} 段`;
 function wChange(c,btn,on,next){const [o,n]=c.op==='改'?wDiff(c.old,c.new):[`<del>${esc(c.old)}</del>`,`<ins>${esc(c.new)}</ins>`];
@@ -1490,7 +1671,7 @@ function wNote(n){const th=n.thread||[],ai=th.some(x=>x.who==='AI'),p=n.proposal
   if(done&&!WR.open[n.nid])return `<div class="wn wres${on}" data-n="${esc(n.nid)}"><button class="wopen" title="点开看当时的对话和改了什么"><b>✓ 已解决</b> ${esc(n.text||n.quote||where)} · 采纳 ${took} 处${cs.length-took?`，没要 ${cs.length-took} 处`:''} ▸</button></div>`;
   const talk=th.map(x=>x.who==='AI'?`<div class="t-ai"><b>${x.kind==='问你'?'AI 问你':x.kind==='改写'?`AI 改了 ${x.n} 处`:'AI 回复'} · ${esc(x.at.slice(5,16))}：</b>${esc(x.text)}</div>`
     :`<div class="t-me"><b>你回复 · ${esc(x.at.slice(5,16))}：</b>${x.picked?`<span class="picked">你选了：${esc(x.picked)}</span>`:''}${x.picked&&x.text===`选了：${x.picked}`?'':esc(x.text)}</div>`).join('');
-  const list=cs.map((c,x)=>wChange(c,true,WR.active===n.nid&&WR.chg===c.i,c.op==='加'&&x>0&&cs[x-1].op==='加'&&cs[x-1].k===c.k&&cs[x-1].field===c.field)).join('');
+  const inl=WR.trk&&cs.some(c=>c.field==='口播正文'&&c.state==='待定'),list=(inl?'<p class="muted">正文的改动画在左边，逐处点 ✓ ✕。</p>':'')+cs.map((c,x)=>WR.trk&&c.field==='口播正文'&&c.state==='待定'?'':wChange(c,true,WR.active===n.nid&&WR.chg===c.i,c.op==='加'&&x>0&&cs[x-1].op==='加'&&cs[x-1].k===c.k&&cs[x-1].field===c.field)).join('');
   const prop=!p?'':`<div class="wprop">${pend.length>1?`<div class="row"><b>还有 ${pend.length} 处没点</b><span class="grow"></span><button class="btn wallno">都不要</button><button class="btn go wallok">全部采纳（${pend.length}）</button></div>`:''}${list}</div>`;
   const rb=ai?`<div class="wrb${asking?' asking':''}">${asking?'<b>AI 问你（问题在上面）：点一个选项，或写几句回复</b>':''}${(n.opts||[]).length?`<div class="ropts">${n.opts.map(o=>`<button class="btn ropt wropt" data-o="${esc(o)}" title="点了就是用这个回答">${esc(o)}</button>`).join('')}</div>`:''}
 <textarea class="wrt" rows="2" placeholder="回复 AI…（不满意就说哪里不对，它会重新给）">${esc(WR.draft[n.nid]||'')}</textarea><div class="row"><span class="grow"></span><button class="btn wrs">回复</button></div></div>`:'';
@@ -1586,12 +1767,11 @@ function uploadEditor(){const u=BD.upload,box=$('uploaded');if(!u)return;
   if(!u.exists){box.innerHTML=emptyHtml('未开始',esc(fix(u.why||'')));$('upside').innerHTML='';return}
   const dr=u.draft,desc=dr?dr.description:u.description,tags=(dr?dr.tags:u.tags)||[];
   box.innerHTML=`<div class="editor"><h3>标题<span class="st2">只读：请在文稿栏修改</span></h3><input value="${esc(u.title)}" readonly>
-<div class="row" style="justify-content:flex-end"><button class="btn upask"${taskWhy('简介标签')?` disabled title="${esc(taskWhy('简介标签'))}"`:''}>让 AI 写简介和标签</button></div>
 <h3>简介<span class="st2${dr?' err':''}" data-st="upload">${dr?'还没写回 项目.json：'+esc(fix(dr.error))+'（改好后自动再存）':'改完自动写回 项目.json'}</span></h3><textarea class="ed desc" data-up="description" rows="${Math.min(9,Math.max(3,Math.ceil((desc||'').length/60)+1))}">${esc(desc)}</textarea>
 <h3>标签<span class="st2">${tags.length} 个，要 8–10 个；用顿号分开</span></h3><textarea class="ed" data-up="tags" rows="2">${esc(tags.join('、'))}</textarea></div>${pubHtml()}`;
   $('upside').innerHTML=`<h3>修改记录</h3>${changes('上传文案')}`}
 function fit(el){el.style.height='auto';el.style.height=(el.scrollHeight+4)+'px'}
-$('cols').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setCol(b.dataset.col)});
+$('cols').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(e.target.closest('.cs')&&!b.classList.contains('off'))jumpCol(b.dataset.col);else setCol(b.dataset.col)});
 {let drag=null,quietUntil=0;const cols=$('cols');
   cols.addEventListener('pointerdown',e=>{const b=e.target.closest('button[data-col]');if(b&&e.button===0)drag={b,x:e.clientX,on:false}});
   addEventListener('pointermove',e=>{if(!drag)return;if(!drag.on){if(Math.abs(e.clientX-drag.x)<6)return;drag.on=true;drag.b.classList.add('dragging');cols.classList.add('sorting');document.body.classList.add('col-drag')}

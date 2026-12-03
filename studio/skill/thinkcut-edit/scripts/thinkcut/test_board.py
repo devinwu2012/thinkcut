@@ -513,6 +513,8 @@ class BoardTests(unittest.TestCase):
         m = W.load(self.job)['markers'][1]; self.assertEqual(m['touched'], [{'a': 0.5, 'b': 1.9}, {'a': 3.0, 'b': 4.5}]); self.assertEqual([x['who'] for x in m['thread']], ['AI', '用户', 'AI'])
         self.assertIn('AI 改了这几处：0:00.50–0:01.90、0:03.00–0:04.50', self.cli('--list', '--all').stdout)
         self.assertEqual(ust(mid), '待你看')
+        self.assertTrue(self.req('/api/resolve', {'id': mid})[1]['ok']); self.assertEqual(ust(mid), '已定')                 # 2026-12-02 改动追踪：用户点“✓ 可以”收进已解决
+        self.assertTrue(self.req('/api/resolve', {'id': mid, 'on': False})[1]['ok']); self.assertEqual(ust(mid), '待你看')   # 撤回“可以”
         self.cli('--reply', str(mid), '--status', '问你', '--note', '还要不要再短一点？')                                       # 又问：用户直接改自己原来那句话也算回答
         self.req('/api/text', {'id': mid, 'text': '这句太啰嗦，再短一点'}); self.assertEqual(ust(mid), '待发送')
         page = W.PAGE.read_text(encoding='utf-8')
@@ -582,7 +584,8 @@ class BoardTests(unittest.TestCase):
         import re
         page = W.PAGE.read_text(encoding='utf-8'); ed = W.EDITOR.read_text(encoding='utf-8')
         for need in ('function closeOvl(el)', "document.querySelectorAll('.ovl')", "e.key!=='Escape'", 'function flushSaves()', 'window.closeOvlAll'): self.assertIn(need, page)
-        for oid in ('zoom', 'navpop', 'dvpop', 'help'): self.assertRegex(page, rf'id="{oid}" class="[^"]*\bovl\b')
+        for oid in ('zoom', 'navpop', 'aipop', 'help'):   # 2026-12-02 整体改版：达芬奇状态并进 AI 状态按钮（aipop）
+            self.assertRegex(page, rf'id="{oid}" class="[^"]*\bovl\b')
         self.assertNotIn('<details class="tc', page); self.assertNotIn('class="tcbtn tcgo"', page)             # 2026-11-24 第二轮：“标题 · 封面文字 · 原稿”那一行整个去掉（用户：独立占一行很浪费），顶上点“文案”就是
         self.assertRegex(page, r'id="wver" class="[^"]*\bovl\b')                                              # 文案栏的“版本”是新加的浮层，同样归 closeOvl 管
         self.assertFalse([m for m in re.findall(r'<details[^>]*class="[^"]*\bpop\b[^"]*"', page) if 'ovl' not in m])   # 页面里的弹出框都归 closeOvl 管
