@@ -136,6 +136,82 @@ def read(path):
     return parse(Path(path).read_text(encoding='utf-8'))
 
 
+# 各平台标题（2026-12-03 用户：“每个平台的标题是不是应该不一样……根据不同平台生成不同的标题”）：照 dbs-title-cover-intro 的分法，
+# 写在「## 各平台标题」一节，下面用 ### 分组；每条一行“1. 文字（N字）— 理由”。封面文字（小红书／B 站／视频号共用）仍写在「## 封面文字」。
+#   ### 小红书／B 站标题      点击类，3 个
+#   ### 抖音／视频号文案      看下去类，1～2 个
+#   ### 抖音主页封面          代码块里两三行
+PT_SECTION = '各平台标题'
+PT_GROUPS = {'点击': ('小红书', '哔哩哔哩'), '留存': ('抖音', '视频号')}
+_PT_COUNT = re.compile(r'[（(]\s*\d+\s*字\s*[）)]')
+_PT_SEP = re.compile(r'\s+(?:——|—|–|--|-)\s*')
+_PT_LEAD = re.compile(r'^\s*(?:——|—|–|--|-)\s*')
+
+
+def _pt_split(s):
+    """“文字（N字）— 理由”拆成 (文字, 理由)。标题自己可以带破折号（“装修——这3处别省”）：有“（N字）”就在最后一个那里切；
+    没有就按最后一个“空格＋破折号”切；都没有整行是标题。"""
+    m = list(_PT_COUNT.finditer(s))
+    if m: return s[:m[-1].start()].strip(), _PT_LEAD.sub('', s[m[-1].end():]).strip()
+    m = list(_PT_SEP.finditer(s))
+    if m: return s[:m[-1].start()].strip(), s[m[-1].end():].strip()
+    return s.strip(), ''
+
+
+def _pt_group(head):
+    h = head.replace(' ', '')
+    if '封面' in h and '抖音' in h: return '抖音封面'
+    if '小红书' in h or 'B站' in h or 'b站' in h or '哔哩' in h: return '点击'
+    if '抖音' in h or '视频号' in h: return '留存'
+    return None
+
+
+def platform_titles(text):
+    """读「## 各平台标题」：{'点击': [{'text','why'}…], '留存': […], '抖音封面': [行…]}；没有这一节返回 None（老项目照旧用主标题）。
+    认不出的 ### 分组不读；一条里没写理由也认（why 为空）；“（N字）”只是给人看的，不当成标题的一部分。"""
+    lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n'); span = _span(lines, PT_SECTION)
+    if span is None: return None
+    out = {'点击': [], '留存': [], '抖音封面': []}; group, fenced = None, False; cover = []
+    for l in lines[span[0] + 1:span[1]]:
+        if FENCE.match(l):
+            fenced = not fenced; continue
+        if not fenced and SUBHEAD.match(l):
+            group = _pt_group(re.sub(r'^#+\s*', '', l)); continue
+        if group == '抖音封面':
+            s = clean(l)
+            if s and (fenced or not (s.endswith('。') or l.strip().startswith('>'))): cover.append(s)
+            continue
+        if group not in ('点击', '留存') or not re.match(r'^\s*(?:[-*+]|\d+[.、)])\s+', l): continue
+        t, why = _pt_split(clean(l))
+        if t: out[group].append({'text': t, 'why': why})
+    out['抖音封面'] = cover
+    return out
+
+
+def has_click(pt):
+    """文案里有各平台标题、而且小红书／B 站这一组有候选：这时小红书标题由发布栏选（没选用第一个），copy-apply 不再要求、也不再写单独的小红书标题。
+    审片台改简介标签（board.set_upload）和 copy-apply 都用这一个判断。"""
+    return bool(pt and pt.get('点击'))
+
+
+def resolve_titles(pt, meta, platforms):
+    """每个平台这次上传用哪个标题：{平台: {'text', 'source', 'pick'}}（上传和审片台发布栏共用这一份规则）。
+    source：选定（发布栏点的或改的：项目.json 的 platform_extra.<平台>.title，带 title_picked 记号）／默认第一个（文案里有这组候选、还没点过）／
+    主标题（老项目没有这一节、或这个平台不在两组里，如快手、YouTube）。pick：和这组第几个候选一样（从 0 数），改过字对不上是 None。
+    没带记号的 platform_extra.<平台>.title（以前 copy-apply 自动缩的小红书标题）：这组有候选时不算数（用第一个）；没有候选时照旧上传它，source 记 单独写的。"""
+    pt = pt or {}; extra = meta.get('platform_extra') or {}; out = {}
+    for p in platforms:
+        g = next((k for k, ps in PT_GROUPS.items() if p in ps), None)
+        cands = [c['text'] for c in pt.get(g) or []] if g else []
+        ex = extra.get(p) or {}; picked = str(ex.get('title') or '').strip()
+        if picked and ex.get('title_picked'): text, src = picked, '选定'
+        elif picked and not cands: text, src = picked, '单独写的'
+        elif cands: text, src = cands[0], '默认第一个'
+        else: text, src = str(meta.get('title') or ''), '主标题'
+        out[p] = {'text': text, 'source': src, 'group': g, 'pick': cands.index(text) if text in cands else None}
+    return out
+
+
 MISSING_HINT = {'标题': '在文案里加「## 标题」小标题，下面写一行标题',
                 '封面文字': '在文案里加「## 封面文字」小标题，下面每行写一行封面字',
                 '口播正文': '在文案里口播开始的地方加「## 口播正文」小标题',

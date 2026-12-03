@@ -13,7 +13,7 @@ from .catalog import search_text
 
 FIELDS = (('名称', 3.0), ('描述', 2.5), ('口播', 1.5))
 STOP = set('的了是在和就都也很吗呢吧啊着过个这那我你他她它们有要会能把被给让一说就还么嘛呀哦')
-DEFAULT_EXCLUDE = {'A roll'}
+DEFAULT_EXCLUDE = {'A roll', '封面'}      # 封面要点名才找（--category 封面），默认不混进素材结果（2026-12-03 代码审查）
 # 常见虚词片段，不参与打分
 STOP_GRAMS = set('或者 者是 也不 一大 家的 然后 一定 就是 还是 这样 这个 那个 我们 你们 他们 因为 所以 如果 可以 比较 非常 其实 时候 的话 一下 一点 不是 没有 什么 怎么 人家 大家 很多 结果 时候 东西 地方 问题 情况 本身 正好'.split())
 
@@ -86,7 +86,7 @@ def _match(db, term, field=None):
     return {r[0] for r in db.execute(f'SELECT id FROM 检索 WHERE {where}', ['%'+term+'%']*len(columns))}
 
 
-def find(index_dir, text, *, limit=5, categories=None, include_all=False, loose=False):
+def find(index_dir, text, *, limit=5, categories=None, include_all=False, loose=False, exclude_projects=()):
     path = Path(index_dir)/'素材库.sqlite'
     if not path.exists():
         raise RuntimeError('还没建素材库索引：先运行 python3 bin/library.py build')
@@ -116,6 +116,8 @@ def find(index_dir, text, *, limit=5, categories=None, include_all=False, loose=
     need = 2 if sum(1 for t in terms if not weak(t)) >= 3 else 1
     for ident, score in sorted(totals.items(), key=lambda x: -x[1]):
         record = rows[ident]
+        if record['project'] in exclude_projects:
+            continue
         if categories and record['category'] not in categories:
             continue
         if not categories and not include_all and record['category'] in DEFAULT_EXCLUDE:
@@ -233,3 +235,81 @@ def format_results(results):
             lines.append(f"   用在：{use['项目']} {use['镜头']}（{use['时间']}）口播「{use['口播'][:60]}」")
         lines.append(f"   理由：{item['匹配理由']}")
     return '\n'.join(lines)
+
+
+# ---------- 按口播逐句推荐往期素材（2026-12-03 用户：“他可以直接在我们的素材库里找，或者根据素材库给我一些推荐”） ----------
+SUGGEST_EXCLUDE = {'A roll', '封面'}      # 逐句推荐不推口播原片和封面（封面只在用户点名时用 find 找）
+
+
+def sentences(lines, min_chars=12, max_chars=40):
+    """字幕行太短（“所以”“你看”）单独查对不上什么：相邻几行拼成一句再查。lines：[{'text', 其余字段原样带上}]，返回 [{'text', 'lines': [行号…], 'first': 第一行}]。"""
+    groups, current = [], []
+    for n, line in enumerate(lines, 1):
+        text = str(line.get('text') or '').strip()
+        if not text:
+            continue
+        current.append((n, line, text))
+        joined = ''.join(t for _, _, t in current)
+        if len(joined) >= min_chars or re.search(r'[。！？!?；;]$', text):
+            groups.append(current)
+            current = []
+        elif len(joined) >= max_chars:
+            groups.append(current)
+            current = []
+    if current:
+        groups.append(current)
+    return [{'text': ''.join(t for _, _, t in g), 'lines': [n for n, _, _ in g], 'first': g[0][1]} for g in groups]
+
+
+# 素材描述里到处都有、单独对上说明不了什么的词（“现场”“拆开”“特写”这类拍法、场合词）
+GENERIC = set('现场 到现场 项目 适合 调出 出来 下来 起来 拆开 画面 视频 照片 图片 动画 镜头 特写 近景 全景 远景 竖拍 横拍 仰拍 俯拍 慢推 平移 展示 讲解 说明 标注 工人 师傅 装修 房子 家里 写清楚 不到位 直接 位置 的位置'.split())
+SUGGEST_MIN_SCORE = 25      # 拿往期项目实测：低于这个分的基本是“现场”“吊顶”这类泛泛的词凑上的
+
+
+def on_point(item):
+    """逐句推荐比 find 更严：整段口播很长，光靠口播原话里的“而且”“没办法了”、一个两字词或一串数字对上的不推。
+    要在素材的名称或画面描述里对上一个三字以上的实词，或两个不同的实词（2026-12-03 拿往期项目实测调的）。"""
+    words = set()
+    for part in item['匹配理由'].split('；'):
+        if not part.startswith(('名称含', '描述含')):
+            continue
+        for word in re.findall(r'「([^」]+)」', part):
+            word = re.sub(r'（“.*$', '', word)
+            if len(word) >= 2 and clean(word) and not word.isdigit() and word not in GENERIC:
+                words.add(word)
+    return item['得分'] >= SUGGEST_MIN_SCORE and (any(len(w) >= 3 for w in words) or len(words) >= 2)
+
+
+def suggest(index_dir, lines, *, exclude_projects=(), per=3, categories=None):
+    """每句口播查一次素材库，对得上的列出来（排除本期自己的素材）。同一条素材只在最对得上的那一句里列，免得一条刷满全片。"""
+    hits = []
+    for sentence in sentences(lines):
+        found = find(index_dir, sentence['text'], limit=per+3, categories=categories, exclude_projects=tuple(exclude_projects))
+        found = [r for r in found if (categories or r['类别'] not in SUGGEST_EXCLUDE) and on_point(r)]
+        if found:
+            hits.append((sentence, found))
+    best = {}
+    for k, (_, found) in enumerate(hits):
+        for item in found:
+            if item['得分'] > best.get(item['路径'], (-1, 0))[1]:
+                best[item['路径']] = (k, item['得分'])
+    result = []
+    for k, (sentence, found) in enumerate(hits):
+        keep = [r for r in found if best[r['路径']][0] == k][:per]
+        if keep:
+            result.append({'口播': sentence['text'], '行': sentence['lines'], 'first': sentence['first'], '候选': keep})
+    return result
+
+
+def brief(item):
+    """推荐里每条候选的精简版：AI 和审片台都看这几个字段就够。"""
+    used = item['用在哪'][:2]
+    row = {'类别': item['类别'] + ('·'+item['动画类型'] if item.get('动画类型') else ''), '项目': item['项目'], '路径': item['路径'],
+           '描述': item['描述'], '理由': item['匹配理由'], '得分': item['得分'],
+           '用过': [f"{u['项目']} {u['镜头']}「{u['口播'][:40]}」" for u in used]}
+    for key in ('片段', '用途说明', '注意', '横竖', '时长秒'):
+        if item.get(key):
+            row[key] = item[key]
+    if item.get('动画工程'):
+        row['动画工程'] = item['动画工程']
+    return row

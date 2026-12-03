@@ -39,6 +39,14 @@ class Policy(unittest.TestCase):
             self.assertFalse(P.check('timeline', action)[0], action)
         self.assertTrue(P.BACKUP.search('v4_主线_archived_v01') and P.BACKUP.search('x_rolled_back_101112') and not P.BACKUP.search('v4_主线'))
 
+    def test_ripple_note(self):
+        self.assertIn('--cut', P.after_note('timeline', {'action': 'delete_clips', 'params': {'ripple': True, 'confirm_token': 'x'}}))
+        self.assertEqual(P.after_note('timeline', {'action': 'delete_clips', 'params': {'ripple': True}}), '')     # 只是拿 confirm_token，还没删
+        self.assertEqual(P.after_note('timeline', {'action': 'delete_clips', 'params': 'ripple'}), '')            # params 不是字典不出错
+        self.assertEqual(P.after_note('timeline', None), '')
+        self.assertEqual(P.after_note('timeline', {'action': 'delete_clips', 'params': {'ripple': False}}), '')
+        self.assertEqual(P.after_note('media_pool', {'action': 'append_to_timeline'}), '')
+
     def test_upstream_from_codex_config(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / 'config.toml'; f.write_text(CFG, encoding='utf-8')

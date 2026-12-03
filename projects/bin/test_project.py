@@ -1114,6 +1114,91 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(script_doc.add_sections(md, [('简介', '再写一遍')]), [])                                      # 已有的不动
         self.assertEqual(script_doc.parse('## 标签\n\n#装修 #灯光、筒灯\n')['标签'], ['装修', '灯光', '筒灯'])
 
+    def test_platform_titles(self):
+        # 2026-12-03 用户：每个平台的标题应该不一样（照 dbs-title-cover-intro）：小红书、B 站 3 个，抖音、视频号 1～2 个；发布栏点选，没点过用第一个，老项目用主标题
+        import copywriting, script_doc
+        md = self.d / '02_制作' / '测试项目.md'
+        md.write_text('## 标题\n\n装灯之前，先去现场试一遍灯光效果\n\n## 口播正文\n\n跑3次现场。\n', encoding='utf-8')
+        self.meta['title'] = '装灯之前，先去现场试一遍灯光效果'
+        self.meta['targets'] = [{'platform': x, 'enabled': True} for x in ('小红书', '哔哩哔哩', '抖音', '视频号', '快手')]
+        old = copywriting.resolve_titles(self.d, self.meta, ['小红书', '抖音', '快手'])          # 老项目：没有这一节，全用主标题
+        self.assertEqual({k: (v['text'], v['source']) for k, v in old.items()}, dict.fromkeys(('小红书', '抖音', '快手'), ('装灯之前，先去现场试一遍灯光效果', '主标题')))
+        self.assertIs(copywriting.with_titles(self.d, self.meta)[0], self.meta)
+        md.write_text('## 标题\n\n装灯之前，先去现场试一遍灯光效果\n\n## 各平台标题\n\n### 小红书／B 站标题\n'
+                      '1. 装灯前，先去现场试一遍（11字）— 说中装完才后悔的人\n2. 灯装上才发现不对？（9字）— 留个问题\n3. 这一步省了，灯白装\n\n'
+                      '### 抖音／视频号文案\n1. 装灯这一步，很多人都省了，结果装完才后悔（20字）—— 一眼看懂\n\n### 抖音主页封面\n```text\n装灯这步\n很多人省了\n```\n\n## 口播正文\n\n跑3次现场。\n', encoding='utf-8')
+        pt = copywriting.doc_titles(self.d)
+        self.assertEqual([c['text'] for c in pt['点击']], ['装灯前，先去现场试一遍', '灯装上才发现不对？', '这一步省了，灯白装'])
+        self.assertEqual((pt['点击'][0]['why'], pt['点击'][2]['why'], pt['抖音封面']), ('说中装完才后悔的人', '', ['装灯这步', '很多人省了']))
+        self.assertEqual(script_doc.read(md)['口播正文'], '跑3次现场。')                                   # 这一节不混进口播、标题
+        r = copywriting.resolve_titles(self.d, self.meta, ['小红书', '哔哩哔哩', '抖音', '视频号', '快手'])
+        self.assertEqual({k: v['source'] for k, v in r.items()}, {'小红书': '默认第一个', '哔哩哔哩': '默认第一个', '抖音': '默认第一个', '视频号': '默认第一个', '快手': '主标题'})
+        self.assertEqual((r['小红书']['text'], r['视频号']['text'], r['小红书']['pick']), ('装灯前，先去现场试一遍', '装灯这一步，很多人都省了，结果装完才后悔', 0))
+        # 发布栏点选：B 站选第 2 个；小红书自己改字；视频号的文案进它的“标题”格（用户 2026-12-03 选第 1 种）
+        out = copywriting.pick_title(self.d, self.meta, '哔哩哔哩', '灯装上才发现不对？')
+        self.assertEqual((out['source'], out['pick']), ('选定', 1))
+        out = copywriting.pick_title(self.d, self.meta, '小红书', '装灯之前一定要先去现场把每盏灯的效果都试一遍')
+        self.assertIn('最多 20 字', out['warn']); self.assertIsNone(out['pick'])
+        meta = p.read_json(self.d / '项目.json')
+        self.assertEqual(meta['platform_extra']['哔哩哔哩']['title'], '灯装上才发现不对？')
+        up, used = copywriting.with_titles(self.d, meta)
+        self.assertEqual({k: up['platform_extra'][k]['title'] for k in ('小红书', '哔哩哔哩', '抖音', '视频号')},
+                         {'小红书': '装灯之前一定要先去现场把每盏灯的效果都试一遍', '哔哩哔哩': '灯装上才发现不对？', '抖音': '装灯这一步，很多人都省了，结果装完才后悔', '视频号': '装灯这一步，很多人都省了，结果装完才后悔'})
+        self.assertNotIn('title', up['platform_extra'].get('快手', {})); self.assertNotIn('抖音', meta['platform_extra'])   # 默认值只进这次上传的副本
+        copywriting.pick_title(self.d, meta, '小红书', '')                                                       # 清空＝回到第一个
+        meta = p.read_json(self.d / '项目.json'); self.assertNotIn('小红书', meta['platform_extra'])
+        self.assertEqual(copywriting.resolve_titles(self.d, meta, ['小红书'])['小红书']['source'], '默认第一个')
+        with self.assertRaisesRegex(RuntimeError, '平台名'): copywriting.pick_title(self.d, meta, 'B站', 'x')
+        # 主标题超过 20 字也不用再写「小红书标题」：小红书有各平台标题的候选
+        tags = ['装修', '灯光', '射灯', '筒灯', '现场', '试灯', '别墅', '大平层', '全案', '设计']
+        self.assertEqual(copywriting.check({'title': '装灯之前，先去现场试一遍灯光效果到底怎么样', 'description': '跑3次现场', 'tags': tags}, '跑3次现场', True, True), [])
+        self.assertTrue(copywriting.check({'title': '装灯之前，先去现场试一遍灯光效果到底怎么样', 'description': '跑3次现场', 'tags': tags}, '跑3次现场', True, False))
+
+    def test_platform_titles_review_fixes(self):
+        # 2026-12-03 代码审查：标题带破折号不截断；老的小红书缩写标题不算“选定”；有这一节但小红书组空时照旧要单独的小红书标题；对话里的 AI 不能替用户选
+        import copywriting, script_doc
+        pt = script_doc.platform_titles('## 各平台标题\n\n### 小红书／B 站标题\n1. 装修——这3处别省（10字）— 理由一\n2. 灯装上 — 才发现不对 — 理由二\n3. A-B 测试\n\n'
+                                        '### 抖音主页封面\n> 两行，讲对象和问题\n外地灯光\n跑五次值吗\n')
+        self.assertEqual([(c['text'], c['why']) for c in pt['点击']], [('装修——这3处别省', '理由一'), ('灯装上 — 才发现不对', '理由二'), ('A-B 测试', '')])
+        self.assertEqual(pt['抖音封面'], ['外地灯光', '跑五次值吗'])                                                  # “> 说明”不收
+        self.assertEqual(copywriting.LIMITS['视频号'], 30)
+        md = self.d / '02_制作' / '测试项目.md'
+        md.write_text('## 标题\n\n装灯之前，先去现场试一遍灯光效果到底怎么样\n\n## 各平台标题\n\n### 小红书／B 站标题\n1. 装灯前，先去现场试一遍 — 理由\n\n## 口播正文\n\n跑3次现场。\n', encoding='utf-8')
+        self.meta['platform_extra'] = {'小红书': {'title': '装灯前先去现场试灯'}, '快手': {'title': '快手老标题'}}       # 以前 copy-apply 缩的、没带记号
+        r = copywriting.resolve_titles(self.d, self.meta, ['小红书', '快手'])
+        self.assertEqual((r['小红书']['text'], r['小红书']['source']), ('装灯前，先去现场试一遍', '默认第一个'))         # 有候选：老的不算选定
+        self.assertEqual((r['快手']['text'], r['快手']['source']), ('快手老标题', '单独写的'))                           # 没候选：照旧上传它
+        tags = ['装修', '灯光', '射灯', '筒灯', '现场', '试灯', '别墅', '大平层', '全案', '设计']
+        f = self.d / '定稿.json'
+        p.write_json(f, {'title': '装灯之前，先去现场试一遍灯光效果到底怎么样', 'description': '跑3次现场', 'tags': tags, 'platform_titles': {'小红书': '别的缩写'}})
+        copywriting.apply(self.d, self.meta, f)                                                                      # 有小红书候选：不再写单独的小红书标题
+        meta = p.read_json(self.d / '项目.json'); self.assertEqual(meta['platform_extra']['小红书']['title'], '装灯前先去现场试灯')
+        self.assertNotIn('## 小红书标题', md.read_text(encoding='utf-8'))
+        md.write_text('## 标题\n\n装灯之前，先去现场试一遍灯光效果到底怎么样\n\n## 各平台标题\n\n### 抖音／视频号文案\n1. 只写了抖音这组 — 理由\n\n## 口播正文\n\n跑3次现场。\n', encoding='utf-8')
+        p.write_json(f, {'title': '装灯之前，先去现场试一遍灯光效果到底怎么样', 'description': '跑3次现场', 'tags': tags})
+        with self.assertRaisesRegex(RuntimeError, '小红书最多 20 字'): copywriting.apply(self.d, self.meta, f)       # 小红书组空：照旧要单独的小红书标题
+        self.assertFalse(script_doc.has_click(copywriting.doc_titles(self.d)))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin'))
+        import thinkcut_broker as br
+        for pol in (br.chat_policy, br.task_policy):
+            with self.assertRaisesRegex(ValueError, '发布栏亲手点'): pol({'script': 'project.py', 'argv': ['title-pick', str(self.d), '--platform', '小红书', '--title', 'x']})
+        self.assertIsNone(br.task_policy({'script': 'project.py', 'argv': ['titles', str(self.d)]}))
+
+    def test_upload_uses_platform_titles(self):
+        # 上传：各平台的“标题”格用选定的（没选用第一个），快手照旧主标题；超过平台上限照现有预检拦下
+        md = self.d / '02_制作' / '测试项目.md'
+        md.write_text('## 标题\n\n装灯之前\n\n## 各平台标题\n\n### 小红书／B 站标题\n1. 小红书和B站用这句 — 理由\n\n### 抖音／视频号文案\n1. 抖音视频号用这句 — 理由\n\n## 口播正文\n\n正文\n', encoding='utf-8')
+        meta = {'title': '装灯之前', 'description': '简介', 'tags': [], 'platform_extra': {'抖音': {'title': '加'*25, 'title_picked': True}}}
+        import copywriting
+        up, _ = copywriting.with_titles(self.d, {**meta, 'targets': [{'platform': x, 'enabled': True} for x in ('小红书', '抖音', '视频号', '快手')]})
+        schema = lambda: {'businessFields': {'title': {'type': 'string', 'maxLength': 20}, 'description': {'type': 'string'}},
+                          'minimalTemplate': {'publishArgs': {'accountForms': [{'contentPublishForm': {}}]}}}
+        got, src = {}, {}
+        for pf in ('小红书', '抖音', '视频号', '快手'):
+            got[pf] = publish_fields.content_form(up, {'platform': pf}, schema(), src)['title']
+        self.assertEqual(got, {'小红书': '小红书和B站用这句', '抖音': '加'*25, '视频号': '抖音视频号用这句', '快手': '装灯之前'})
+        self.assertEqual(src['limit_problems'], ['抖音 title 25 字，最多 20 字'])
+
     def test_copy_draft_reads_final_script_first(self):
         # 2026-11-20 审查：口播文案已改名为 02_制作/<项目名>.md，copy-draft 还在读 口播稿.txt
         import copywriting

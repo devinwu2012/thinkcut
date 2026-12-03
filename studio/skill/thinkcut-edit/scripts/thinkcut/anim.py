@@ -203,7 +203,7 @@ def confirm_cmd(job: Job, kind, project, shots, files, words, checks=None, label
     got = {s: board_clicks(job, kind, project, s) for s in shots}; miss = [s for s in shots if not got[s]]
     if miss:
         die(f"{'、'.join(miss)} 的{kind}确认不收对话里的原话（2026-11-22 新1：用户一句笼统的话被当成了具体确认）：{BOARD_HINT}，点了自动记上。"
-            f"还没发布就先发布（workbench --publish 动画 --anim {kind} --project … --shots …）；用户事先说过“这条不用等我确认”的样张用 --免看")
+            f"样张默认只给 AI 自查、不发审片台，用户在达芬奇里看主线就行；用户点名要先看几帧时，才加 THINKCUT_ASK_USER=1 出样张（或 workbench --publish 动画 --anim {kind} --project … --shots …）发到审片台让他点；用户事先说过“这条不用等我确认”的样张用 --免看")
     say('审片台上用户已经点过，确认记录里已有，不用再记：' + '；'.join(f"{s}（{got[s][-1][0]}，{got[s][-1][1].get('at')} 点了{got[s][-1][1].get('action')}）" for s in shots))
     return [e for s in shots for _, e in got[s]]
 
@@ -259,7 +259,7 @@ def gate(job: Job, project: Path, shots, full: bool, split=False):
         for s in shots:
             if not _confirmed(job, '样张', project, s, fp, fingerprint(job, project, [s])):
                 old = [r for r in _records(job)['items'] if r['kind'] == '样张' and r['project'] == project.name and s in r['shots']]
-                bad.append(f'{s} 没有样张确认' + ('（确认之后动画代码或镜头起止改过，要重新出样张给用户看）' if old else '') + '：先出样张（自动发到审片台“动画”栏），用户在审片台点“可以”就记上了；对话里说的不算，让用户去审片台点（2026-11-22 新1）'); soft.append(bad[-1])
+                bad.append(f'{s} 没有样张确认' + ('（确认之后动画代码或镜头起止改过，要重新出样张给用户看）' if old else '') + '：样张默认只给 AI 自查（不发审片台），用户在达芬奇里看主线就是确认；用户点名要先看几帧时，才加 THINKCUT_ASK_USER=1 出样张发到审片台“动画”栏，他点“可以”就记上了；对话里说的不算（2026-11-22 新1）'); soft.append(bad[-1])
         lp = project / '标签定位.json'
         for k, v in (rj(lp).items() if lp.exists() else []):
             if v.get('unsure'): bad.append(f'标签“{k}”位置拿不准（{v.get("why")}），位置样张给用户选了再定（anim-confirm --kind 标签位置）'); soft.append(bad[-1])
@@ -273,7 +273,7 @@ def require(job, project, shots, full):
     if hard: die('还不能渲染：\n- ' + '\n- '.join(hard))
     if soft:
         say('【初稿·未确认】下面这些以前要等用户确认，现在不拦、按 AI 的判断先做（画法自己选最能讲清口播要点的一种，标签位置自己定；'
-            '样张照旧发到审片台“动画”栏，卡片上写清“我是这么假设的”；用户看审核线时一起看）：\n- ' + '\n- '.join(x.split('：')[0].split('，要先')[0] for x in soft))
+            '样张默认只给 AI 自查、不发审片台，用户在达芬奇里看主线；用户点名要先看几帧时才加 THINKCUT_ASK_USER=1 发到审片台“动画”栏）：\n- ' + '\n- '.join(x.split('：')[0].split('，要先')[0] for x in soft))
 
 
 # ───────────────────────── 出片登记：动画清单、渲染尺寸、画面事件 ─────────────────────────
@@ -851,14 +851,16 @@ def still_sheet(job: Job, items, out, project=None):
     words = still_words(project, job.dir, items)
     # 2026-11-22 审片台：样张自动发到审片台“动画”栏，用户在页面上点“可以”就是确认（记进 合成/确认记录.json）；页面开着就不再弹“预览”，没开照旧弹
     # 子助手、AI 自查出的样张（环境变量 THINKCUT_SELF_CHECK=1）：不发到审片台、不弹“预览”，用户只看 AI 自己看过的
-    pub, live, own = None, False, bool(os.environ.get('THINKCUT_SELF_CHECK'))
+    # 2026-12-03 用户：“样章给我审的太多了，我之前动画都做了还审什么样章啊？”——默认只给 AI 自查，不发审片台；
+    # 用户点名要先看几帧（或真要他拍板）才加 THINKCUT_ASK_USER=1 发过去。THINKCUT_SELF_CHECK 照旧认（＝不发）
+    pub, live, own = None, False, bool(os.environ.get('THINKCUT_SELF_CHECK')) or not os.environ.get('THINKCUT_ASK_USER')
     if not own:
         try:
             from . import board
             pub, live = board.publish_stills(job, items, project, words)
         except Exception as e: say(f'样张没发到审片台（照旧在“预览”里弹出）：{e}')
     opened = False if live or own else open_file(out)
-    if own: say('自查样张（THINKCUT_SELF_CHECK）：没发到审片台、没弹“预览”。AI 看过没问题，要给用户看时不带 THINKCUT_SELF_CHECK 再出一次样张（会发到审片台）')
+    if own: say('自查样张：没发到审片台、没弹“预览”（默认只给 AI 自查：动画直接做进主线，用户在达芬奇里看）。AI 看过没问题就接着出片；用户点名要先看几帧时才加 THINKCUT_ASK_USER=1 再出一次（会发到审片台“动画”栏等他点）')
     if pub:
         say(f"样张已发到审片台“动画”栏：{pub['id']}（第 {len(pub['versions'])} 版）。用户在页面上点“可以”就是确认，自动记进 合成/确认记录.json，不用再 anim-confirm；"
             + (f'页面开着，没弹“预览”。读结果：workbench {job.dir} --list' if live else f'审片台页面没开着，跑 workbench {job.dir} --column 动画 打开给用户看'))

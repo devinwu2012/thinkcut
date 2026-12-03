@@ -644,6 +644,11 @@ def _upload(d, meta, execute=False, again=None, schedule=None):
     # 定时发布（2026-11-22 261122 反馈单 新9）：--schedule 的时间写进有定时字段的平台；没有的（YouTube）合在同一条草稿里，点发布就发
     # （用户 2026-11-22：“那YouTube就直接发了就行了，没有定时功能就没有吧，不需要”，并确认以后都这样）
     if schedule: meta = {**meta, 'schedule': parse_schedule(schedule)}
+    # 各平台标题（2026-12-03）：文案里有「## 各平台标题」时各平台用发布栏选定的那个，没点过的用第一个候选；老项目没有这一节照旧用主标题
+    import copywriting
+    meta, used = copywriting.with_titles(d, meta)
+    if any(r['source'] != '主标题' for r in used.values()):
+        print('各平台标题：' + '；'.join(f"{p}「{r['text']}」（{r['source']}）" for p, r in used.items()), file=sys.stderr)
     confirmed_by = final_gate(d)      # 成片是用户在审片台确认后导出的才往下走（预检也查）
     if confirmed_by: print('成片的用户确认：' + confirmed_by, file=sys.stderr)
     if not meta.get('materials_confirmed'):
@@ -685,7 +690,8 @@ def _upload(d, meta, execute=False, again=None, schedule=None):
         mapped_forms[t['account_id']] = content_form(meta, t, schemas[t['platform']], field_sources)
     if field_sources.get('limit_problems'):
         raise RuntimeError('这些资料超出平台上限，尚未上传文件：\n- ' + '\n- '.join(field_sources.pop('limit_problems')) +
-                           '\n改 项目.json：标题、话题整体改短改少；只有个别平台超的，在 platform_extra 里给那个平台单独写（如 {"小红书": {"title": "…"}}）。')
+                           '\n改 项目.json：标题、话题整体改短改少；只有个别平台超的，在 platform_extra 里给那个平台单独写（如 {"小红书": {"title": "…"}}）；'
+                           '文案里有各平台标题的，请用户在审片台发布栏给那个平台换一个或改短（title-pick）。')
     signature = {k: meta[k] for k in ('name', 'title', 'description', 'tags', 'targets', 'assets')}
     signature['file_hashes'] = files
     signature['delivery_package'] = meta['delivery_package']
@@ -828,7 +834,7 @@ def main():
     p = sp.add_parser('script-sync', help='把项目文案里的 标题、封面文字 写进 项目.json（title、cover_main）'); p.add_argument('directory')
     p = sp.add_parser('script', help='从项目文案 03_成片/<项目名>.md 取 标题／封面文字／口播正文'); p.add_argument('directory')
     p.add_argument('--part', choices=('标题', '封面', '封面文字', '口播', '口播正文', '简介', '标签', '话题', '小红书标题'), help='只取这一类；不写时全打出来并标明缺哪类')
-    for name in ('adopt', 'resolve-library', 'resolve-open', 'resolve-color', 'check', 'materials-check', 'accounts', 'cover-brief', 'cover-register', 'register-final', 'archive', 'archive-stills', 'seal', 'verify', 'upload', 'activities', 'copy-draft', 'copy-apply'):
+    for name in ('adopt', 'resolve-library', 'resolve-open', 'resolve-color', 'check', 'materials-check', 'accounts', 'cover-brief', 'cover-register', 'register-final', 'archive', 'archive-stills', 'seal', 'verify', 'upload', 'activities', 'copy-draft', 'copy-apply', 'titles', 'title-pick'):
         p = sp.add_parser(name); p.add_argument('directory')
         if name == 'resolve-library':
             p.add_argument('--migrate', action='store_true', help='工程是借用别的库建的（达芬奇开着时建的新片子）：迁回片子自己的库')
@@ -845,6 +851,8 @@ def main():
             p.add_argument('--srt', help='03_成片/字幕 里的 SRT'); p.add_argument('--project', required=True, help='达芬奇工程名'); p.add_argument('--timeline', required=True, help='最终时间线名')
         if name == 'cover-register':
             p.add_argument('--file', required=True); p.add_argument('--ratio', required=True, choices=['3:4', '4:3', '16:9'])
+        if name == 'title-pick':
+            p.add_argument('--platform', required=True, help='平台名：抖音、快手、小红书、视频号、哔哩哔哩、Youtube'); p.add_argument('--title', default='', help='这个平台用的标题；不写＝不单独定（回到默认第一个或主标题）')
         if name == 'copy-apply':
             p.add_argument('--file', required=True, help='用户在文档里确认的定稿 JSON（title、description、tags，可带 bilibili_category）')
     a = ap.parse_args()
@@ -937,6 +945,10 @@ def main():
             if a.cmd == 'upload':
                 for line in filter(None, (name_title_warning(meta),)): print(line, file=sys.stderr)      # 2026-11-24 用户定：文案只在审片台“文案”栏写，不再提醒和 Claude 文档对一遍
                 upload(d, meta, a.execute, a.again, a.schedule); return
+            if a.cmd in ('titles', 'title-pick'):
+                import copywriting
+                out = copywriting.pick_title(d, meta, a.platform, a.title) if a.cmd == 'title-pick' else copywriting.resolve_titles(d, meta)
+                print(json.dumps(out, ensure_ascii=False, indent=2)); return
             if a.cmd in ('copy-draft', 'copy-apply'):
                 import copywriting
                 if a.cmd == 'copy-draft': print('发布文案素材：' + str(copywriting.draft(d, meta))); return

@@ -100,7 +100,12 @@ async def run(name):
                     with contextlib.suppress(Exception):
                         await up_s.call_tool('timeline_versioning', {'action': 'begin_run', 'params': {'label': 'ThinkCut 后台 AI', 'initiator': 'thinkcut'}})
                     state['run'] = True
-                return await up_s.call_tool(tool, arguments)
+                res = await up_s.call_tool(tool, arguments)
+                note = ''
+                with contextlib.suppress(Exception): note = P.after_note(tool, arguments)
+                if note and not getattr(res, 'isError', False):
+                    with contextlib.suppress(Exception): res.content.append(types.TextContent(type='text', text=note))
+                return res
 
         @server.list_prompts()
         async def list_prompts(): return []

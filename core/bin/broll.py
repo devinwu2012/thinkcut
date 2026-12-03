@@ -36,6 +36,8 @@ def parser():
         if name=='plan':
             cmd.add_argument('--folder',action='append',default=[]);cmd.add_argument('--descriptions');cmd.add_argument('--supplements')
             cmd.add_argument('--more',action='store_true',help='加入其他项目/素材库的第二层候选')
+            cmd.add_argument('--file',action='append',default=[],help='加一个具体文件进候选（往期素材推荐里挑中的那条），可写多次')
+            cmd.add_argument('--no-library',action='store_true',help='不查素材库、不出往期素材推荐')
         if name=='apply':cmd.add_argument('--matches',required=True)
         if name in ('apply','adjust','undo','add-track'):cmd.add_argument('--apply',action='store_true')
         if name=='add-track':cmd.add_argument('--name',default='B-roll',help='新轨名字（默认 B-roll）')
@@ -86,7 +88,7 @@ def main(argv=None, preflight=service.preflight, session_type=service.Session):
                              reconcile_on_open=args.command in ('plan','apply','adjust'))
         command=args.command
         if command=='status':out={'工程':io.name,'时间线':io.main_name,'数据库':env['数据库'],'工作目录':str(session.work),'位置数':len(session.ledger['spots'])}
-        elif command=='plan':out=session.plan(args.folder,args.descriptions,args.supplements,more=args.more)
+        elif command=='plan':out=session.plan(args.folder,args.descriptions,args.supplements,more=args.more,files=args.file,library=not args.no_library)
         elif command=='apply':out=session.apply(service.read_json(args.matches),args.apply)
         elif command=='adjust':out=session.adjust(args.spot,use=args.use,segment=args.segment,remove=args.remove,reserve=args.reserve,face=args.face,audio=args.audio,apply=args.apply,crop_anchor=args.crop_anchor)
         elif command=='undo':

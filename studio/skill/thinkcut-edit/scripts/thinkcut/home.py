@@ -582,7 +582,8 @@ def make_handler(root, ports=None):
             except chat.Oops as e: raise Oops(str(e)) from None
         return g
     STRICT.update({'/api/chat/send': chat_call(lambda q: talk.send(q.get('text'), q.get('files'), q.get('images'), str(q.get('mode') or 'send'))), '/api/chat/stop': chat_call(lambda q: talk.stop()),
-                   '/api/chat/unqueue': chat_call(lambda q: talk.unqueue(str(q.get('id') or ''))), '/api/chat/next': chat_call(lambda q: talk.next()),
+                   '/api/chat/unqueue': chat_call(lambda q: talk.unqueue(str(q.get('id') or ''))),
+                   '/api/chat/requeue': chat_call(lambda q: talk.requeue(str(q.get('id') or ''))), '/api/chat/next': chat_call(lambda q: talk.next()),
                    '/api/chat/clear': chat_call(lambda q: talk.clear()), '/api/chat/open': chat_call(chat_open)})
 
     class H(BaseHTTPRequestHandler):

@@ -54,7 +54,7 @@ SCRIPTS = {
     'thinkcut_feedback.py': 'bin/thinkcut_feedback.py',  # 交反馈单（internal/经验/待审）
 }
 # 这几个程序里只读、只写项目的子命令留在 AI 那边跑（不用等代办）：程序名 → (要代办的子命令, 全局选项里带值的)
-CODA = {'library.py': ({'build', 'add-project', 'describe', 'notes-template', 'notes'}, {'--index', '--root'}),
+CODA = {'library.py': ({'build', 'add-project', 'describe', 'notes-template', 'notes', 'refresh', 'suggest'}, {'--index', '--root'}),      # refresh/suggest 会补索引（2026-12-03）
         'navigation.py': ({'render', 'preset-save'}, set()),
         'thinkcut_config.py': ({'new', 'remove', 'migrate'}, set())}
 TEMPLATES = {'出片.py': ('studio/skill/thinkcut-edit/assets/hyperframes_template', 'studio/skill/thinkcut-edit/assets/blender_template')}
@@ -283,11 +283,12 @@ def chat_policy(req):
     sub = next((a for a in argv if not a.startswith('-')), '')
     if name == 'thinkcut_edit.py' and sub.startswith('export'): raise ValueError('导出整片' + PAGE_ONLY)
     if name == 'project.py' and sub in ('upload', 'copy-apply'): raise ValueError('上传' + PAGE_ONLY)
+    if name == 'project.py' and sub == 'title-pick': raise ValueError('各平台用哪个标题只认你在发布栏亲手点（2026-12-03）；AI 只把候选写进项目文案「## 各平台标题」')
     if name == 'yxer_secure.py': raise ValueError('蚁小二' + PAGE_ONLY)
 
 
 def task_policy(req):
-    """子任务（2026-12-01，thinkcut/task.py）：和项目对话一样不导出、不上传；只多放行 project.py copy-apply——“写简介和标签”子任务要把字写进 项目.json
+    """子任务（2026-12-01，thinkcut/task.py）：和项目对话一样不导出、不上传；只多放行 project.py copy-apply——“写发布文案”子任务要把字写进 项目.json
     （这只是写字，存蚁小二草稿还是用户在发布栏点，正式发布在蚁小二客户端点）。"""
     name = str(req.get('script') or ''); argv = [str(a) for a in req.get('argv') or []]
     sub = next((a for a in argv if not a.startswith('-')), '')

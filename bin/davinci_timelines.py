@@ -184,6 +184,14 @@ def keep_user(d, names):
     return list(names)
 
 
+def unkeep_user(d, names):
+    """撤销用户刚点的“留着”（2026-12-03）：从 user_keep 拿掉，放回要问的名单。返回放回去的名字。"""
+    data = load(d); back = [n for n in names if n in data['user_keep']]
+    data['user_keep'] = [n for n in data['user_keep'] if n not in back]
+    data['ask'] += [n for n in back if n not in data['ask']]; save(d, data)
+    return back
+
+
 def _leave_archive(project):
     """媒体池的当前文件夹是 MCP 的 Archive 就切回根文件夹。切了返回 True。"""
     try:

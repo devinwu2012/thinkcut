@@ -67,6 +67,22 @@ def check(tool, action):
     return True, '', not (not a or READ.search(a))
 
 
+RIPPLE_NOTE = ('ThinkCut 提醒：这是波纹删（后面整体往前挪）。删的是口播时，删完马上在项目文件夹跑 '
+               '`thinkcut_edit.py words <项目> --cut <起帧>f-<止帧>f`（删掉的那段在时间线上的帧号），'
+               '不然审片台上后面的字、意见时间全比画面晚；字幕、导航条也要按新时间重出。')
+
+
+def after_note(tool, arguments):
+    """做完之后要提醒 AI 的话：波纹删口播 → 跑 words --cut（2026-12-03 一期片子：删了一句没跑，审片台字比画面晚 3.4 秒）。"""
+    arguments = arguments if isinstance(arguments, dict) else {}
+    a = str(arguments.get('action') or '').lower(); p = arguments.get('params')
+    if not isinstance(p, dict): p = {}
+    # 波纹删先要拿一次 confirm_token（达芬奇 MCP 默认 require_confirm_token；setup 工具不给，改不掉）：没带 token 的那次只是拿 token，还没删，不提醒
+    if 'confirm_token' not in p and 'confirmToken' not in p: return ''
+    if tool in TIMELINE_EDIT and (('delete' in a and p.get('ripple')) or 'ripple' in a): return RIPPLE_NOTE
+    return ''
+
+
 def lock_file():
     """和 thinkcut_edit 的 resolve.LOCK_FILE、broll 的 workspace.write_lock 是同一个文件（THINKCUT_RESOLVE_LOCK 可换，测试用）。"""
     return Path(os.environ.get('THINKCUT_RESOLVE_LOCK') or Path.home() / '.cache' / 'ai-talking-head-edit' / 'resolve-write.lock')

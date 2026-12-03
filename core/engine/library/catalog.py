@@ -324,6 +324,7 @@ def registry_items(folder):
 def scan_project(folder, old, log=print):
     folder = Path(folder).resolve()
     name = folder.name
+    started = time.time()
     files, assets, warnings = {}, [], []
     reused = hashed = 0
     for item in registry_items(folder):
@@ -350,6 +351,9 @@ def scan_project(folder, old, log=print):
             'basis': item.get('basis') or item.get('识别依据') or item.get('identification') or '',
             'duration_seconds': item.get('duration_seconds') or item.get('时长') or info['probe'].get('duration'),
             'sha256': info['sha256'], 'size': info['size'], 'probe': info['probe'], 'unorganized': False})
+    covers, cover_warnings = scan_covers(folder, old, {a['sha256'] for a in assets})
+    assets += covers
+    warnings += cover_warnings
     cut = main_cut_dir(folder)
     shots, mentions, animations = [], [], []
     if cut:
@@ -401,9 +405,48 @@ def scan_project(folder, old, log=print):
             animations.append({**shot, 'project': name, 'tools': tools, 'clip': clip, 'orientation': info.get('orientation')})
     log(f'{name}：素材 {len(assets)} 条（新算 sha256 {hashed}，沿用 {reused}），分镜镜头 {len(shots)} 个'
         + (f'（主制作目录 {cut.relative_to(folder)}）' if cut else '（没有分镜）'))
-    return {'version': VERSION, 'name': name, 'folder': str(folder), 'scanned_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+    return {'version': VERSION, 'name': name, 'folder': str(folder), 'scanned_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'scanned_ts': started,
             'main_cut': str(cut) if cut else None, 'files': files, 'assets': assets, 'shots': animations,
             'mentions': mentions, 'warnings': warnings}
+
+
+COVER_DIR = Path('03_成片')/'封面'
+COVER_RATIOS = {'3x4': '3:4', '4x3': '4:3', '16x9': '16:9', '9x16': '9:16'}
+
+
+def scan_covers(folder, old, known):
+    """这一期定稿的封面（03_成片/封面 里的图）也进素材库：以后片子里要“展示那期视频的封面”时找得到（2026-12-03 用户：“那期视频封面也在这里展示”）。
+    描述用 项目.json 里的片名和封面字自动写，不用看图补写。"""
+    folder = Path(folder)
+    place = folder/COVER_DIR
+    if not place.is_dir():
+        return [], []
+    try:
+        project = media.read_json(folder/'项目.json') if (folder/'项目.json').exists() else {}
+    except ValueError:
+        project = {}
+    title = project.get('title') or folder.name
+    words = '／'.join(w for w in [' '.join(str(project.get('cover_main') or '').split()), ' '.join(str(project.get('cover_sub') or '').split())] if w)
+    covers, warnings = [], []
+    for path in sorted(place.iterdir()):
+        if path.name.startswith('.') or not path.is_file() or kind_of(path) != 'photo':
+            continue
+        try:
+            info, _ = file_identity(path, old.get('files', {}).get(str(path)))
+        except (OSError, RuntimeError, ValueError) as error:
+            warnings.append(f'{path.name}：{error}')
+            continue
+        if info['sha256'] in known:
+            continue
+        known.add(info['sha256'])
+        ratio = next((v for k, v in COVER_RATIOS.items() if k in path.stem), '')
+        covers.append({
+            'project': folder.name, 'path': str(path), 'category': '封面', 'content': f'《{title}》封面',
+            'purpose': ('封面 '+ratio).strip(), 'original_name': path.name,
+            'registry_description': f'这一期《{title}》的封面{"（"+ratio+"）" if ratio else ""}' + (f'，封面字：{words}' if words else ''),
+            'basis': '03_成片/封面', 'duration_seconds': 0, 'sha256': info['sha256'], 'size': info['size'],
+            'probe': info['probe'], 'unorganized': False})
+    return covers, warnings
 
 
 def scan_unsorted(folder, old, log=print):
@@ -611,7 +654,7 @@ def project_cache_path(index_dir, name):
     return Path(index_dir)/'项目'/(name+'.json')
 
 
-FINISHED_NAME = 'finish'  # 2026-11-17 用户定：做完的项目移进 片子文件夹/finish，素材库照样要找得到
+FINISHED_NAME = thinkcut_config.load().get('做完的片子子文件夹') or 'finish'  # 2026-11-17 用户定：做完的项目移进 片子文件夹/finish，素材库照样要找得到（名字按配置）
 
 
 def discover_projects(root, notes=None):
@@ -671,7 +714,7 @@ def build(*, root=VIDEOS_ROOT, index_dir=INDEX_DIR, projects=None, log=print):
     if projects is None and not Path(root).is_dir():
         raise ValueError(f'找不到放片子的文件夹：{root}（不存在或不是文件夹）。先确认 NAS 已连接、--root 写对了再建；这次没有改动已有索引')
     index_dir = _prepare(index_dir)
-    skipped = []
+    skipped, failed = [], []
     with exclusive_lock(index_dir/'.lock', '素材库正在另一处建索引'):
         if projects is None:
             folders = discover_projects(root, skipped)
@@ -700,11 +743,26 @@ def build(*, root=VIDEOS_ROOT, index_dir=INDEX_DIR, projects=None, log=print):
                 reason = str(error) if isinstance(error, (ValueError, RuntimeError)) else f'项目里有文件内容格式不对或读不了（{error!r}）'
                 skipped.append(f'项目「{folder.name}」这次跳过，没有更新（素材库里保留它上次的内容）：{reason}')
                 log(skipped[-1])
+                failed.append(folder.name)
+                _mark_failed(index_dir, folder, reason)
                 continue
             atomic_json(project_cache_path(index_dir, folder.name), cache)
         result = rebuild(index_dir, log=log)
         result['warnings'] = skipped+result['warnings']
+        result['failed_projects'] = failed
         return result
+
+
+def _mark_failed(index_dir, folder, reason):
+    """扫描失败也记下时间（failed_ts）：项目没再改动前，refresh 不再每次重扫、也不报“补过了”（2026-12-03 代码审查）。
+    上次的内容照旧保留；从没扫成功过的项目记一个空壳，不往库里加东西。"""
+    path = project_cache_path(index_dir, Path(folder).name)
+    cache = _load_cache(index_dir, Path(folder).name) if path.exists() else {}
+    if cache.get('version') != VERSION:
+        cache = {'version': VERSION, 'name': Path(folder).name, 'folder': str(Path(folder).resolve()), 'files': cache.get('files', {}),
+                 'assets': [], 'shots': [], 'mentions': [], 'warnings': [], 'main_cut': None}
+    cache.update(failed_ts=time.time(), failed_reason=reason, failed_folder=str(Path(folder).resolve()))
+    atomic_json(path, cache)
 
 
 def write_pending(index_dir, records, log=print):
@@ -901,3 +959,187 @@ def merge_project_notes(index_dir, folder):
         current.update(accepted)
         atomic_json(index_dir/'描述.json', current)
         return len(accepted), skipped, rebuild(index_dir)
+
+
+# ---------- 自动保持最新（2026-12-03 用户：“我们通用的素材都让他知道一下”） ----------
+# 以前只有片子收尾走反馈第 5 步才更新，11-22 以后的项目基本没进库。现在查库前先看哪些项目有变化，只重算那几期。
+
+def _mtime(path):
+    try:
+        return Path(path).stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def project_signature(folder, main_cut=None):
+    """这一期“素材库关心的东西”最后一次改动的时间：素材清单、项目说明、素材库说明、封面、主制作目录的分镜和合成。"""
+    folder = Path(folder)
+    paths = [folder/'01_原始素材'/'素材清单.json', folder/'项目.json', folder/NOTES_FILE, folder/COVER_DIR]
+    cut = Path(main_cut) if main_cut else main_cut_dir(folder)
+    if cut:
+        paths += [cut/'分镜.json', cut/'分镜规格.json', cut/'合成', cut/'卡片合成'/'镜头']
+    return max(_mtime(p) for p in paths)
+
+
+def _scanned_ts(cache):
+    """上次扫描（成功或失败）的时间。"""
+    ts = float(cache.get('scanned_ts') or 0)
+    if not ts:
+        try:
+            ts = time.mktime(time.strptime(cache.get('scanned_at', ''), '%Y-%m-%d %H:%M:%S'))
+        except ValueError:
+            ts = 0.0
+    return max(ts, float(cache.get('failed_ts') or 0))
+
+
+_META = {}      # 项目缓存的几个字段，按文件改动时间记住：审片台进程里反复 refresh 不用每次读整份缓存
+
+
+def _cache_meta(path):
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _META:
+        try:
+            cache = media.read_json(path)
+        except ValueError:
+            cache = {}
+        _META[key] = {'version': cache.get('version'), 'folder': cache.get('failed_folder') or cache.get('folder'),
+                      'main_cut': cache.get('main_cut'), 'ts': _scanned_ts(cache)}
+    return _META[key]
+
+
+def _metas(index_dir):
+    return {p.stem: _cache_meta(p) for p in sorted((Path(index_dir)/'项目').glob('*.json')) if p.stem != '_未整理'}
+
+
+def stale_projects(root, index_dir, exclude=(), metas=None):
+    """片子文件夹（含 finish）里，素材库里还没有、或之后又改过的项目。exclude：不看的项目（比如正在做的这一期）。"""
+    metas = _metas(index_dir) if metas is None else metas
+    skip = {Path(p).resolve() for p in exclude if p}
+    stale = []
+    for folder in discover_projects(root) if Path(root).is_dir() else []:
+        if folder.resolve() in skip:
+            continue
+        meta = metas.get(folder.name) or {}
+        if meta.get('version') != VERSION or meta.get('folder') != str(folder.resolve()):
+            stale.append(folder)
+        elif project_signature(folder, meta.get('main_cut')) > meta['ts']:
+            stale.append(folder)
+    return stale
+
+
+def gone_projects(root, metas):
+    """库里有、但项目文件夹已经不在了的（改了名、删了）：只算放片子的文件夹（或它下面的 finish）里的，而且那个上级文件夹还在。
+    NAS 没挂上、别的盘没插时上级文件夹也不在，这种不算没了，库里的内容照旧留着（2026-12-03 代码审查）。"""
+    root = Path(root).resolve()
+    present = {f.name for f in discover_projects(root)} if root.is_dir() else set()
+    gone = []
+    for name, meta in metas.items():
+        folder = Path(meta.get('folder') or '')
+        if not meta.get('folder') or name in present or folder.parent not in (root, root/FINISHED_NAME):
+            continue
+        if folder.parent.is_dir() and not (folder/'01_原始素材').is_dir():
+            gone.append(name)
+    return gone
+
+
+def _notes_pending(index_dir, folder):
+    """项目里填好的 素材库说明.json 比上次写进素材库新：顺手写进去（填得不对的不硬写，留给收尾那一步按提示改）。"""
+    path = Path(folder)/NOTES_FILE
+    if not path.exists():
+        return False
+    try:
+        value = media.read_json(path)
+    except ValueError:
+        return False
+    if not any(isinstance(i, dict) and (i.get('description') or '').strip() for i in value.get('items', [])):
+        return False
+    done = load_descriptions(index_dir)
+    merged = max((time.mktime(time.strptime(v['at'], '%Y-%m-%d')) for v in done.values()
+                  if isinstance(v, dict) and v.get('by') == 'project' and v.get('project') == Path(folder).name and v.get('at')), default=0.0)
+    return _mtime(path) > merged + 86400      # 记录只精确到天：同一天写过就不重复
+
+
+def refresh(*, root=VIDEOS_ROOT, index_dir=INDEX_DIR, exclude=(), log=print, build_missing=False):
+    """查库前调用：只重算有变化的项目，填好的素材库说明顺手写进去；改了名、删掉的项目从库里去掉。从不自动全量重建。
+    别处正在建索引、NAS 没连上时不更新，照旧用现有的库。
+    返回 {'updated': [项目名…], 'removed': [项目名…], 'failed': [项目名…], 'notes': [写进说明的项目名…], 'skipped': 原因或 None}。"""
+    result = {'updated': [], 'removed': [], 'failed': [], 'notes': [], 'skipped': None}
+    if not Path(root).is_dir():
+        result['skipped'] = f'找不到放片子的文件夹（{root}），素材库没更新'
+        return result
+    if not (Path(index_dir)/'素材库.sqlite').exists():
+        if not build_missing:      # 还没建过库：第一次全量建要一两分钟，只在明确要建时做（build、审片台素材库面板）
+            result['skipped'] = '还没建素材库（python3 bin/library.py build）'
+            return result
+        try:
+            build(root=root, index_dir=index_dir, log=log)
+        except RuntimeError as error:
+            result['skipped'] = str(error)
+            return result
+        result['updated'] = ['（第一次建库）']
+        return result
+    metas = _metas(index_dir)
+    stale = stale_projects(root, index_dir, exclude, metas)
+    gone = gone_projects(root, metas)
+    if not stale and not gone:
+        return result
+    try:
+        if gone:
+            with exclusive_lock(Path(index_dir)/'.lock', '素材库正在另一处建索引'):
+                for name in gone:
+                    project_cache_path(index_dir, name).unlink(missing_ok=True)      # 只删索引里的记录，不碰项目
+                if not stale:
+                    rebuild(index_dir, log=log)
+        if stale:
+            built = build(root=root, index_dir=index_dir, projects=stale, log=log)
+            result['failed'] = built.get('failed_projects', [])
+    except RuntimeError as error:      # 另一处正在建：这次就用现有的库
+        result['skipped'] = str(error)
+        return result
+    result['removed'] = gone
+    result['updated'] = [f.name for f in stale if f.name not in result['failed']]
+    for folder in stale:
+        if folder.name not in result['failed'] and _notes_pending(index_dir, folder):
+            try:
+                merge_project_notes(index_dir, folder)
+                result['notes'].append(folder.name)
+            except (ValueError, RuntimeError) as error:
+                log(f'{folder.name} 的素材库说明没写进去（收尾时按提示改）：{str(error).splitlines()[0]}')
+    return result
+
+
+SUGGEST_FILE = Path('02_制作')/'往期素材推荐.json'
+
+
+def project_lines(folder):
+    """这一期要配画面的口播，一段一条：有分镜的按分镜里的 B 镜头（带镜头号），没有就按 口播字时间.json 断成小句。返回 ([{'text','shot','start','end'}], 来源说明)。"""
+    folder = Path(folder)
+    cut = main_cut_dir(folder)
+    if cut:
+        shots = [s for s in shot_texts(cut) if s['voice']]
+        if shots:
+            return [{'text': s['voice'], 'shot': s['shot'], 'start': s['start'], 'end': s['end']} for s in shots], f'分镜（{cut.relative_to(folder)}）'
+    words = sorted((p for p in (folder/'02_制作').glob('**/口播字时间.json') if not any(_skip_dir(x) for x in p.relative_to(folder).parts[:-1])),
+                   key=lambda p: -p.stat().st_mtime) if (folder/'02_制作').is_dir() else []
+    for path in words:
+        try:
+            tokens = media.read_json(path).get('tokens', [])
+        except ValueError:
+            continue
+        lines, current, start = [], '', None
+        for prev, token in zip([None]+tokens, tokens):
+            gap = prev is not None and float(token.get('t0', 0)) - float(prev.get('t1', 0)) > 0.35
+            if current and (gap or len(current) >= 16):
+                lines.append({'text': current, 'shot': None, 'start': start, 'end': float(prev.get('t1', 0))})
+                current, start = '', None
+            if start is None:
+                start = float(token.get('t0', 0))
+            current += str(token.get('c', ''))
+        if current:
+            lines.append({'text': current, 'shot': None, 'start': start, 'end': float(tokens[-1].get('t1', 0))})
+        if lines:
+            return lines, f'口播转写（{path.relative_to(folder)}）'
+    return [], ''

@@ -492,6 +492,26 @@ class QueueInterImage(ProjectChat):
         self.assertTrue([m for m in s['messages'] if m['role'] == 'me'][-1].get('queued'))
         self.assertTrue(all(m['state'] == '完成' for m in s['messages'] if m['role'] == 'ai'))
 
+    def test_unqueue_can_be_undone(self):          # 2026-12-03 用户：“类似的事都应该有撤销或者取消的接口”
+        E.choose('claude'); self.ok('/api/chat/send', {'text': '慢慢来'}); self.wait_for(lambda s: s['busy'])
+        ids = [self.ok('/api/chat/send', {'text': t, 'mode': 'queue'})['queued'] for t in ('第一条', '第二条', '第三条')]
+        texts = lambda: [x['text'] for x in self.state()['queue']]
+        self.ok('/api/chat/unqueue', {'id': ids[1]}); self.assertEqual(texts(), ['第一条', '第三条'])
+        self.assertEqual(self.req('/api/chat/requeue', {'id': ids[1]}, page_=False)[0], 403)
+        self.ok('/api/chat/requeue', {'id': ids[1]}); self.assertEqual(texts(), ['第一条', '第二条', '第三条'])            # 放回原来的位置
+        code, out = self.req('/api/chat/requeue', {'id': ids[1]}); self.assertFalse(out['ok'])
+        self.ok('/api/chat/unqueue', {'id': ids[1]}); self.ok('/api/chat/unqueue', {'id': ids[0]}); self.assertEqual(texts(), ['第三条'])
+        self.ok('/api/chat/requeue', {'id': ids[1]}); self.assertEqual(texts(), ['第二条', '第三条'], '前一条不在了：放最前面，不按老位置号排到后面')
+        self.ok('/api/chat/requeue', {'id': ids[0]}); self.assertEqual(texts(), ['第一条', '第二条', '第三条'])
+        self.ok('/api/chat/stop')
+
+    def test_requeue_when_idle_sends_it(self):        # 删排队的时候 AI 正好做完：放回来要接着发，不能卡在队列里
+        E.choose('claude'); self.ok('/api/chat/send', {'text': '稍等一下'}); self.wait_for(lambda s: s['busy'])
+        q = self.ok('/api/chat/send', {'text': '稍等 放回来的', 'mode': 'queue'})['queued']
+        self.ok('/api/chat/unqueue', {'id': q}); self.idle(40)
+        self.ok('/api/chat/requeue', {'id': q}); s = self.idle(40)
+        self.assertEqual([m['text'] for m in s['messages'] if m['role'] == 'me'][-1], '稍等 放回来的'); self.assertEqual(s['queue'], [])
+
     def test_stop_keeps_queue_for_user(self):
         E.choose('claude'); self.ok('/api/chat/send', {'text': '慢慢来'}); self.wait_for(lambda s: s['busy'] and self.last_ai(s)['steps'])
         self.ok('/api/chat/send', {'text': '稍等 下一件', 'mode': 'queue'})

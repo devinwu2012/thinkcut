@@ -69,7 +69,7 @@ PIC_REL = re.compile(r'[^\s`\'"“”「」<>()（）|｜，。、；：！？*]
 KEEP = 300                       # 记录最多留多少条
 STEPS = 30                       # 每条回复的过程要点最多留几条
 OPT = re.compile(r'^\s*(?:选项|请选)[:：]\s*(.+?)\s*$')
-TASK_KINDS = ('封面', '动画', '导航条', 'B-roll', '简介标签', '其他')      # 子任务种类（task.py 的固定流程按它）
+TASK_KINDS = ('封面', '动画', '导航条', 'B-roll', '简介标签', '各平台标题', '其他')      # 子任务种类（task.py 的固定流程按它）
 FOCUS = re.compile(r'^\s*(?:转到|接到)项目[:：]\s*(.+?)\s*$')
 
 # 只认页面上亲手点的三件事：对话里说了，程序直接回一句（不交给 AI）。问问题（吗、怎么、哪……）照常交给 AI 回答。
@@ -371,9 +371,29 @@ class Chat:
         return {'queued': item['id']}
 
     def unqueue(self, qid):
+        """删掉排队的一条：不真删，挪进 unqueued（留 20 条），几秒内能撤销（requeue，2026-12-03）。"""
         def f(d):
-            q = d.get('queue') or []; n = len(q); d['queue'] = [x for x in q if x.get('id') != qid]; return n - len(d['queue'])
+            q = d.get('queue') or []; x = next((x for x in q if x.get('id') == qid), None)
+            if not x: return 0
+            k = q.index(x); q.remove(x); d['queue'] = q
+            d['unqueued'] = ((d.get('unqueued') or []) + [{**x, 'pos': k, 'after': q[k - 1]['id'] if k else None, 'gone': now()}])[-20:]; return 1
         return {'removed': self.edit(f)}
+
+    def requeue(self, qid):
+        """撤销刚才删掉的排队：放回原来那条的后面（按前一条的编号找；前面那条已经发走了、或本来就在最前面，就放最前面）。"""
+        def f(d):
+            u = d.get('unqueued') or []; x = next((x for x in reversed(u) if x.get('id') == qid), None)
+            if not x: raise Oops('找不到刚删掉的这条（可能已经撤销过了）')
+            q = d.setdefault('queue', [])
+            if len(q) >= QUEUE_MAX: raise Oops(f'排队的已经有 {QUEUE_MAX} 条了：先删掉几条再撤销')
+            was_empty = not q
+            k = next((i + 1 for i, y in enumerate(q) if x.get('after') and y.get('id') == x['after']), 0)
+            u.remove(x); item = {k2: v for k2, v in x.items() if k2 not in ('pos', 'after', 'gone')}; q.insert(k, item); return item, was_empty
+        item, was_empty = self.edit(f)
+        if self.runner and self.runner.busy() and not self.busy(): self._wait_then_next(lambda: self.runner.busy())
+        elif was_empty and not self.busy() and not (self.runner and self.runner.busy()):     # 删掉的时候 AI 正好做完（队列空了没接着发）：放回来就发
+            with contextlib.suppress(Oops): self.next()        # 队列里本来还有别的、AI 闲着＝你停下过（“发下一条”等你点），不自动发
+        return {'queued': item['id']}
 
     def send_now(self, qid):
         """排队条上的“现在发”（2026-12-01）：从队列里拿出这一条，AI 正在回复就当插话现在送进去；没在回复就直接发。"""

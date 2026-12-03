@@ -33,10 +33,29 @@ def sha(f):
     return h.hexdigest()
 
 
+RATIO = re.compile(r'^\s*(\d{1,2}:\d{1,2})(?!\d)')
+
+
+def ratio_set(labels):
+    """选项名是不同的比例（“3:4 竖版”“4:3 横版”“16:9 宽屏”）：这是同一张封面的整套比例，不是几个方向让人挑一个。"""
+    rs = [RATIO.match(str(x)) for x in labels or []]
+    return len(rs) >= 2 and all(rs) and len({m.group(1) for m in rs}) == len(rs)
+
+
+def _cover_kind(it):
+    """2026-12-03 一期片子里用户：“出了 3 个封面，但是我并不能给他确认……我觉得都 OK 就选确认”——选定方向后出的全部比例用 --reply 换新版，
+    沿用了第一版的“多选一”，只剩“选这个”、点不了“可以”，整栏也定不了。封面栏里按比例分的一整套一律算“可以”（发布时和读老数据时都改）。"""
+    if it.get('column') != '封面': return
+    for v in it.get('versions') or []:
+        if v.get('kind') == '多选一' and ratio_set([f.get('label') for f in v.get('files') or []]): v['kind'] = '可以'
+    if it.get('versions'): it['kind'] = it['versions'][-1].get('kind', it.get('kind'))
+
+
 def load(job):
     f = board_file(job); d = read_data(f)
     d.setdefault('说明', '审片台的项（发布的图、试听、多选一）和用户改的字（thinkcut_edit.py workbench）。格式见 skill/thinkcut-edit/references/审片工作台.md')
     d.setdefault('schema', 1); d.setdefault('items', []); d.setdefault('edits', []); d.setdefault('drafts', {})
+    for it in d['items']: _cover_kind(it)
     return d
 
 
@@ -67,6 +86,72 @@ def withdraw(job, iid, note=''):
     def fn(d):
         it = item(d, iid); it['撤回'] = {'at': now(), 'note': note or ''}; return it['title']
     title = edit(job, fn); print(f'已撤回 {iid}（{title}）' + (f'：{note}' if note else '')); return title
+
+
+def hide(job, iid, on=True):
+    """用户在页面上把一项收起（2026-12-03 用户：“这些东西我也可以给它叉掉……放到归档里，不要一直在这卡着”，例如已经在对话里定了的）。
+    和 AI 的 withdraw 一样只打“撤回”标记、不删；记 who=用户，只有用户收起的才能在页面上恢复（on=False）。"""
+    def fn(d):
+        it = item(d, iid); w = it.get('撤回')
+        if on:
+            if w: raise Oops('这一项已经收起了')
+            it['撤回'] = {'at': now(), 'note': '你在页面上收起', 'who': '用户'}
+        else:
+            if not w: raise Oops('这一项没有收起')
+            if w.get('who') != '用户': raise Oops('这一项是 AI 撤回的，不能在这里恢复')
+            it.pop('撤回')
+        return {'ok': True, 'id': iid, 'title': it['title']}
+    return edit(job, fn)
+
+
+def cancel_user(job, iid, on=True):
+    """用户取消自己在这一项上还没提交的操作（点的可以／选这个、写的意见）（2026-12-03 用户：“我提的这个意见或修改意见，应该是我可以撤销或者删除的”）。
+    只收还没提交 AI 的；不真删，挪进 项['取消']，on=False 撤销（期间这一项又有新事就不能撤销）。点“可以”时记进 合成/确认记录.json 的那条一起收回、一起放回。"""
+    from . import anim as A
+    def fn(d):
+        it = item(d, iid); ev = it['events']
+        if on:
+            # 在锁里判断（以前先 send_info 再进锁，中间 AI 接了也能取消）：提交了 AI 还没接的也能取消（点“可以”会直接提交，2026-12-03）
+            r = None if it.get('撤回') or not state(it)[1] else _sent(d).get(_ekey(it))
+            if (r or {}).get('picked') or it.get('撤回') or not state(it)[1]: raise Oops('AI 已经接手了，不能取消：回它一句说明就行')
+            k = len(ev)
+            while k and ev[k - 1]['type'] == 'user':
+                k -= 1
+                if ev[k].get('after_sent'): break      # 再往前的用户操作已经交给 AI 了（例如先写的要求），不跟着取消
+            gone = ev[k:]
+            if not gone: raise Oops('这一项没有还没提交的操作')
+            del ev[k:]; it['取消'] = {'at': now(), 'events': gone, 'n': len(ev)}
+        else:
+            c = it.get('取消')
+            if not c: raise Oops('没有可以撤销的取消')
+            if len(ev) != c['n']: raise Oops('这一项之后又有新的变化，撤销不了')
+            gone = c['events']; ev.extend(gone); it.pop('取消')
+        vers = {x['v']: x.get('anim') or {} for x in it['versions']}
+        return [(e, vers.get(e.get('v'), {})) for e in gone]
+    got = edit(job, fn); gone = [e for e, _ in got]
+    sig = {(_anim_words(e['action'], e.get('pick'), e['at']), Path(a['project']).name if a.get('project') else None, tuple(a.get('shots') or ()))
+           for e, a in got if (e.get('anim') or {}).get('ok')}
+    if sig:          # 确认记录：取消时挪进 cancelled，撤销时放回；同一秒点了两项时 words 一样，再对上工程和镜头
+        r = A._records(job); src, dst = (r['items'], r.setdefault('cancelled', [])) if on else (r.setdefault('cancelled', []), r['items'])
+        move = [x for x in src if any(x.get('words') == w and (p is None or (x.get('project') == p and tuple(x.get('shots') or ()) == sh)) for w, p, sh in sig)]
+        for x in move: src.remove(x); dst.append(x)
+        if move: A.wj(job.p('合成', '确认记录.json'), r)
+    return {'ok': True, 'id': iid, 'n': len(gone)}
+
+
+def hidden(items):
+    """用户收起的项（页面“已收起”里列出来，能恢复）。"""
+    return [{'id': x['id'], 'column': x['column'], 'title': x['versions'][-1]['title'], 'at': x['撤回']['at']} for x in items if (x.get('撤回') or {}).get('who') == '用户']
+
+
+def _ekey(it):
+    """这一项现在的待处理键（和 todo_keys 一样：看最后一件事）。"""
+    e = it['events'][-1]; return f"{it['id']}@{_h([e.get('at'), e.get('action'), e.get('pick'), e.get('text')])}"
+
+
+def _mark_after_sent(d, it, ev):
+    """用户在这一项上接着点/写之前，上一件用户操作已经交给 AI 了：新事件记 after_sent，取消时不把前面那件一起收回（B1）。"""
+    if it['events'] and it['events'][-1]['type'] == 'user' and _ekey(it) in _sent(d): ev['after_sent'] = True
 
 
 def item(d, iid):
@@ -101,20 +186,33 @@ def latest(it): return it['versions'][-1]
 def _h(x): return hashlib.sha256(json.dumps(x, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:10]
 
 
+def marker_key(x):
+    """审核线一条标记的待处理键。用户回答了 AI 的回问：算新的一件（老标记没有 thread，键和以前一样）。"""
+    th = x.get('thread')
+    return f"#{x['id']}@{_h([x.get('text'), x.get('frame'), x.get('imgs'), x.get('t'), x.get('t_end')] + ([len(th)] if th else []))}"
+
+
+def note_key(n): return f"稿{n['id']}@{_h([n['text'], n['quote'], len(n['thread'])])}"
+
+
+def is_sent(job, key):
+    """在别的数据文件的锁里用：这个键已经提交 AI 了吗（已发、AI 接了都算；读 审片台.json 不加锁，不会和外面那把锁等死）。"""
+    return key in _sent(load(job))
+
+
 def todo_keys(job):
     """AI 还没处理的事 → {键: (栏目, 页面上的编号)}：其余栏目里最后一件事是用户做的项、用户改的字、审核线这一轮待处理的标记、用户改的导航条文字。"""
     from . import workbench as W
     d = load(job); out = {}
     for it in live(d['items']):
         if state(it)[1]:
-            e = it['events'][-1]; out[f"{it['id']}@{_h([e.get('at'), e.get('action'), e.get('pick'), e.get('text')])}"] = (it['column'], it['id'])
+            out[_ekey(it)] = (it['column'], it['id'])
     for e in d['edits']:
         if not e.get('handled'): out[f"{e['id']}@{_h([e.get('at'), e.get('new')])}"] = (e['column'], e['id'])
     m = W.load(job)
     for x in m['markers']:
         if x['round'] == m['round'] and x['status'] == '待处理' and (x.get('text') or x.get('frame') or x.get('imgs')):
-            th = x.get('thread')     # 用户回答了 AI 的回问：算新的一件（老标记没有 thread，键和以前一样）
-            out[f"#{x['id']}@{_h([x.get('text'), x.get('frame'), x.get('imgs'), x.get('t'), x.get('t_end')] + ([len(th)] if th else []))}"] = ('审核线', f"#{x['id']}")
+            out[marker_key(x)] = ('审核线', f"#{x['id']}")
     # 用户改的导航条文字：导航条已经是这些字了（AI 照改完）或 AI 回复过（--reply 导航条）就算处理完，不再挂着（261122：改完没法标，页面一直“1 条没发给 AI”）
     try: now_labels = {c['id']: c['label'] for c in W.chapters(job)}
     except Exception: now_labels = {}
@@ -123,7 +221,7 @@ def todo_keys(job):
     from . import writing as X                    # 文案栏（写稿）：用户提的意见（待处理）、点了“定稿”AI 还没回话
     try:
         for n in X.load(job)['notes']:
-            if n['status'] == '待处理' and n['text']: out[f"稿{n['id']}@{_h([n['text'], n['quote'], len(n['thread'])])}"] = (WRITE, f"稿{n['id']}")
+            if n['status'] == '待处理' and n['text']: out[note_key(n)] = (WRITE, f"稿{n['id']}")
         fk = X.final_key(job, d)
         if fk: out[fk] = (WRITE, '定稿')
         kk = X.kick_key(job, d)
@@ -162,7 +260,7 @@ def col_sig(job, column):
     if column == WRITE:
         from . import writing as X; sig.append(X.sig(job))
     if column == '上传文案':
-        try: u = upload_info(job); sig.append([u.get('title'), u.get('description'), u.get('tags')])
+        try: u = upload_info(job); sig.append([u.get('title'), u.get('description'), u.get('tags'), {k: v['text'] for k, v in ((u.get('platforms') or {}).get('use') or {}).items()}])
         except Exception: pass
     return _h(sig)
 
@@ -259,11 +357,11 @@ def send_info(job):
             'unsent_ids': sorted(i for i, x in ids.items() if x == 'unsent'), 'stale': stale, 'stale_after': int(STALE)}
 
 
-def send(job, column, settle_after=True):
+def send(job, column, settle_after=True, only=None):
     """用户在某一栏点“发给 AI”（只收页面的请求）：只发这一栏还没处理的事。发了 AI 还没接的，再点一次就是再叫一遍。
     导航文字、上传文案：发的都是用户自己写好的字（没有让 AI 改的要求、没有等你看的卡片）时，这一栏同时记成“你定了”（用户：“我发给AI基本上也就定了，因为内容都是我写完了的”）。"""
     if column not in COLUMNS: raise Oops('不认识的栏目')
-    keys = todo_keys(job); mine = [k for k, (c, _) in keys.items() if c == column]; name = LABEL.get(column, column)
+    keys = todo_keys(job); mine = [k for k, (c, i) in keys.items() if c == column and (only is None or i == only)]; name = LABEL.get(column, column)   # only：只发这一项（点“可以”时直接交给 AI）
     if not mine: raise Oops(f'“{name}”这一栏现在没有要 AI 处理的：先点“可以”“选这个”、写要求、改字或记标记')
     at = now()
     def g(d):
@@ -479,7 +577,7 @@ def audio_of(video):
     return out
 
 
-def publish(job, column, title, look, kind, files=(), labels=None, key=None, iid=None, note='', anim=None, checks=None, assume='', draft=False, placeholder=False):
+def publish(job, column, title, look, kind, files=(), labels=None, key=None, iid=None, note='', anim=None, checks=None, assume='', draft=False, placeholder=False, for_='', where=None):
     """发布一项给用户看（AI 用）。同一项（iid 或 key 相同）再发布＝换新版，旧版留在卡片历史里。返回这一项。
     初稿模式（2026-11-22 用户定“先做出来再改”）：draft＝这一版是 AI 没问用户、按自己判断做的初稿；placeholder＝里面是占位的东西（机器配音、生成图）；
     assume＝“我是这么假设的：……”（AI 拿不准时不问，按最合理的做并写在这里）。三样只是卡片上的小标签和一句话，不是第五种状态。"""
@@ -504,13 +602,17 @@ def publish(job, column, title, look, kind, files=(), labels=None, key=None, iid
     if labels and len(labels) != len(files): raise Oops(f'--labels 要和文件一样多（{len(files)} 个）')
     if not labels: labels = [chr(65 + k) for k in range(len(files))] if kind == '多选一' else [f.stem for f in files]
     if kind == '多选一' and len(set(labels)) != len(labels): raise Oops('多选一的选项名不能重复')
+    if column == '封面' and kind == '多选一' and ratio_set(labels): kind = '可以'      # 一整套比例：看好了点“可以”（见 _cover_kind）
     ainfo = _anim_check(job, anim, kind, files, labels, checks) if anim else None
+    for_ = str(for_ or '').strip()          # 为哪条意见出的（统一事项栏 2026-12-03：#12、稿2 或别的项 动3；页面上挂进那张事项卡）
+    if for_ and not re.fullmatch(r'#\d+|稿\d+|[文听动导封传]\d+', for_): raise Oops('--for 写意见的编号：审片意见 #12、文稿意见 稿2，或别的项 动3')
 
     def f(d):
         it = None
         if iid: it = item(d, iid)
         elif key: it = next((x for x in d['items'] if x.get('key') == key), None)
         if it and it['column'] != column: raise Oops(f'{it["id"]} 在“{it["column"]}”栏，不在“{column}”栏')
+        if it and (it.get('撤回') or {}).get('who') == '用户': it.pop('撤回')      # 用户收起过的又出新版：放出来，不然新版看不到
         if not it:
             n = 1 + max([int(re.sub(r'\D', '', x['id']) or 0) for x in d['items'] if x['id'].startswith(PREFIX[column])] or [0])
             it = {'id': f'{PREFIX[column]}{n}', 'column': column, 'key': key, 'created': now(), 'versions': [], 'events': []}
@@ -521,12 +623,14 @@ def publish(job, column, title, look, kind, files=(), labels=None, key=None, iid
         if assume and assume.strip(): ver['assume'] = assume.strip()
         if draft: ver['draft'] = True
         if placeholder: ver['placeholder'] = True
+        if where: ver['where'] = where          # 成片哪几段（--where；事项卡上“▶ 达芬奇 m:ss”，2026-12-03）
         it['versions'].append(ver); it['events'].append({'type': 'publish', 'v': v, 'at': ver['at'], 'note': note or ''})
+        if for_ and for_ != it['id']: it['for'] = for_
         it.update(title=title, kind=kind); return it
     return edit(job, f)
 
 
-def reply(job, iid, note, files=None, labels=None, options=None):
+def reply(job, iid, note, files=None, labels=None, options=None, where=None):
     """AI 回复一项（像标记的 --reply）。带文件＝改完换新版（旧版留历史）；不带＝只回一句话。options：给用户点的选项按钮（--options）。"""
     if not note: die('回复要带 --note（改了什么／为什么没改／接下来做什么）')
     try:
@@ -536,9 +640,9 @@ def reply(job, iid, note, files=None, labels=None, options=None):
             d = load(job); it = item(d, iid); last = latest(it)
             a = last.get('anim'); anim = {'kind': a['kind'], 'project': a['project'], 'shots': a['shots']} if a else None
             checks = [f'{lab}:{c}' for lab, cs in (a or {}).get('checks', {}).items() for c in cs] if a and a.get('checks') and not labels else None
-            publish(job, it['column'], it['title'], last['look'], it['kind'], files, labels, iid=iid, note=note, anim=anim, checks=checks)
+            publish(job, it['column'], it['title'], last['look'], it['kind'], files, labels, iid=iid, note=note, anim=anim, checks=checks, where=where)
         else:
-            def f(d): item(d, iid)['events'].append({'type': 'reply', 'at': now(), 'text': note, **({'options': opts} if opts else {})})
+            def f(d): item(d, iid)['events'].append({'type': 'reply', 'at': now(), 'text': note, **({'options': opts} if opts else {}), **({'where': where} if where else {})})
             edit(job, f)
     except Oops as e: die(str(e))
     say(f'{iid} 已回复' + ('（换了新版）' if files else '') + (f'（{len(opts)} 个选项按钮，用户点了会记成回复）' if opts else ''))
@@ -560,6 +664,11 @@ def _anim_words(action, pick, at):
     return f'审片台：用户点了可以（{at}）' if action == '可以' else f'审片台：用户选了 {pick}（{at}）'
 
 
+# 样张之后动画又改过：以前写“AI 要重新出样张发布”，用户点了可以又要重来一轮，没完没了（2026-12-03 用户：“那不成循环了吗？永远也结束不了”）。
+# 现在只说明白：主线里是改过的那版，在达芬奇里看；确认记录照旧不记（gate 只把“没确认”列成初稿·未确认，不拦出片）
+ANIM_LATER = '这张样张之后 {} 的动画又改过，主线里是改过的那版，在达芬奇里看就行，不用重出样张'
+
+
 def _anim_confirm(job, ver, files, pick, words):
     """用户在审片台点了“可以”/“选这个”：记一条和 anim-confirm 一样的确认（合成/确认记录.json），anim.gate 认它。
     发布之后动画代码或镜头起止改过（指纹对不上）就不记：用户看的不是现在的代码。返回 (记上了吗, 说明)。"""
@@ -568,7 +677,7 @@ def _anim_confirm(job, ver, files, pick, words):
     if not proj.is_dir(): return False, f'动画工程不在了：{proj}'
     now_fp = {s: A.fingerprint(job, proj, [s]) for s in a['shots']}
     changed = [s for s in a['shots'] if now_fp[s] != a['fingerprints'].get(s)]
-    if changed: return False, f'{"、".join(changed)} 的动画在发布之后改过（代码或镜头起止变了），这次确认没记进确认记录：AI 要重新出{a["kind"]}发布'
+    if changed: return False, ANIM_LATER.format('、'.join(changed))
     checks = None
     if a['kind'] == '草图': checks = a.get('checks', {}).get(pick) or []
     import io, contextlib
@@ -605,14 +714,15 @@ def act(job, q, ua=''):
                 ev = {'type': 'user', 'action': '写要求', 'v': v, 'at': at, 'who': WHO, 'text': text or (f'选了：{picked}' if picked else '（见图）'), 'ua': ua[:120]}
                 if imgs: ev['imgs'] = imgs
                 if picked: ev['picked'] = picked
-                it['events'].append(ev); return {'ok': True}
+                _mark_after_sent(d, it, ev); it['events'].append(ev); return {'ok': True}
             return edit(job, g2)
         def g(d):
             it = item(d, iid); last = it['events'][-1]
             if last['type'] == 'user' and last['action'] == '写要求' and last['v'] == v and not last.get('imgs') and not last.get('picked'):      # 还在写同一条要求（自动保存）：改这条
                 if text: last.update(text=text, at=at)
                 else: it['events'].pop()
-            elif text: it['events'].append({'type': 'user', 'action': '写要求', 'v': v, 'at': at, 'who': WHO, 'text': text, 'ua': ua[:120]})
+            elif text:
+                ev = {'type': 'user', 'action': '写要求', 'v': v, 'at': at, 'who': WHO, 'text': text, 'ua': ua[:120]}; _mark_after_sent(d, it, ev); it['events'].append(ev)
             return {'ok': True}
         return edit(job, g)
     files = [x for x in ver['files'] if pick is None or x['label'] == pick]
@@ -623,7 +733,7 @@ def act(job, q, ua=''):
     def g(d):
         it = item(d, iid)
         if latest(it)['v'] != v: raise Oops('AI 刚换了新版，先看新版再点')
-        it['events'].append(ev); return {'ok': True, 'event': ev}
+        _mark_after_sent(d, it, ev); it['events'].append(ev); return {'ok': True, 'event': ev}
     return edit(job, g)
 
 
@@ -722,7 +832,42 @@ def upload_info(job):
         try: doc = _pm('script_doc').read(sp)
         except Exception: doc = {}
     return {'exists': True, 'project': str(pd), 'title': doc.get('标题') or meta.get('title', ''), 'description': meta.get('description', ''), 'tags': meta.get('tags') or [],
-            'draft': b['drafts'].get('上传文案'), 'mtime': (pd / '项目.json').stat().st_mtime_ns}
+            'draft': b['drafts'].get('上传文案'), 'mtime': (pd / '项目.json').stat().st_mtime_ns, 'platforms': platform_titles_info(pd, meta, sp, doc)}
+
+
+def platform_titles_info(pd, meta, sp, doc):
+    """发布栏“各平台标题”（2026-12-03 用户：“根据不同平台生成不同的标题”）：文案「## 各平台标题」的两组候选（带理由）、
+    这个 IP 每个平台这次用哪个（选定／默认第一个／主标题）、字数上限、两套封面文字。视频项目管理还没更新到这一版时返回 None（页面不显示这一块）。"""
+    try:
+        sd = _pm('script_doc'); cw = _pm('copywriting'); plats = list(_pm('project').platforms_of(pd))
+        if not hasattr(sd, 'platform_titles'): return None
+        pt = sd.platform_titles(sp.read_text(encoding='utf-8')) if sp and sp.is_file() else None
+        use = sd.resolve_titles(pt, meta, plats)
+    except Exception: return None
+    groups = [{'key': g, 'name': name, 'hint': hint, 'platforms': [p for p in ps if p in plats], 'cands': (pt or {}).get(g) or []}
+              for g, name, hint, ps in (('点击', '点击类标题', '在一堆视频里让人点进来', sd.PT_GROUPS['点击']),
+                                        ('留存', '作品文案', '给正在看的人一个理由看完', sd.PT_GROUPS['留存']))]
+    return {'has': pt is not None, 'click': sd.has_click(pt) if hasattr(sd, 'has_click') else bool(pt and pt.get('点击')), 'groups': [g for g in groups if g['platforms']], 'platforms': plats, 'use': use,
+            'limits': getattr(cw, 'LIMITS', {}), 'cover': doc.get('封面文字') or [], 'douyin_cover': (pt or {}).get('抖音封面') or []}
+
+
+def set_platform_title(job, q):
+    """发布栏点选或改某个平台的标题：调视频项目管理的 project.py title-pick 写进 项目.json（platform_extra.<平台>.title；空字＝回到默认），记进修改记录。"""
+    info = upload_info(job)
+    if not info['exists']: raise Oops(info['why'])
+    pt = info.get('platforms')
+    if not pt: raise Oops('视频项目管理还没更新到能分平台写标题的版本，先合并')
+    platform = str(q.get('platform') or ''); title = re.sub(r'\s*\n\s*', '', str(q.get('title') or '')).strip()
+    if platform not in pt['platforms']: raise Oops(f'这个 IP 没有配“{platform}”这个平台')
+    old = pt['use'][platform]['text']
+    try:
+        r = subprocess.run([sys.executable, '-B', str(pm_bin() / 'project.py'), 'title-pick', info['project'], '--platform', platform, '--title', title],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e: raise Oops(str(e))
+    if r.returncode: raise Oops((r.stderr.strip() or r.stdout.strip()).replace('停止：', '').strip())
+    out = json.loads(r.stdout)
+    edit(job, lambda d: _log_edit(d, '上传文案', f'{platform}标题', old, out['text'], True))
+    return {'ok': True, **out}
 
 
 def set_upload(job, q):
@@ -742,7 +887,8 @@ def set_upload(job, q):
         try: xhs = _pm('script_doc').read(sp).get('小红书标题')
         except Exception: xhs = None
     xhs = xhs or ((meta.get('platform_extra') or {}).get('小红书') or {}).get('title')
-    if xhs: fields['platform_titles'] = {'小红书': xhs}
+    # 有各平台标题时小红书标题由发布栏单独选（title-pick），这里不再带，免得把用户选的盖回去（2026-12-03）
+    if xhs and not (info.get('platforms') or {}).get('click'): fields['platform_titles'] = {'小红书': xhs}      # 和 copy-apply 同一个判断（script_doc.has_click）
     backup = sp.read_text(encoding='utf-8') if sp and sp.is_file() else None
     err = ''
     try:
@@ -787,6 +933,7 @@ def listing(job, all_items=False, only=None):
         if not (all_items or todo) or (only is not None and it['id'] not in only): continue
         ver = latest(it); last = it['events'][-1]
         s = f"[{it['id']}] {it['column']}｜{it['title']}｜第 {ver['v']} 版｜{st}"
+        if it.get('for'): s += f"｜为 {it['for']} 出的（用户在这里说的话，是接着 {it['for']} 那条意见说的）"
         users = [e for e in it['events'] if e['type'] == 'user']
         if todo and last['type'] == 'user':
             u = last
@@ -843,12 +990,27 @@ def page_open(job):
     except Exception: return False
 
 
+def sample_title(project, shots):
+    """样张卡的名字：用分镜规格里这个镜头讲的话（第一条口播要点），不用 N_SPEED 这种镜头号（2026-12-03 用户：“样章的名字跟他做的东西完全没关系”）。
+    查不到就退回老名字。"""
+    try:
+        from . import anim as A
+        doc = A.shots_doc(Path(project)) if project else None
+        info = doc[0] if doc else {}
+    except Exception: info = {}
+    said = []
+    for s in shots:
+        d = info.get(s) or {}; pts = d.get('口播要点'); pts = [pts] if isinstance(pts, str) else (pts or [None]); x = str(pts[0] or '').strip()
+        if x: said.append(x if len(x) <= 18 else x[:18] + '…')
+    return ('动画样张：' + '／'.join(said[:2]) + ('等' if len(said) > 2 else '')) if said else ''
+
+
 def publish_stills(job, items, project, words):
     """HyperFrames/Blender 出样张后：把样张发到审片台“动画”栏（同一工程同一批镜头再出＝新版）。返回 (这一项, 页面开着吗)。"""
     project = Path(project).resolve() if project else None
     shots = list(dict.fromkeys(s for s, _, _ in items if s != '口播'))
     anim = {'kind': '样张', 'project': str(project), 'shots': shots} if project and shots else None
-    title = f"{'、'.join(shots) or '口播'} 样张（{project.name if project else '动画'}）"
+    title = sample_title(project, shots) or f"{'、'.join(shots) or '口播'} 样张（{project.name if project else '动画'}）"
     it = publish(job, '动画', title, words, '可以', [f for _, _, f in items], [f'{s} 第 {t:g} 秒' for s, t, _ in items],
                  key=f"样张|{project.name if project else ''}|{','.join(shots)}", anim=anim)
     return it, page_open(job)

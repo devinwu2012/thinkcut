@@ -11,7 +11,7 @@ from pathlib import Path
 from fractions import Fraction
 from .common import Job, ASSETS, DEFAULTS, Broken, backup_of, thinkcut_config, die, keep_backup, read_data, rj, wj, say
 import thinkcut_experience as experience  # noqa: E402  我的经验（bin/，common 已把 bin 放进 sys.path）
-from . import board, chat, design, engine, formats, koubo, materials, publish, settings, task, writing
+from . import board, chat, design, engine, formats, koubo, materials, matlib, publish, settings, task, things, writing
 
 PAGE = ASSETS / '审片工作台' / 'index.html'
 EDITOR = ASSETS / '审片工作台' / '文案剪辑.html'          # “口播剪辑”栏下半的文字剪辑器（内嵌在审片台页面里）
@@ -419,8 +419,12 @@ def script(job):
     cuts = []
     for f in subs:
         if f.exists(): cuts = sorted(rj(f) or [], key=lambda r: r['start']); break
-    tok = rj(words).get('tokens') or [] if words.exists() else []
-    if tok and cuts and f.stat().st_mtime < words.stat().st_mtime: cuts = []     # 字幕表比字时间旧（换口播后还没重出字幕，2026-11-27 261114）：换条处对不上，不拿来补逗号
+    wd = rj(words) if words.exists() else {}; tok = wd.get('tokens') or []
+    if tok and cuts and f.stat().st_mtime < (wd.get('made') or words.stat().st_mtime): cuts = []   # 字幕表比字时间旧（换口播后还没重出字幕，2026-11-27）；words --cut 只挪时间、不算重做
+    if tok and cuts:      # 字幕表和字时间对不上（换口播后还没重出字幕 2026-11-27；主线删句后只改了一边 2026-12-03）：不拿来补逗号
+        t0 = sorted(x['t0'] for x in tok); import bisect
+        def near(t): i = bisect.bisect_left(t0, t); return any(abs(t0[j] - t) < 0.15 for j in (i - 1, i) if 0 <= j < len(t0))
+        if sum(near(r['start'] / fps) for r in cuts) < 0.8 * len(cuts): cuts = []
     if tok:
         starts = sorted({round(r['start'] / fps, 3) for r in cuts}); out, k = [], 0
         for x in tok:
@@ -786,9 +790,16 @@ def tl_ask(job):
 
 def board_meta(job, d, heard=False):
     """审片台其余栏目：每栏的状态字、项（带算好的状态）、用户改字记录、文案和上传文案的字。"""
-    b = board.load(job); items = []; b['items'] = board.live(b['items'])      # 撤回的不显示
+    b = board.load(job); items = []; hid = board.hidden(b['items']); b['items'] = board.live(b['items'])      # 撤回的不显示（用户收起的另列，能恢复）
+    names = {}
     for it in b['items']:
-        st, todo = board.state(it); items.append({**it, 'state': st, 'todo': todo})
+        st, todo = board.state(it); x = {**it, 'state': st, 'todo': todo}
+        a = (it['versions'][-1].get('anim') or {}) if it['versions'] else {}
+        if a.get('kind') == '样张' and re.match(r'^[\w、]+ 样张（', it['versions'][-1].get('title') or ''):      # 老样张卡的名字是镜头号：换成讲的话（只换给页面看的，不改存档）
+            k = (a.get('project'), tuple(a.get('shots') or ()))
+            if k not in names: names[k] = board.sample_title(a.get('project'), a.get('shots') or [])
+            if names[k]: x['title'] = names[k]; x['versions'] = it['versions'][:-1] + [{**it['versions'][-1], 'title': names[k]}]
+        items.append(x)
     try: sc = board.script_info(job)
     except Exception as e: sc = {'exists': False, 'why': f'读不了项目文案：{e}'}
     try: up = board.upload_info(job)
@@ -835,7 +846,7 @@ def board_meta(job, d, heard=False):
     totals = {'轮到你': sum(ucols[c]['counts']['待你看'] + ucols[c]['counts']['待发送'] for c in vis if not ucols[c]['off']),
               'AI 在改': sum(ucols[c]['counts']['AI 在改'] for c in vis if not ucols[c]['off'])}
     return {'send': snd, 'settle': stl, 'columns': vis, 'badges': cols, 'items': items, 'edits': b['edits'][-60:], 'drafts': b['drafts'], 'script': sc, 'upload': up,
-            'name': name, 'waiting': sum(v['n'] for v in cols.values()), 'token': SESSION, 'ucols': ucols, 'totals': totals, 'writing': wr, 'publish': publish.info(job),
+            'name': name, 'hidden': hid, 'waiting': sum(v['n'] for v in cols.values()), 'token': SESSION, 'ucols': ucols, 'totals': totals, 'writing': wr, 'publish': publish.info(job),
             'materials': materials.info(job) if wr.get('kick') else None}     # 备料（定稿以后）：收到了哪些、放在哪、正在传的进度
 
 
@@ -965,6 +976,8 @@ def make_handler(job, dv):
         d['home'] = home_url(); d['wait_cmd'] = wait_cmds(job); d['lesson'] = lesson_info(job); d['col_order'] = engine.read_settings().get('栏目顺序') or []
         d['ai_busy'] = ''; d['tasks'] = tasks.cards()
         d['chat_live'] = {'busy': talk.busy(), 'step': task.live_step(talk)}   # 右上角“AI 在做什么”（2026-12-02）：总对话在不在做、做到哪一步
+        try: d['things'] = things.build(d, talk.load().get('messages') or [])      # 统一事项栏（2026-12-03）：意见、样张、子任务按“为哪条做的”拼成一张张卡
+        except Exception as e: d['things'] = []; d['things_err'] = f'{type(e).__name__}: {e}'
         return d          # 子任务并行（2026-12-01）：栏目“开始做…”不用等总对话空着
 
     def mark(_):
@@ -1044,12 +1057,24 @@ def make_handler(job, dv):
         return edit(job, g)
 
     def del_img(q):
+        """去掉卡片上的一张图（图文件不删，只是不挂在这条上）；on=false 撤销：放回去（原来是第一张的还放第一张，2026-12-03）。"""
+        name = str(q.get('name') or '')
+        if q.get('on', True) is False:
+            if not re.fullmatch(r'图/[^/]+', name) or not (home(job) / name).is_file(): raise Oops('这张图已经不在了，放不回去')
+            def back(d):
+                m = marker(d, int(q['id']))
+                if m['round'] != d['round']: raise Oops('已经换了一轮，这张图放不回去了')
+                if name == m.get('frame') or name in (m.get('imgs') or []): return {'ok': True}
+                if q.get('frame') and m.get('frame'): m['imgs'] = [m['frame']] + (m.get('imgs') or []); m['frame'] = name
+                else: add_img(m, name)
+                return {'ok': True}
+            return edit(job, back)
         def g(d):
-            m = marker(d, int(q['id'])); name = q.get('name')
+            m = marker(d, int(q['id'])); was = m.get('frame') == name
             if m['round'] != d['round']: raise Oops('旧轮次的标记不能改')
-            if m.get('frame') == name: m['frame'] = (m.get('imgs') or [''])[0]; m['imgs'] = (m.get('imgs') or [])[1:]
+            if was: m['frame'] = (m.get('imgs') or [''])[0]; m['imgs'] = (m.get('imgs') or [])[1:]
             elif name in (m.get('imgs') or []): m['imgs'].remove(name)
-            return {'ok': True}
+            return {'ok': True, 'frame': was}
         return edit(job, g)
 
     def set_text(q):
@@ -1073,7 +1098,7 @@ def make_handler(job, dv):
             if m['round'] != d['round']: raise Oops('旧轮次的标记不能改；还不行就点“这条还不行”')
             if not (m.get('reply') or m.get('thread')): raise Oops('AI 还没回这条：直接改上面你写的话就行')
             if picked and picked not in marker_opts(m): raise Oops('这个选项已经不在了（AI 又回了话）：刷新看看')
-            x = {'who': '用户', 'text': text or (f'选了：{picked}' if picked else '（见图）'), 'at': now()}
+            x = {'who': '用户', 'text': text or (f'选了：{picked}' if picked else '（见图）'), 'at': now(), 'was': m['status']}      # was：回复前的状态（取消这次回复时退回去）
             if picked: x['picked'] = picked
             if imgs: x['imgs'] = imgs
             m.setdefault('thread', []).append(x); m['status'] = '待处理'
@@ -1094,11 +1119,46 @@ def make_handler(job, dv):
         img = f"图/回复_你贴的_{time.strftime('%m%d-%H%M%S')}_{os.urandom(2).hex()}.{'jpg' if mt[1] == 'jpeg' else mt[1]}"
         (home(job) / img).write_bytes(base64.b64decode(mt[2])); return {'ok': True, 'name': img}
 
-    def delete(q):
+    def answer_cancel(q):
+        """取消刚才“回复 AI”的那一句（还没提交时，2026-12-03 用户：“类似的事都应该有撤销或者取消的接口”）。不真删：挪进这条的 取消回复；on=false 撤销放回。
+        已经提交给 AI 的不能取消。"""
+        mid = int(q['id']); on = q.get('on', True) is not False
         def f(d):
-            m = marker(d, int(q['id']))
+            m = marker(d, mid); th = m.get('thread') or []
+            if m['round'] != d['round']: raise Oops('旧轮次的标记不能改')
+            if on and m['status'] == '待处理' and board.is_sent(job, board.marker_key(m)): raise Oops('这句回复已经提交给 AI 了，不能取消：在卡里再回一句说明就行')   # 在锁里判断
+            if on:
+                if not th or th[-1]['who'] != '用户': raise Oops('这条没有还没提交的回复')
+                x = th.pop(); m['status'] = x.get('was') or m['status']; m['取消回复'] = {'at': now(), 'entry': x, 'n': len(th)}
+            else:
+                c = m.get('取消回复')
+                if not c: raise Oops('没有可以撤销的取消')
+                if len(th) != c['n']: raise Oops('这条之后又有新的对话，撤销不了')
+                th.append(c['entry']); m['thread'] = th; m['status'] = '待处理'; m.pop('取消回复')
+            return {'ok': True}
+        return edit(job, f)
+
+    def delete(q):
+        """取消一条还没提交的意见（2026-12-03 用户：“我不是没写意见吗？但我可能说这个不想改了，就可以取消它”）。
+        不真删：挪进 cancelled（留 20 条），几秒内能“撤销”（/api/undelete）。已经提交给 AI 的不能取消（AI 可能正在改）。"""
+        mid = int(q['id'])
+        def f(d):
+            m = marker(d, mid)
             if m['round'] != d['round']: raise Oops('旧轮次的标记不能删')
-            d['markers'].remove(m); return {'ok': True}
+            if m['status'] == '待处理' and board.is_sent(job, board.marker_key(m)): raise Oops('这条已经提交给 AI 了，不能取消：等 AI 回了再说“这条不用改了”')   # 在锁里判断
+            if m.get('reply') or m.get('thread'): raise Oops('AI 已经回过这条：不能取消，在卡里回一句“不用改了”')
+            d['markers'].remove(m); d.setdefault('cancelled', []).append({**m, 'cancelled_at': now()}); d['cancelled'] = d['cancelled'][-20:]; return {'ok': True}
+        return edit(job, f)
+
+    def undelete(q):
+        """撤销刚才的“取消这条”：放回原来的位置；编号被新意见占了就换一个。"""
+        def f(d):
+            mid = int(q['id']); c = next((x for x in reversed(d.get('cancelled') or []) if x['id'] == mid), None)
+            if not c: raise Oops('找不到刚取消的这条（可能已经撤销过了）')
+            d['cancelled'].remove(c); m = {k: v for k, v in c.items() if k != 'cancelled_at'}
+            if any(x['id'] == mid for x in d['markers']): m['id'] = max(x['id'] for x in d['markers']) + 1
+            if m['round'] != d['round']: raise Oops('已经换了一轮，这条撤销不回来了')
+            d['markers'].append(m); return {'ok': True, 'id': m['id']}
         return edit(job, f)
 
     def again(q):
@@ -1150,16 +1210,34 @@ def make_handler(job, dv):
         if f is settings.set_engine: threading.Thread(target=lambda: listening() or runner.kick(), daemon=True).start()    # 换好 AI：等着的事接着做
         return out
 
-    STRICT = {'/api/item/act': strict(lambda q, h: board.act(job, q, h.headers.get('User-Agent') or '')),
+    def item_act(q, h):
+        """点“可以”“选这个”：记下就直接交给 AI（不进“待提交”再点一次，2026-12-03 用户：“‘可以’之后不应该直接做吗？……跑到待提交，那不成循环了吗”）。写意见照旧先存着。"""
+        r = board.act(job, q, h.headers.get('User-Agent') or '')
+        if q.get('send') and str(q.get('action')) in ('可以', '选这个'):      # 页面上点的带 send：直接提交
+            try:
+                col = board.item(board.load(job), str(q['id']))['column']
+                board.send(job, col, False, only=str(q['id'])); w = listening(); bg = False if w else runner.kick()
+                r = {**r, 'sent': True, 'listening': w or bg}
+            except board.Oops: pass
+        return r
+
+    STRICT = {'/api/item/act': strict(item_act),
               '/api/script': strict(lambda q, h: board.set_script(job, str(q['field']), q['value'], str(q.get('column') or '文案'))),
               # 文案栏（写稿）：提意见、回复、采纳／不要、退回版本、贴一大段字——都只收页面的（AI 不能替用户采纳）
               '/api/draft/note': strict(lambda q, h: writing.note_add(job, q)), '/api/draft/text': strict(lambda q, h: writing.note_text(job, q)),
               '/api/draft/delete': strict(lambda q, h: writing.note_del(job, q)), '/api/draft/answer': strict(lambda q, h: writing.answer(job, q)),
+              '/api/draft/undelete': strict(lambda q, h: writing.note_undel(job, q)),                                      # 撤销：删掉的意见放回来（2026-12-03）
+              '/api/draft/answer/cancel': strict(lambda q, h: writing.answer_cancel(job, q, q.get('on', True) is not False)),   # 取消／撤销还没提交的“回复 AI”
+              '/api/draft/undecide': strict(lambda q, h: writing.undecide(job, q)),                                        # 撤销刚才的采纳／不要
+              '/api/draft/kickoff/cancel': strict(lambda q, h: writing.kickoff_cancel(job)),                               # 取消还没被 AI 接手的“开始制作”
               '/api/draft/decide': strict(lambda q, h: writing.decide(job, q)), '/api/draft/restore': strict(lambda q, h: writing.restore(job, q['v'])),
               '/api/draft/import': strict(lambda q, h: writing.import_text(job, q.get('text'))), '/api/draft/kickoff': strict(lambda q, h: writing.kickoff(job, q)),
               '/api/upload-copy': strict(lambda q, h: board.set_upload(job, q)),
+              '/api/platform-title': strict(lambda q, h: board.set_platform_title(job, q)),
               '/api/publish/set': strict(lambda q, h: publish.save(job, q)), '/api/publish/request': strict(lambda q, h: publish.request(job, q, h.headers.get('User-Agent') or '')),
-              '/api/item/replyimg': strict(lambda q, h: board.reply_img(job, q))}
+              '/api/item/replyimg': strict(lambda q, h: board.reply_img(job, q)),
+              '/api/item/cancel': strict(lambda q, h: board.cancel_user(job, str(q.get('id') or ''), q.get('on', True) is not False)),      # 取消／撤销用户在一项上还没提交的操作（2026-12-03）
+              '/api/item/hide': strict(lambda q, h: board.hide(job, str(q.get('id') or ''), q.get('on', True) is not False))}      # 用户收起／恢复一项（2026-12-03）
 
     def send_ai(q, h):
         """用户点“提交 AI”：对话里的 AI 挂着 --wait 就交给它（老办法）；不然由审片台后台直接调本机已登录的 AI（2026-11-26）。
@@ -1170,7 +1248,8 @@ def make_handler(job, dv):
 
     STRICT['/api/send'] = strict(send_ai)
     STRICT['/api/settle'] = strict(lambda q, h: board.settle(job, str(q.get('column') or ''), bool(q.get('on', True)), h.headers.get('User-Agent') or ''))
-    STRICT['/api/material/paths'] = strict(lambda q, h: materials.add_paths(job, q.get('text')))      # 备料：登记本机路径，程序在后台复制
+    STRICT['/api/material/paths'] = strict(lambda q, h: materials.add_paths(job, q.get('text')))
+    STRICT['/api/library/suggest'] = strict(lambda q, h: matlib.suggest_run(job))                     # 素材库面板“重新找”：按这一期口播逐句查往期素材（后台跑）      # 备料：登记本机路径，程序在后台复制
     STRICT['/api/unsend'] = strict(lambda q, h: board.unsend(job, str(q.get('column') or '')))          # “AI 在处理”撤回：这一栏发出去的收回来，回到待发送（QA 1.5）
     STRICT['/api/send/cancel'] = STRICT['/api/unsend']                                                  # 同一个，页面用的名字
     STRICT['/api/publish/cancel'] = strict(lambda q, h: publish.cancel(job))                            # 发布栏：取消这次“存到蚁小二草稿”
@@ -1189,13 +1268,16 @@ def make_handler(job, dv):
     STRICT['/api/chat/unqueue'] = chat_call(lambda q: talk.unqueue(str(q.get('id') or '')))            # 删掉排队的一条
     STRICT['/api/chat/next'] = chat_call(lambda q: talk.next())                                        # 停下以后：发排队的下一条
     STRICT['/api/chat/now'] = chat_call(lambda q: talk.send_now(str(q.get('id') or '')))               # 排队的一条“现在发”（当插话立刻送）
+    STRICT['/api/chat/requeue'] = chat_call(lambda q: talk.requeue(str(q.get('id') or '')))            # 撤销刚删掉的排队（2026-12-03）
     # 子任务（2026-12-01）：开、在子任务里说话／排队／插话／现在发、停（都只收页面的；总管 AI 开子任务走 thinkcut_edit.py task start 的请求单）
-    STRICT['/api/task/start'] = chat_call(lambda q: tasks.start(str(q.get('kind') or ''), str(q.get('want') or '')))
+    STRICT['/api/task/start'] = chat_call(lambda q: tasks.start(str(q.get('kind') or ''), str(q.get('want') or ''), for_=str(q.get('for') or '')))
     STRICT['/api/task/send'] = chat_call(lambda q: tasks.get(q.get('task')).chat.send(q.get('text'), q.get('files'), q.get('images'), str(q.get('mode') or 'send')))
     STRICT['/api/task/unqueue'] = chat_call(lambda q: tasks.get(q.get('task')).chat.unqueue(str(q.get('id') or '')))
     STRICT['/api/task/next'] = chat_call(lambda q: tasks.get(q.get('task')).chat.next())
     STRICT['/api/task/now'] = chat_call(lambda q: tasks.get(q.get('task')).chat.send_now(str(q.get('id') or '')))
+    STRICT['/api/task/requeue'] = chat_call(lambda q: tasks.get(q.get('task')).chat.requeue(str(q.get('id') or '')))
     STRICT['/api/task/stop'] = chat_call(lambda q: tasks.stop(q.get('task')))
+    STRICT['/api/task/ok'] = chat_call(lambda q: tasks.ack(q.get('task'), bool(q.get('on', True))))         # 子任务做完了用户点“✓ 可以”／撤回（2026-12-03）
     STRICT['/api/chat/stop'] = chat_call(lambda q: talk.stop())
     STRICT['/api/chat/clear'] = chat_call(lambda q: talk.clear())
     # 审片栏的三个入口（2026-11-29 QA走查）：都只收页面的。切到审核线＝保存当前工程再切；另外两个是替用户把一句固定的话说给后台 AI（对话侧栏里看得到过程、能停）
@@ -1209,6 +1291,12 @@ def make_handler(job, dv):
         return {'kept': davinci_timelines.keep_user(davinci_timelines.folder(job.dir), tl_names(q))}
     STRICT['/api/tl/drop'] = strict(lambda q, h: call(dv.drop_unknown, tl_names(q)))      # 不认识的时间线：收走（导 DRT 再删）
     STRICT['/api/tl/keep'] = strict(tl_keep)                                              # 留着：以后不再问
+    def tl_unkeep(q, h):        # 撤销刚才的“留着”：这几条回到要问的名单（2026-12-03）
+        import davinci_timelines
+        back = davinci_timelines.unkeep_user(davinci_timelines.folder(job.dir), [str(n) for n in (q.get('names') or [])])
+        if not back: raise Oops('找不到刚才留着的时间线（可能已经撤销过了）')
+        return {'back': back}
+    STRICT['/api/tl/unkeep'] = strict(tl_unkeep)
     STRICT['/api/tl/check'] = strict(lambda q, h: check_tl())                             # 页面打开、回到前台：查一次（60 秒内不重复）
     def ask_ai(text, ok):
         def g(q):
@@ -1248,7 +1336,7 @@ def make_handler(job, dv):
         if navbar(job)['state'] != 'draft': raise Oops('现在不用做这一步：刷新页面看看最新状态')
         return tasks.start('导航条')
     STRICT['/api/nav/render'] = chat_call(nav_render)
-    POST = {'/api/mark': mark, '/api/markrange': mark_range, '/api/range': set_range, '/api/shot': shot, '/api/upload': upload, '/api/delimg': del_img, '/api/text': set_text, '/api/delete': delete, '/api/again': again, '/api/resolve': resolve, '/api/nav': nav, '/api/markkind': set_kind, '/api/answer': answer, '/api/replyimg': reply_img,
+    POST = {'/api/mark': mark, '/api/markrange': mark_range, '/api/range': set_range, '/api/shot': shot, '/api/upload': upload, '/api/delimg': del_img, '/api/text': set_text, '/api/delete': delete, '/api/undelete': undelete, '/api/again': again, '/api/resolve': resolve, '/api/nav': nav, '/api/markkind': set_kind, '/api/answer': answer, '/api/answer/cancel': answer_cancel, '/api/replyimg': reply_img,
             '/api/goto': lambda q: call(dv.goto, float(q['t'])), '/api/play': lambda q: call(dv.toggle_play), '/api/navshot': navshot}
 
     class H(BaseHTTPRequestHandler):
@@ -1279,6 +1367,10 @@ def make_handler(job, dv):
             """发布到审片台的图片、视频、音频（审片工作台/审片台/ 下面）；视频、音频支持分段读（Range），页面里能拖进度条。"""
             root = board.store(job).resolve(); f = (root / rel).resolve()
             if root not in f.parents or not f.is_file(): return self.send({'ok': False, 'error': '找不到这个文件'}, code=404)
+            return self.stream(f)
+
+        def stream(self, f):
+            """把一个文件发给页面；视频、音频支持分段读（Range）。调用方先确认这个文件可以给（审片台目录里的、素材库里登记的）。"""
             ext = f.suffix.lower(); kind = MEDIA.get(ext, 'application/octet-stream'); size = f.stat().st_size
             m = re.match(r'bytes=(\d*)-(\d*)$', self.headers.get('Range') or '')
             if m and not (m[1] or m[2]): m = None
@@ -1369,6 +1461,20 @@ def make_handler(job, dv):
             if p == '/api/chat/pic':                                              # AI 回复里提到的图（2026-12-01）：只给这个项目文件夹、对话附件里的图片（chat.pic_ok）
                 got = talk.pic_bytes((parse_qs(urlsplit(self.path).query).get('p') or [''])[0]) if page_cookie(self) == TOKEN else None
                 return self.send(got[0], got[1]) if got else self.send({'ok': False, 'error': '没有这张图'}, code=404)
+            if p.startswith('/api/library/'):                                     # 素材库面板（2026-12-03）：搜跨期素材、本期往期素材推荐、缩略图、看原片；只认带页面 cookie 的
+                if page_cookie(self) != TOKEN: return self.send({'ok': False, 'error': '页面过期了，刷新一下'}, code=403)
+                q = parse_qs(urlsplit(self.path).query); one = lambda k: (q.get(k) or [''])[0]
+                try:
+                    if p == '/api/library/find': return self.send(matlib.find(job, one('q'), one('cat')))
+                    if p == '/api/library/suggest': return self.send(matlib.suggestions(job))
+                    if p == '/api/library/thumb':
+                        got = matlib.thumb(one('id'))
+                        return self.send(got, 'image/jpeg') if got else self.send({'ok': False, 'error': '没有这张图'}, code=404)
+                    if p == '/api/library/media':
+                        f, _ = matlib.media_file(one('id'))
+                        return self.stream(f) if f else self.send({'ok': False, 'error': '找不到这个文件'}, code=404)
+                except matlib.Oops as e: return self.send({'ok': False, 'error': str(e)})
+                return self.send({'ok': False, 'error': '没有这个接口'}, code=404)
             if p == '/api/data':
                 seen['t'] = time.time(); follow_real(job); return self.send(meta())     # 开着审片台时交付了真口播：下一次取数据就换过去
             if p == '/api/wait':                # AI 的 --wait 每 2 秒来问一次：记下“AI 在等”
@@ -1848,7 +1954,8 @@ def listing(job, all_rounds=False, only=None):
         mm = f"{int(m['t'] // 60)}:{m['t'] % 60:05.2f}" + (f"–{int(m['t_end'] // 60)}:{m['t_end'] % 60:05.2f}" if m.get('t_end') else '')
         imgs = [x for x in [m.get('frame')] + (m.get('imgs') or []) if x]
         say(f"#{m['id']} 第{m['round']}轮 {mm} [{m['status']}] {m['text'] or '（没写字）'}" + (f"｜类型：{m['kind']}" if m.get('kind') else '') + (f"｜接着第 {m['of']} 条" if m['of'] else '')
-            + (f"｜{'选的字' if m.get('span') else '正在说'}：{m['quote']}" if m['quote'] else '') + (f"｜图 {'、'.join(imgs)}" if imgs else '') + (f"｜AI：{m['reply']}" if m['reply'] else ''))
+            + (f"｜{'选的字' if m.get('span') else '正在说'}：{m['quote']}" if m['quote'] else '') + (f"｜图 {'、'.join(imgs)}" if imgs else '') + (f"｜AI：{m['reply']}" if m['reply'] else '')
+            + (f"｜为它出的：{'、'.join(m['items'])}" if m.get('items') else ''))
         cx = context_at(job, m['t'], lines, chs, d['nav_labels'])
         if cx: say('   上下文：' + '｜'.join(f'{k}：{cx[k]}' for k in ('章节', '前一句', '整句', '后一句') if k in cx))
         for x in m.get('thread') or []:
@@ -1890,7 +1997,7 @@ def marker_opts(m):
     return board.auto_options(m.get('reply')) if m.get('reply') and m.get('status') in ('已改', '没改', '问你') else []
 
 
-def reply(job, mid, status, note, where=None, options=None):
+def reply(job, mid, status, note, where=None, options=None, items=None):
     """AI 回写审核线标记。问你＝拿不准范围回问用户（这条变“待你看”，用户在卡片上回答后回到待发送）；已改／没改可带 --where 写实际改了哪几处（touched）。
     问答按时间顺序记在 thread（[{who: AI/用户, text, at}]）；reply 照旧是 AI 最近一次的话。"""
     if status not in STATUS[1:]: die('--status 只能是 已改、没改 或 问你')
@@ -1899,8 +2006,14 @@ def reply(job, mid, status, note, where=None, options=None):
     touched = parse_where(where) if where else None
     try: opts = board.parse_options(options) if options else None
     except board.Oops as e: die(str(e))
+    its = [x.strip() for x in re.split(r'[,，、\s]+', items or '') if x.strip()]      # --item：为这条出的样张、封面等（统一事项栏 2026-12-03：页面上挂进同一张事项卡）
+    if its:
+        have = {x['id'] for x in board.live(board.load(job)['items'])}
+        bad = [x for x in its if x not in have]
+        if bad: die(f'--item 里没有这些项：{"、".join(bad)}（写 --publish 后打印的编号，如 动3）')
     def f(d):
         m = marker(d, mid); at = now(); m['status'] = status; m['reply'] = note; m['replied_at'] = at
+        if its: m['items'] = list(dict.fromkeys((m.get('items') or []) + its))
         if status == '问你' or opts or m.get('thread'): m.setdefault('thread', []).append({'who': 'AI', 'text': note, 'at': at, 'status': status, **({'options': opts} if opts else {})})
         if touched is not None: m['touched'] = touched
     try: edit(job, f)
@@ -1976,15 +2089,16 @@ def cli(job, a):
     if getattr(a, 'rewrite', None): return writing.rewrite_cli(job, a.rewrite.strip(), getattr(a, 'json', None), a.note)   # 文案栏：交改写建议（用户点“采纳”才写进文件）
     if a.reply is not None:
         r = str(a.reply).strip()
+        if getattr(a, 'where', None) and not r.isdigit() and (r in ('开工', '定稿', '发布', '导航条') or re.fullmatch(r'稿\d+|改\d+', r)): die('--where 给审核线的标记（--reply 数字 --status 已改/没改 --where …）和其余栏目的项（--reply 动3 --where …）用：写成片哪几段')
         if r == '开工': return writing.reply_kick(job, a.note)                           # 文案栏：用户点了“开工”，AI 回一句
         if r == '定稿': return writing.reply_final(job, a.note)                          # 文案栏：用户点了“定稿”，AI 回一句接下来做什么
         if r == '发布': return publish.reply(job, a.note)                               # 发布栏：存到蚁小二草稿，AI 回一句存进了哪些平台
         if re.fullmatch(r'稿\d+', r): return writing.reply(job, r, a.note, a.status, getattr(a, 'options', None))   # 文案栏的意见：回问／说明
-        if getattr(a, 'where', None) and not r.isdigit(): die('--where 只给审核线的标记用（--reply 数字 --status 已改/没改 --where …）')
-        if r.isdigit(): return reply(job, int(r), a.status, a.note, getattr(a, 'where', None), getattr(a, 'options', None))   # 审核线的标记（编号是数字）
+        if getattr(a, 'item', None) and not r.isdigit(): die('--item 只给审核线的标记用（--reply 数字 --status 已改 --item 动3）：其余栏目的项发新版时用 --publish … --for "#12"')
+        if r.isdigit(): return reply(job, int(r), a.status, a.note, getattr(a, 'where', None), getattr(a, 'options', None), getattr(a, 'item', None))   # 审核线的标记（编号是数字）
         if r == '导航条': return reply_nav(job, a.note)                               # 用户改的导航条文字
         if r.startswith('改'): return board.reply_edit(job, r, a.note)                # 用户改字的记录
-        return board.reply(job, r, a.note, _split(a.files), _split(a.labels), getattr(a, 'options', None))        # 其余栏目的项
+        return board.reply(job, r, a.note, _split(a.files), _split(a.labels), getattr(a, 'options', None), parse_where(a.where) if getattr(a, 'where', None) else None)        # 其余栏目的项
     if a.round is not None: set_round(job, a.round)
     if getattr(a, 'wait', False): return wait(job, float(getattr(a, 'wait_timeout', 0) or 0))
     if a.list:
@@ -2021,7 +2135,7 @@ def publish_cli(job, a):
         anim = {'kind': a.anim, 'project': a.project, 'shots': _split(a.shots)}
     try:
         it = board.publish(job, a.publish, a.title, (a.look or '').replace('\\n', '\n'), a.kind or '可以', _split(a.files) or [], _split(a.labels), key=a.key, iid=a.id, note=a.note or '', anim=anim, checks=a.check,
-                           assume=(getattr(a, 'assume', None) or '').replace('\\n', '\n'), draft=bool(getattr(a, 'draft', False)), placeholder=bool(getattr(a, 'placeholder', False)))
+                           assume=(getattr(a, 'assume', None) or '').replace('\\n', '\n'), draft=bool(getattr(a, 'draft', False)), placeholder=bool(getattr(a, 'placeholder', False)), for_=getattr(a, 'for_', None) or '', where=parse_where(a.where) if getattr(a, 'where', None) else None)
     except board.Oops as e: die(str(e))
     v = it['versions'][-1]; info = running(job)
     say(f"已发布到审片台“{it['column']}”栏：{it['id']} {it['title']}（第 {v['v']} 版，{len(v['files'])} 个文件）"

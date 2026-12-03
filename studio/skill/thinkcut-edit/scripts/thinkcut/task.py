@@ -10,7 +10,7 @@
   达芬奇写入走同一把写入锁，后台 AI 里拿不到就排队等（resolve.dv_wait、davinci_mcp_guard.acquire），等的时候写 等达芬奇.json，卡片上显示。
 - 做完：总对话里出一句结果（note，带“打开子任务”），并记进总对话的 task_news，总管 AI 下一句话里补上（news_for_prompt）。
 - 收时间线（tidy）：大家共用一个 TidyGroup——第一个开始时记一份时间线，最后一个做完才收一次，达芬奇被别人写着就等它写完再收（不和别的写入并发，也不收走别人做到一半新建的线）。
-- 开子任务的入口：封面栏、动画栏“开始做…”按钮、导航条按钮、发布栏“让 AI 写简介和标签”（页面，只收页面的）；总管 AI 跑 thinkcut_edit.py task start（写一张请求单，审片台服务接）。
+- 开子任务的入口：封面栏、动画栏“开始做…”按钮、导航条按钮、发布栏“开始写发布文案”“让 AI 写发布文案”“让 AI 出各平台标题”（页面，只收页面的）；总管 AI 跑 thinkcut_edit.py task start（写一张请求单，审片台服务接）。
 """
 import contextlib
 import json
@@ -27,8 +27,8 @@ DIR = '子任务'
 REQ = '请求'                       # 总管 AI 用命令行开子任务：请求单放这里，审片台服务接
 NAME = re.compile(r'^\d{6}-\d{6}-[0-9a-f]{6}$')
 WAIT_DV, WAIT_RENDER = '等达芬奇.json', '等渲染.json'
-TITLE = {'封面': '做封面', '动画': '做动画', '导航条': '出章节导航条', 'B-roll': '配 B-roll', '简介标签': '写简介和标签', '其他': '子任务'}
-COLUMN = {'封面': '封面', '动画': '动画', '导航条': '审核线', 'B-roll': '审核线', '简介标签': '上传文案'}      # 做完去哪一栏看
+TITLE = {'封面': '做封面', '动画': '做动画', '导航条': '出章节导航条', 'B-roll': '配 B-roll', '简介标签': '写发布文案', '各平台标题': '出各平台标题', '其他': '子任务'}
+COLUMN = {'封面': '封面', '动画': '动画', '导航条': '审核线', 'B-roll': '审核线', '简介标签': '上传文案', '各平台标题': '上传文案'}      # 做完去哪一栏看
 LIVE = ('排队', '在做')
 
 
@@ -70,9 +70,17 @@ def ask(job, kind, want=''):
         body = (f'按 thinkcut-edit 技能第 2 步「配 B-roll」做（先读 {engine.SKILL}/SKILL.md 和它指到的配 B-roll 说明）：plan 出匹配稿，先演练再 apply 一次写进达芬奇；'
                 '有拿不准、要我挑的镜头发到审片台等我看，不在对话里一条条问。做完告诉我配了几处、去哪看。')
     elif kind == '简介标签':
-        body = (f'写这个项目发布用的标题、简介和标签（按这个 IP 配置的平台和口吻；规矩见 {prog}/projects/skills/thinkcut-upload/SKILL.md 里写文案那段），'
+        body = (f'写这个项目的发布文案：标题、各平台标题、简介和标签（按这个 IP 配置的平台和口吻；规矩见 {prog}/projects/skills/thinkcut-upload/SKILL.md 里写文案那段，'
+                f'各平台标题照 {prog}/projects/skills/thinkcut-upload/references/各平台标题.md 写进项目文案「## 各平台标题」；有成片字幕按成片说的话写，没有按项目文案）。'
+                '项目文案里已经有的直接用，不重写；用户这次要求重写的除外。'
                 f'写好按 {engine.SKILL}/references/审片工作台.md 里“上传文案”那一行做：先 project.py copy-apply 写进 项目.json，再发一张 改字 --draft 告诉我这是初稿，等我在发布栏看、改。'
                 '只写文案，不存草稿、不上传。做完一句话告诉我写了什么标题。')
+    elif kind == '各平台标题':
+        # 2026-12-03 用户：每个平台的标题应该不一样，照 dbs-title-cover-intro 的意见自动生成
+        body = (f'照 {prog}/projects/skills/thinkcut-upload/references/各平台标题.md 给这个项目出各平台标题：小红书／B 站标题 3 个、抖音／视频号文案 1～2 个、抖音主页封面两行，每条带一句理由；'
+                f'方向按定稿的文案，不再出选题菜单。写进项目文案「## 各平台标题」一节（放在「## 口播正文」前面，已有这一节就整节换掉，文案其余部分一字不动），'
+                f'写完用 python3 "{prog}/projects/bin/project.py" titles "{pd}" 核对每个平台读出来的标题。'
+                '小红书／B 站／视频号共用的封面文字在「## 封面文字」，用户没要求不改。只写文案，不存草稿、不上传。做完一句话告诉我各组第一个是什么、去发布栏点选。')
     else:
         body = '按用户的要求做，做完说清做了什么、要我去哪看。'
     return head + body + extra
@@ -195,12 +203,14 @@ class Task:
         m = self.meta(); st = self.state(); end = m.get('ended') if st not in ('在做', '等达芬奇', '等渲染') else None
         return {'id': self.id, 'kind': m.get('kind') or '其他', 'title': m.get('title') or '子任务', 'want': m.get('want') or '', 'by': m.get('by') or '页面',
                 'state': st, 'step': self.step(), 'created': m.get('created') or '', 'started': m.get('started') or '', 'ended': m.get('ended') or '',
-                'secs': secs(m['started'], end) if m.get('started') else 0, 'summary': m.get('summary') or '', 'error': m.get('error') or '',
-                'column': COLUMN.get(m.get('kind') or '', ''), 'busy': self.chat.busy()}
+                'secs': secs(m['started'], end) if m.get('started') else 0, 'summary': m.get('summary') or '', 'error': m.get('error') or '', 'ok': m.get('ok') or '',
+                'column': COLUMN.get(m.get('kind') or '', ''), 'busy': self.chat.busy(), 'for': m.get('for') or '', 'where': m.get('where') or []}
 
     # 开始、结束
     def launch(self):
         m = self.meta(); text = ask(self.mgr.job, m.get('kind') or '其他', m.get('want') or '')
+        text += (f'\n做完以后：改了成片哪几段，用 python3 {engine.SCRIPT} task where {self.id} --dir "{self.mgr.job.dir}" --where "0:11-0:40,4:19.96-4:32.74" 写上（秒或 分:秒；'
+                 '用户在事项卡上点“▶ 达芬奇 m:ss”就跳到那一帧看，2026-12-03 用户：“这里应该能定位到达芬奇那一帧”）；回话里也写清在哪条线、几分几秒。')
         shown = f'{m.get("title")}（{"审片台按钮" if m.get("by") == "页面" else "总管 AI 开的"}）：按固定流程做' + (f'。要求：{m["want"]}' if m.get('want') else '') + '。'
         self.edit(lambda x: x.update(state='在做', started=x.get('started') or now(), ended=''))
         r = self.chat._start(shown, [], [], {'kind': 'text', 'send': text}, extra={'sent': text})
@@ -215,7 +225,7 @@ class Task:
         elif state == '已停止': st = '已停止'
         elif state == '被插话打断': return
         else: st = '出错'
-        self.edit(lambda m: m.update(state=st, ended=now(), summary=summary, error=err if st == '出错' else ''))
+        self.edit(lambda m: (m.update(state=st, ended=now(), summary=summary, error=err if st == '出错' else ''), m.pop('ok', None)))   # 又做完一句：之前点的“可以”作废，再等用户看
         self.mgr.report(self, st, summary, err)
         self.mgr.pump()
 
@@ -256,9 +266,10 @@ class Tasks:
 
     def cards(self): return [t.card() for t in self.list()]
 
-    def start(self, kind, want='', by='页面'):
-        """开一个子任务（排队或马上开），总对话里加一张卡片。返回 {task, state}。"""
-        kind = str(kind or '').strip(); want = str(want or '').strip()[:2000]
+    def start(self, kind, want='', by='页面', for_=''):
+        """开一个子任务（排队或马上开），总对话里加一张卡片。返回 {task, state}。
+        for_：为哪条意见开的（审片标记 #12、项 动3、文稿意见 稿2；2026-12-03 统一事项栏：页面上挂到那张事项卡下面）。"""
+        kind = str(kind or '').strip(); want = str(want or '').strip()[:2000]; for_ = str(for_ or '').strip()[:40]
         if kind not in chat.TASK_KINDS: raise chat.Oops(f'子任务种类只能是：{"、".join(chat.TASK_KINDS)}')
         if kind == '其他' and not want: raise chat.Oops('“其他”子任务要写清做什么')
         g = chat.gate(want) if want else []
@@ -271,7 +282,7 @@ class Tasks:
             tid = f'{time.strftime("%y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}'; d = self.root / tid
             t = Task(self, d)
             title = TITLE.get(kind, kind) if kind != '其他' else engine.first_line(want, 16)
-            t.edit(lambda m: m.update(kind=kind, title=title, want=want, by=by, state='排队', created=now()))
+            t.edit(lambda m: m.update(kind=kind, title=title, want=want, by=by, state='排队', created=now(), **({'for': for_} if for_ else {})))
             self.all[tid] = t
             self.main.add(role='task', task=tid, text=f'开了子任务「{title}」' + (f'：{want}' if want else ''))
         self.pump()
@@ -294,6 +305,17 @@ class Tasks:
         if t.meta().get('state') == '排队':
             t.edit(lambda m: m.update(state='已停止', ended=now())); self.report(t, '已停止', '', ''); return {'stopped': True}
         return {'stopped': False}
+
+    def ack(self, tid, on=True):
+        """用户在事项卡上点“✓ 可以”：子任务做完了、看过了，收进已解决（2026-12-03 用户：“这里怎没有我确认的选项了”）；on=False 撤回。只记 ok，状态不动。"""
+        t = self.get(tid); st = t.meta().get('state')
+        if on:
+            if st not in ('等你看', '做完', '出错', '已中断', '已停止'): raise chat.Oops('这个子任务还没做完，做完再点')
+            t.edit(lambda m: m.update(ok=now()))
+        else:
+            if not t.meta().get('ok'): raise chat.Oops('这个子任务没有点过“可以”')
+            t.edit(lambda m: m.pop('ok', None))
+        return {'ok': True}
 
     def stop_all(self):
         for t in self.running():
@@ -340,7 +362,7 @@ class Tasks:
             except (OSError, ValueError): q = None
             try:
                 if not isinstance(q, dict): raise chat.Oops('请求单坏了')
-                out = {'ok': True, **self.start(q.get('kind'), q.get('want') or '', by='总管 AI')}
+                out = {'ok': True, **self.start(q.get('kind'), q.get('want') or '', by='总管 AI', for_=q.get('for') or '')}
             except chat.Oops as e: out = {'ok': False, 'error': str(e)}
             res = f.with_name(f.stem + '.结果.json'); res.write_text(json.dumps(out, ensure_ascii=False), encoding='utf-8')
             with contextlib.suppress(OSError): f.unlink()
@@ -370,6 +392,15 @@ def job_dir(d):
 
 def cli(jobdir, a):
     root = Path(jobdir) / '审片工作台' / DIR
+    if a.action == 'where':        # 子任务写上改了成片哪几段（2026-12-03：事项卡上一点达芬奇就跳过去）
+        from .workbench import parse_where
+        if not a.kind or not NAME.fullmatch(a.kind): raise SystemExit('where 后面写子任务编号（如 261203-140210-a1b2c3，task list 能看到）')
+        if not getattr(a, 'where', None): raise SystemExit('要写 --where "0:11-0:40,4:19.96-4:32.74"')
+        w = parse_where(a.where); f = root / a.kind / '任务.json'
+        if not f.is_file(): raise SystemExit(f'没有这个子任务：{a.kind}')
+        m = json.loads(f.read_text(encoding='utf-8')); m['where'] = w; tmp = f.with_suffix('.part')
+        tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(tmp, f)
+        print(f'子任务 {a.kind} 记上了 {len(w)} 段：用户在事项卡上点一下达芬奇就跳过去'); return 0
     if a.action == 'list':
         rows = []
         for d in sorted(root.glob('*')) if root.is_dir() else []:
@@ -382,7 +413,7 @@ def cli(jobdir, a):
     if a.kind not in chat.TASK_KINDS: raise SystemExit('子任务种类只能是：' + '、'.join(chat.TASK_KINDS))
     q = root / REQ; q.mkdir(parents=True, exist_ok=True)
     f = q / f'{time.strftime("%y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}.json'
-    tmp = f.with_suffix('.part'); tmp.write_text(json.dumps({'kind': a.kind, 'want': a.want or '', 'at': now()}, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
+    tmp = f.with_suffix('.part'); tmp.write_text(json.dumps({'kind': a.kind, 'want': a.want or '', 'at': now(), **({'for': a.for_} if getattr(a, 'for_', None) else {})}, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
     res = f.with_name(f.stem + '.结果.json'); t0 = time.time()
     while time.time() - t0 < a.wait:
         if res.is_file():

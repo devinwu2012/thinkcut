@@ -39,10 +39,10 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat .empty{margin:auto;text-align:center;color:var(--t3);font-size:var(--fs-12);line-height:var(--lh-12);display:flex;flex-direction:column;gap:var(--sp-2);max-width:280px}
 #tcChat .empty b{font-size:var(--fs-15);line-height:var(--lh-15);color:var(--t1);font-weight:var(--fw-b)}
 #tcChat .empty button{align-self:center}
-#tcChat .me{align-self:flex-end;max-width:88%;background:var(--blue-tint);border-radius:var(--r-l);padding:var(--sp-2) var(--sp-3);white-space:pre-wrap;word-break:break-word}
+#tcChat :is(.msgs,.comp,.arch,.scope) .me{align-self:flex-end;max-width:88%;background:var(--blue-tint);border-radius:var(--r-l);padding:var(--sp-2) var(--sp-3);white-space:pre-wrap;word-break:break-word}
 #tcChat .when{align-self:flex-end;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3);margin-top:calc(-1 * var(--sp-3))}
 #tcChat .files+.when{margin-top:calc(-1 * var(--sp-2))}
-#tcChat .ai{display:flex;flex-direction:column;gap:var(--sp-2);min-width:0}
+#tcChat :is(.msgs,.comp,.arch,.scope) .ai{display:flex;flex-direction:column;gap:var(--sp-2);min-width:0}
 #tcChat .who{display:flex;align-items:center;gap:6px;font-size:var(--fs-12);line-height:var(--lh-12);font-weight:var(--fw-b);color:var(--t2)}
 #tcChat .who span{font-weight:var(--fw-r);color:var(--t3);font-size:var(--fs-11)}
 #tcChat .txt{word-break:break-word}#tcChat .txt p{margin:0 0 var(--sp-2)}#tcChat .txt p:last-child{margin:0}
@@ -56,9 +56,9 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat details.steps summary{font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t3);cursor:default;list-style:none}
 #tcChat details.steps summary::-webkit-details-marker{display:none}
 #tcChat details.steps summary::before{content:"▸ ";color:var(--t4)}#tcChat details.steps[open] summary::before{content:"▾ "}
-#tcChat .step{display:grid;grid-template-columns:38px minmax(0,1fr);gap:6px;font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t2);margin-top:2px}
-#tcChat .step i{font-style:normal;color:var(--t4)}#tcChat .step.say{color:var(--t3)}#tcChat .step.now{color:var(--s-ai-t)}
-#tcChat .opts{display:flex;flex-wrap:wrap;gap:6px}
+#tcChat :is(.msgs,.comp,.arch,.scope) .step{display:grid;grid-template-columns:38px minmax(0,1fr);gap:6px;font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t2);margin-top:2px}
+#tcChat :is(.msgs,.comp,.arch,.scope) .step i{font-style:normal;color:var(--t4)}#tcChat :is(.msgs,.comp,.arch,.scope) .step.say{color:var(--t3)}#tcChat :is(.msgs,.comp,.arch,.scope) .step.now{color:var(--s-ai-t)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .opts{display:flex;flex-wrap:wrap;gap:6px}
 #tcChat .b{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:24px;padding:0 10px;border:0;border-radius:var(--r-s);font:inherit;font-size:var(--fs-12);line-height:var(--lh-12);font-weight:var(--fw-b);white-space:nowrap;background:var(--btn);color:var(--t1);box-shadow:var(--sh-btn);cursor:default}
 #tcChat .b:hover:not(:disabled){background-image:linear-gradient(var(--fill),var(--fill))}
 #tcChat .b.tint{background:var(--blue-tint);color:var(--blue-t);box-shadow:none}#tcChat .b.tint:hover:not(:disabled){background:var(--blue-tint-h)}
@@ -67,19 +67,19 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat .b:disabled{background:var(--fill-h);color:var(--t4);box-shadow:none}
 #tcChat .b.opt{white-space:normal;height:auto;min-height:24px;padding:3px 10px;text-align:left;font-weight:var(--fw-r)}
 #tcChat .b:focus-visible,#tcChat .ib:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ring)}
-#tcChat .note,#tcChat .err{display:flex;flex-direction:column;gap:var(--sp-2);padding:10px var(--sp-3);border-radius:var(--r-m);font-size:var(--fs-12);line-height:var(--lh-12)}
-#tcChat .note{background:var(--sunk);color:var(--t2)}#tcChat .err{background:var(--s-err-bg);color:var(--s-err-t)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .note,#tcChat :is(.msgs,.comp,.arch,.scope) .err{display:flex;flex-direction:column;gap:var(--sp-2);padding:10px var(--sp-3);border-radius:var(--r-m);font-size:var(--fs-12);line-height:var(--lh-12)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .note{background:var(--sunk);color:var(--t2)}#tcChat :is(.msgs,.comp,.arch,.scope) .err{background:var(--s-err-bg);color:var(--s-err-t)}
 #tcChat .row{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
 #tcChat .files{display:flex;flex-direction:column;gap:6px;align-self:flex-end;width:min(300px,88%)}
-#tcChat .chip{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) 10px;border-radius:var(--r-m);background:var(--card);box-shadow:var(--sh-card);min-width:0}
-#tcChat .chip .nm{font-size:var(--fs-12);line-height:var(--lh-12);font-weight:var(--fw-b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#tcChat .chip .sz{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3);white-space:nowrap}
-#tcChat .chip .ok{color:var(--s-ok-t)}#tcChat .chip .bad{color:var(--s-err-t)}
-#tcChat .bar{height:4px;border-radius:var(--r-tip);background:var(--fill-h);overflow:hidden}#tcChat .bar i{display:block;height:4px;background:var(--blue);width:0;transition:width var(--dur-1) linear}
+#tcChat :is(.msgs,.comp,.arch,.scope) .chip{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) 10px;border-radius:var(--r-m);background:var(--card);box-shadow:var(--sh-card);min-width:0}
+#tcChat :is(.msgs,.comp,.arch,.scope) .chip .nm{font-size:var(--fs-12);line-height:var(--lh-12);font-weight:var(--fw-b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#tcChat :is(.msgs,.comp,.arch,.scope) .chip .sz{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3);white-space:nowrap}
+#tcChat :is(.msgs,.comp,.arch,.scope) .chip .ok{color:var(--s-ok-t)}#tcChat :is(.msgs,.comp,.arch,.scope) .chip .bad{color:var(--s-err-t)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .bar{height:4px;border-radius:var(--r-tip);background:var(--fill-h);overflow:hidden}#tcChat :is(.msgs,.comp,.arch,.scope) .bar i{display:block;height:4px;background:var(--blue);width:0;transition:width var(--dur-1) linear}
 #tcChat .comp{flex:none;padding:var(--sp-3) var(--sp-4) 14px;border-top:var(--hairline);display:flex;flex-direction:column;gap:var(--sp-2)}
-#tcChat textarea{width:100%;min-height:64px;max-height:180px;resize:none;border:0;border-radius:var(--r-m);background:var(--surface);box-shadow:var(--sh-btn);padding:var(--sp-2) 10px;font:inherit;font-size:var(--fs-13);line-height:var(--lh-13);color:var(--t1);outline:none}
-#tcChat textarea::placeholder{color:var(--t4)}
-#tcChat textarea:focus{box-shadow:0 0 0 var(--hair-w) var(--blue),0 0 0 3px var(--ring)}
+#tcChat textarea:not(#tcThings *){width:100%;min-height:64px;max-height:180px;resize:none;border:0;border-radius:var(--r-m);background:var(--surface);box-shadow:var(--sh-btn);padding:var(--sp-2) 10px;font:inherit;font-size:var(--fs-13);line-height:var(--lh-13);color:var(--t1);outline:none}
+#tcChat textarea:not(#tcThings *)::placeholder{color:var(--t4)}
+#tcChat textarea:not(#tcThings *):focus{box-shadow:0 0 0 var(--hair-w) var(--blue),0 0 0 3px var(--ring)}
 #tcChat .hint{flex:1;min-width:0;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tcChat .cerr{font-size:var(--fs-12);line-height:var(--lh-12);color:var(--s-err-t)}
 #tcChat .drop{position:absolute;inset:var(--sp-2);border-radius:var(--r-l);border:1.5px dashed var(--blue);background:var(--blue-tint);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-2);color:var(--blue-t);text-align:center;pointer-events:none;z-index:3;padding:var(--sp-4)}
@@ -98,33 +98,33 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat .live span{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tcChat .live.run span{color:var(--s-ai-t)}#tcChat .live.bad span{color:var(--s-err-t)}#tcChat .live small{flex:1 1 100%;min-width:0;font-size:var(--fs-11);color:var(--t3);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #tcChat .thumbs{display:flex;flex-wrap:wrap;gap:6px}
-#tcChat .me+.thumbs,#tcChat .thumbs.mine{align-self:flex-end;justify-content:flex-end;max-width:88%}
-#tcChat .th{position:relative;width:56px;height:56px;border-radius:var(--r-m);background:var(--sunk);box-shadow:var(--sh-card);overflow:hidden;flex:none}
-#tcChat .th img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
-#tcChat .th .ib{position:absolute;right:2px;top:2px;width:18px;height:18px;background:var(--card);color:var(--t2);box-shadow:var(--sh-btn);font-size:var(--fs-11)}
-#tcChat .th .pg{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--fill-h)}#tcChat .th .pg i{display:block;height:3px;background:var(--blue)}
-#tcChat .th.bad{display:flex;align-items:center;justify-content:center;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--s-err-t);padding:4px;text-align:center}
+#tcChat :is(.msgs,.comp,.arch,.scope) .me+.thumbs,#tcChat .thumbs.mine{align-self:flex-end;justify-content:flex-end;max-width:88%}
+#tcChat :is(.msgs,.comp,.arch,.scope) .th{position:relative;width:56px;height:56px;border-radius:var(--r-m);background:var(--sunk);box-shadow:var(--sh-card);overflow:hidden;flex:none}
+#tcChat :is(.msgs,.comp,.arch,.scope) .th img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+#tcChat :is(.msgs,.comp,.arch,.scope) .th .ib{position:absolute;right:2px;top:2px;width:18px;height:18px;background:var(--card);color:var(--t2);box-shadow:var(--sh-btn);font-size:var(--fs-11)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .th .pg{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--fill-h)}#tcChat :is(.msgs,.comp,.arch,.scope) .th .pg i{display:block;height:3px;background:var(--blue)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .th.bad{display:flex;align-items:center;justify-content:center;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--s-err-t);padding:4px;text-align:center}
 #tcChat .queue{display:flex;flex-direction:column;gap:4px}
 #tcChat .qcap{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3)}#tcChat .qcap span{flex:1}
 #tcChat .qi{display:flex;align-items:center;gap:var(--sp-2);padding:4px 4px 4px 10px;border-radius:var(--r-m);background:var(--blue-tint);font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t1);min-width:0}   /* 排队的一条带一点蓝、“现在发”实心蓝按钮（2026-12-01 用户：“现在‘发’这 3 个字不太明显……要不然不知道怎么点它”） */
 #tcChat .qi .b.pri{flex:none}
 #tcChat .qi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tcChat .qi em{font-style:normal;color:var(--t3);font-size:var(--fs-11);flex:none}
 #tcChat .tag{align-self:flex-end;font-size:var(--fs-11);line-height:var(--lh-11);color:var(--s-ai-t);margin-bottom:calc(-1 * var(--sp-3))}
-#tcChat .step.inter{color:var(--s-ai-t)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .step.inter{color:var(--s-ai-t)}
 /* AI 回复里提到的图（2026-12-01 用户：“abc样式我看不到啊”）：回复下面出缩略图，下面写文件名（对得上 A/B/C），点开看大图 */
 #tcChat .pics{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
-#tcChat .pic{margin:0;width:calc((100% - 2 * var(--sp-2)) / 3);max-width:200px;display:flex;flex-direction:column;gap:2px;min-width:0}
-#tcChat .pic .th{width:100%;height:auto;aspect-ratio:4/3}#tcChat .pic .th img{object-fit:contain}
-#tcChat .pic figcaption{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tcChat :is(.msgs,.comp,.arch,.scope) .pic{margin:0;width:calc((100% - 2 * var(--sp-2)) / 3);max-width:200px;display:flex;flex-direction:column;gap:2px;min-width:0}
+#tcChat :is(.msgs,.comp,.arch,.scope) .pic .th{width:100%;height:auto;aspect-ratio:4/3}#tcChat :is(.msgs,.comp,.arch,.scope) .pic .th img{object-fit:contain}
+#tcChat :is(.msgs,.comp,.arch,.scope) .pic figcaption{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tcChat .lb{position:fixed;inset:0;z-index:50;background:var(--scrim);display:flex;align-items:center;justify-content:center;padding:var(--sp-4)}
 #tcChat .lb img{max-width:100%;max-height:100%;border-radius:var(--r-m);box-shadow:var(--sh-pop)}
 /* 以前的对话（2026-12-01：栏目“开始做…”新开一段时旧的存档）：顶部钟表按钮开列表，点一段只读翻看 */
 #tcChat .arch{flex:none;max-height:240px;overflow-y:auto;padding:var(--sp-2) var(--sp-4);border-bottom:var(--hairline);display:flex;flex-direction:column;gap:4px}
 #tcChat .arch .cap{font-size:var(--fs-11);line-height:var(--lh-11);color:var(--t3)}
-#tcChat .ai-arch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:var(--sp-2);width:100%;border:0;border-radius:var(--r-m);background:var(--sunk);padding:6px 10px;font:inherit;font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t1);text-align:left;cursor:default}
-#tcChat .ai-arch:hover{background:var(--fill-h)}#tcChat .ai-arch.on{background:var(--blue-tint)}
-#tcChat .ai-arch b{font-weight:var(--fw-b);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tcChat .ai-arch span{color:var(--t3);font-size:var(--fs-11);white-space:nowrap}
-#tcChat .ai-arch:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ring)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .ai-arch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:var(--sp-2);width:100%;border:0;border-radius:var(--r-m);background:var(--sunk);padding:6px 10px;font:inherit;font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t1);text-align:left;cursor:default}
+#tcChat :is(.msgs,.comp,.arch,.scope) .ai-arch:hover{background:var(--fill-h)}#tcChat :is(.msgs,.comp,.arch,.scope) .ai-arch.on{background:var(--blue-tint)}
+#tcChat :is(.msgs,.comp,.arch,.scope) .ai-arch b{font-weight:var(--fw-b);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tcChat :is(.msgs,.comp,.arch,.scope) .ai-arch span{color:var(--t3);font-size:var(--fs-11);white-space:nowrap}
+#tcChat :is(.msgs,.comp,.arch,.scope) .ai-arch:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ring)}
 #tcChat .oldbar{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--blue-tint);color:var(--blue-t);font-size:var(--fs-12);line-height:var(--lh-12)}#tcChat .oldbar span{flex:1;min-width:0}
 /* 子任务卡片（2026-12-01）：做什么、正在哪一步、用了多久、状态；点“打开”看它自己的对话 */
 #tcChat .tcard{display:flex;flex-direction:column;gap:6px;padding:10px var(--sp-3);border-radius:var(--r-m);background:var(--card);box-shadow:var(--sh-card)}
@@ -137,15 +137,24 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 #tcChat .tasks{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 #tcChat .tchip{border:0;border-radius:var(--r-pill);background:var(--fill);color:var(--t2);font:inherit;font-size:var(--fs-11);line-height:var(--lh-11);padding:2px 8px;cursor:default;white-space:nowrap}
 #tcChat .tchip:hover{background:var(--fill-h)}#tcChat .tchip.run{background:var(--blue-tint);color:var(--blue-t)}
+/* 统一事项栏（2026-12-03 用户“全部同意 修改”，方案 internal/统一事项栏方案.md）：审片台上右边这一个位置分“事项”“对话”两个页签；事项的内容由审片台自己画进 #tcThings。首页没有事项，照旧只有对话 */
+#tcChat .tctabs{display:inline-flex;background:var(--seg);border-radius:var(--r-m);padding:2px;gap:2px;flex:none}
+#tcChat .tctabs button{border:0;background:transparent;font:inherit;font-size:var(--fs-12);line-height:var(--lh-12);color:var(--t2);padding:3px 12px;border-radius:var(--r-s);display:inline-flex;align-items:center;gap:6px;cursor:default}
+#tcChat .tctabs button[aria-selected="true"]{background:var(--seg-on);box-shadow:var(--seg-on-sh);color:var(--t1);font-weight:var(--fw-b)}
+#tcChat .tctabs button:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ring)}
+#tcChat .tctabs kbd{font:inherit;font-size:var(--fs-11);color:var(--t3);font-weight:var(--fw-r)}#tcChat .tctabs b{font-weight:var(--fw-b);color:var(--s-wait-t)}
+#tcChat .tcthings{flex:1;min-height:0;display:flex;flex-direction:column}
+#tcChat.tab-things .scope,#tcChat.tab-things .arch,#tcChat.tab-things .msgs,#tcChat.tab-things .comp,#tcChat.tab-things #tcHist,#tcChat.tab-things #tcClear,#tcChat.tab-things #tcEng,#tcChat.tab-things .confirm{display:none!important}
 @media (max-width:760px){body.tc-chat-on{padding-right:0}#tcChat{width:100%!important}}
 </style>
 <aside id="tcChat" aria-label="AI 对话" aria-hidden="true">
 <div class="grip" title="拖动调宽度"><i></i></div>
-<div class="sh"><b>对话</b><span class="eng" id="tcEng"><i class="dot"></i><span>AI</span></span><span style="flex:1"></span>
+<div class="sh"><b id="tcTitle">对话</b><span class="tctabs" id="tcTabs" role="tablist" hidden><button type="button" role="tab" data-tab="things" aria-selected="false">事项<b id="tcThN"></b></button><button type="button" role="tab" data-tab="chat" aria-selected="true">对话<kbd>⌘K</kbd></button></span><span class="eng" id="tcEng"><i class="dot"></i><span>AI</span></span><span style="flex:1"></span>
 <button class="ib" id="tcHist" type="button" title="以前的对话" aria-label="以前的对话" aria-expanded="false" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 5v3l2 1.25"/></svg></button>
 <button class="ib" id="tcClear" type="button" title="清空这段对话" aria-label="清空这段对话"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.25c.05.7.63 1.25 1.33 1.25h3.14c.7 0 1.28-.55 1.33-1.25l.6-8.25"/></svg></button>
 <button class="ib" id="tcClose" type="button" title="收起（⌘K）" aria-label="收起对话"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button></div>
 <div class="confirm" id="tcConfirm" hidden><span>清空这段对话的记录？</span><button class="b ghost" id="tcNo" type="button">取消</button><button class="b" id="tcYes" type="button">清空</button></div>
+<div class="tcthings" id="tcThings" hidden></div>
 <div class="scope" id="tcScope"></div>
 <div class="arch" id="tcArch" hidden></div>
 <div class="msgs" id="tcMsgs" aria-live="polite"></div>
@@ -164,24 +173,38 @@ body.tc-chat-on.tc-chat-over{padding-right:0}body.tc-chat-over #tcChat{box-shado
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const box=$('tcChat'),btn=$('tcChatBtn'),msgs=$('tcMsgs'),ta=$('tcText');
 const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
+let tab='chat',THINGS=false;try{tab=localStorage.getItem('tc-tab')||'chat'}catch{}
 let S=null,open=false,pend=[],imgs=[],timer=0,lastSig='',sending=false,view=null,MAIN=null;   // view：正在看的子任务（空＝总对话）；MAIN：总对话最近一次的数据（卡片、子任务列表）
 const TLIVE=['排队','在做','等达芬奇','等渲染'],TCLS={'在做':'run','排队':'wait','等达芬奇':'wait','等渲染':'wait','等你看':'look','出错':'bad','已中断':'bad'};
 const ep=(name,b)=>view?api('/api/task/'+name,{...(b||{}),task:view}):api('/api/chat/'+name,b||{});      // 说话、排队、停这些：子任务里发给子任务
 const IMG=/^image\/(png|jpeg|gif|webp)$/,imgUrl=f=>'/api/chat/image?f='+encodeURIComponent(f),picUrl=p=>'/api/chat/pic?p='+encodeURIComponent(p);
 const pics=L=>(L||[]).length?`<div class="pics">${L.map(x=>`<figure class="pic"><div class="th"><img src="${picUrl(x.p)}" alt="${esc(x.name)}" title="${esc(x.p)}" data-pic="${esc(x.p)}" loading="lazy"></div><figcaption title="${esc(x.name)}">${esc(x.name)}</figcaption></figure>`).join('')}</div>`:'';   // AI 回复里提到的图
 const W=()=>Math.max(320,Math.min(640,+store.get('tc-chat-w')||380,innerWidth-420));
-function setW(){const w=W();document.documentElement.style.setProperty('--tc-chat-w',w+'px');document.body.classList.toggle('tc-chat-over',innerWidth-w<560)}   // 主区不够 560 才浮在页面上面（顶栏 560 以上都能按让位规矩排下）
+function setW(){const w=W();document.documentElement.style.setProperty('--tc-chat-w',w+'px');document.body.classList.toggle('tc-chat-over',innerWidth-w<720)}   // 主区不够 560 才浮在页面上面（顶栏 560 以上都能按让位规矩排下）
 async function api(p,b,again){const o=b===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)};
   try{const r=await fetch(p,o);const t=await r.text();let x;try{x=JSON.parse(t)}catch{x={ok:false,error:`服务出错（${r.status}）`}}
     if(r.status===403&&x.code==='stale_page'){if(!again){await fetch('/',{cache:'no-store'}).catch(()=>{});return api(p,b,true)}   // 服务重启过、页面的口令旧了：取一次页面换新口令再发一次（和页面别处一样，2026-11-29 QA走查：以前对话栏要用户自己刷新）
       x.error='服务重启过：刷新一下页面再发（打的字不会丢）'}return x}catch{return {ok:false,error:'连不上服务：稍后再试'}}}
 function show(on){open=on;box.classList.toggle('open',on);box.setAttribute('aria-hidden',on?'false':'true');document.body.classList.toggle('tc-chat-on',on);
   btn&&btn.classList.toggle('on',on);btn&&btn.setAttribute('aria-pressed',on?'true':'false');store.set('tc-chat-open',on?'1':'');
-  if(on){setW();poll(true);setTimeout(()=>ta.focus(),60)}else if(box.contains(document.activeElement))btn&&btn.focus();
+  if(on){setW();poll(true);if(!THINGS||tab==='chat')setTimeout(()=>ta.focus(),60)}else if(box.contains(document.activeElement))btn&&btn.focus();
   dispatchEvent(new Event('resize'))}
-const toggle=()=>show(!open);
+// 页签：事项（审片台画）／对话。⌘K、对话按钮：开着事项就切到对话，开着对话就收起
+function setTab(t){if(!THINGS)t='chat';const was=tab;tab=t;store.set('tc-tab',t);box.classList.toggle('tab-things',t==='things');$('tcThings').hidden=t!=='things';
+  box.querySelectorAll('#tcTabs [data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t?'true':'false'));box.setAttribute('aria-label',t==='things'?'事项':'AI 对话');
+  if(t==='chat'&&open&&was!=='chat'){poll(true);setTimeout(()=>ta.focus(),60)}dispatchEvent(new CustomEvent('tc-tab',{detail:t}))}
+const toggle=()=>{if(open&&THINGS&&tab==='things')return setTab('chat');show(!open)};
 function goTask(id){view=id||null;old=null;lastSig='';S=null;msgs.innerHTML='';if(!$('tcArch').hidden)hist(false);err('');poll(true);setTimeout(()=>ta.focus(),60)}
-window.tcChat={toggle,open:()=>{old=null;lastSig='';show(true)},close:()=>show(false),task:id=>{show(true);goTask(id)}};
+window.tcChat={toggle,open:()=>{old=null;lastSig='';setTab('chat');show(true)},close:()=>show(false),task:id=>{setTab('chat');show(true);goTask(id)},
+  things:()=>{setTab('things');show(true)},isOpen:()=>open?tab:'',enableThings:()=>{THINGS=true;$('tcTabs').hidden=false;$('tcTitle').hidden=true;setTab(tab)},
+  count:n=>{$('tcThN').textContent=n?' '+n:''},
+  draft:t=>{setTab('chat');show(true);if(view)goTask(null);ta.value=(ta.value.trim()?ta.value.replace(/\s*$/,'\n'):'')+t;ta.dispatchEvent(new Event('input',{bubbles:true}));setTimeout(()=>{ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)},60)},   // 素材库面板“用这条”：写进输入框，不发（2026-12-03）
+  send:async t=>{setTab('chat');show(true);if(view)goTask(null);
+    if(ta.value.trim()||pend.length||imgs.length){const r=await ep('send',{text:t,mode:'send'});if(!r.ok)return err(r.error);old=null;lastSig='';return poll(true)}   // 输入框里有没发的字、图、文件：选项直接发，不动它们
+    ta.value=t;send()}};
+$('tcTabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)setTab(b.dataset.tab)});
+// 窄窗口（事项栏、对话盖在正文上面时）：点外面收起；顶栏、弹出层里点的不算
+document.addEventListener('pointerdown',e=>{if(!open||!document.body.classList.contains('tc-chat-over'))return;if(e.target.closest('#tcChat,header,.topbar,.ovl,#toast,.lb'))return;show(false)},true);
 btn&&(btn.onclick=toggle);$('tcClose').onclick=()=>show(false);
 // ⌘K：页面里、同源的内嵌框（口播精剪编辑器）里都认；Mac 程序里由菜单“显示 › 对话”接（菜单先拿到就不会到这里）
 function onKey(e){if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&(e.key==='k'||e.key==='K')){e.preventDefault();e.stopPropagation();toggle()}}
@@ -206,7 +229,7 @@ const tdur=s=>s<60?s+' 秒':s<3600?Math.floor(s/60)+' 分 '+(s%60)+' 秒':Math.f
 function tcard(t){if(!t)return '<div class="note"><span>这个子任务不在了</span></div>';const live=TLIVE.includes(t.state);
   const sub=live?(t.state==='排队'?'同时在做的子任务满了，前面的做完就开始':t.state==='等达芬奇'?'别处正在写达芬奇，排队等它写完（同一时间只让一个写）':t.state==='等渲染'?'本机同时在渲染的满了，排队等前面的渲完':(t.step?'正在：'+t.step:'正在开始…'))
     :t.state==='出错'?(t.error||'出错了'):(t.summary||'');
-  return `<div class="tcard"><div class="th2"><b title="${esc(t.want||t.title)}">子任务 · ${esc(t.title)}</b><span class="tst ${TCLS[t.state]||''}">${live&&t.state!=='排队'?'<i class="dot ai"></i>':''}${esc(t.state)}</span></div>${sub?`<div class="tsub">${md(sub).replace(/<\/?p>/g,'')}</div>`:''}<div class="tmeta">${t.secs?'已用 '+tdur(t.secs)+' · ':''}${esc(t.by==='页面'?'你在栏目里开的':'总管 AI 开的')}${t.want?' · 要求：'+esc(t.want.length>40?t.want.slice(0,40)+'…':t.want):''}</div><div class="row"><button class="b tint" type="button" data-task="${esc(t.id)}">打开</button>${live?`<button class="b ghost" type="button" data-tstop="${esc(t.id)}">停下</button>`:''}${t.state==='等你看'&&t.column?`<button class="b ghost" type="button" data-act='${esc(JSON.stringify({col:t.column}))}'>去那一栏</button>`:''}</div></div>`}
+  return `<div class="tcard"><div class="th2"><b title="${esc(t.want||t.title)}">子任务 · ${esc(t.title)}</b><span class="tst ${TCLS[t.state]||''}">${live&&t.state!=='排队'?'<i class="dot ai"></i>':''}${esc(t.state)}</span></div>${sub?`<div class="tsub">${md(sub).replace(/<\/?p>/g,'')}</div>`:''}<div class="tmeta">${t.secs?'已用 '+tdur(t.secs)+' · ':''}${esc(t.by==='页面'?'你在栏目里开的':'总管 AI 开的')}${t.want?' · 要求：'+esc(t.want.length>40?t.want.slice(0,40)+'…':t.want):''}</div><div class="row"><button class="b tint" type="button" data-task="${esc(t.id)}">打开</button>${THINGS?`<button class="b ghost" type="button" data-thing="${esc(t.id)}">在事项里看 ›</button>`:''}${live?`<button class="b ghost" type="button" data-tstop="${esc(t.id)}">停下</button>`:''}${t.state==='等你看'&&t.column?`<button class="b ghost" type="button" data-act='${esc(JSON.stringify({col:t.column}))}'>去那一栏</button>`:''}</div></div>`}
 function render(){if(!S)return;const e=S.engine||{};const live=S.busy||S.other;if(!view)MAIN=S;
   const dot=live?'ai':e.online?'ok':e.state==='出错'?'no':'';
   put($('tcEng'),`<i class="dot ${dot}"></i><span>${esc(S.busy?'回复中':S.other?'处理提交的意见':'')}</span>`);$('tcEng').hidden=!(S.busy||S.other);   // 2026-12-02 整体改版：AI 名字和在线状态只在顶栏状态按钮说，这里只在回复中时出一句
@@ -248,6 +271,7 @@ function render(){if(!S)return;const e=S.engine||{};const live=S.busy||S.other;i
 msgs.addEventListener('click',async e=>{const big=e.target.closest('img[data-big],img[data-pic]');if(big){const lb=$('tcLb');lb.querySelector('img').src=big.dataset.pic?picUrl(big.dataset.pic):imgUrl(big.dataset.big);lb.hidden=false;return}
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.task)return goTask(b.dataset.task);
+  if(b.dataset.thing){setTab('things');dispatchEvent(new CustomEvent('tc-thing',{detail:b.dataset.thing}));return}
   if(b.dataset.tstop){b.disabled=true;const r=await api('/api/task/stop',{task:b.dataset.tstop});if(!r.ok)err(r.error);return poll(true)}
   if(b.dataset.opt){ta.value=b.dataset.opt;return send()}
   if(b.dataset.retry){const m=(S.messages||[]).find(x=>x.id===b.dataset.retry);if(m){ta.value=m.text;ta.focus()}return}
@@ -297,10 +321,14 @@ function drawLive(){const el=$('tcLive'),M=S.messages||[],ai=[...M].reverse().fi
   else if(ai&&ai.state==='出错'){cls='bad';h='<i class="dot no"></i><span>上一句出错了：原因和修法在上面</span>'}
   put(el,h);el.className='live '+cls;el.hidden=!h;el.title=el.textContent;   // 窄侧栏里状态行最多两行、超出省略：悬停看全文
   const n=$('tcNext');if(n)n.onclick=async()=>{const r=await ep('next');if(!r.ok)err(r.error);poll(true)}}
-function drawQueue(){const q=S.queue||[],el=$('tcQueue');el.hidden=!q.length;
-  put(el,q.length?`<div class="qcap"><span>排队 ${q.length} 条：${S.held?'停着，点“发下一条”接着发，不要的点 ×':'这一句做完按顺序自动发'}</span></div>`+q.map(x=>`<div class="qi"><span>${esc(x.text||'（只有图片）')}</span>${(x.images||[]).length?`<em>${x.images.length} 张图</em>`:''}${(x.files||[]).length?`<em>${x.files.length} 个文件</em>`:''}<button class="b pri" type="button" data-now="${esc(x.id)}" title="${S.busy?(S.inter==='live'?'不等了：现在就当插话送进 AI 正在做的这一轮':'不等了：停下这一轮，带着这句接着做'):'现在就发'}">现在发</button><button class="ib" type="button" data-unq="${esc(x.id)}" title="删掉这条" aria-label="删掉这条" style="width:24px;height:24px">×</button></div>`).join(''):'')}
+// 删掉排队的一条：6 秒内能撤销（2026-12-03 用户：“类似的事都应该有撤销或者取消的接口”），放回原来的位置
+let UNQ=null;
+function drawQueue(){const q=S.queue||[],el=$('tcQueue'),u=UNQ&&UNQ.view===view?UNQ:null;el.hidden=!q.length&&!u;
+  put(el,(u?`<div class="qcap"><span>删掉了一条排队的：${esc((u.text||'（只有图片）').slice(0,30))}</span><button class="b" type="button" data-requeue="${esc(u.id)}">撤销</button></div>`:'')+(q.length?`<div class="qcap"><span>排队 ${q.length} 条：${S.held?'停着，点“发下一条”接着发，不要的点 ×':'这一句做完按顺序自动发'}</span></div>`+q.map(x=>`<div class="qi"><span>${esc(x.text||'（只有图片）')}</span>${(x.images||[]).length?`<em>${x.images.length} 张图</em>`:''}${(x.files||[]).length?`<em>${x.files.length} 个文件</em>`:''}<button class="b pri" type="button" data-now="${esc(x.id)}" title="${S.busy?(S.inter==='live'?'不等了：现在就当插话送进 AI 正在做的这一轮':'不等了：停下这一轮，带着这句接着做'):'现在就发'}">现在发</button><button class="ib" type="button" data-unq="${esc(x.id)}" title="删掉这条（几秒内能撤销）" aria-label="删掉这条" style="width:24px;height:24px">×</button></div>`).join(''):''))}
 $('tcQueue').addEventListener('click',async e=>{const n=e.target.closest('[data-now]');if(n){n.disabled=true;const r=await ep('now',{id:n.dataset.now});if(!r.ok)err(r.error);else err('');lastSig='';return poll(true)}
-  const b=e.target.closest('[data-unq]');if(!b)return;const r=await ep('unqueue',{id:b.dataset.unq});if(!r.ok)err(r.error);poll(true)});
+  const rq=e.target.closest('[data-requeue]');if(rq){rq.disabled=true;UNQ=null;const r=await ep('requeue',{id:rq.dataset.requeue});if(!r.ok)err(r.error);else err('');lastSig='';return poll(true)}
+  const b=e.target.closest('[data-unq]');if(!b)return;const id=b.dataset.unq,x=(S.queue||[]).find(x=>x.id===id),r=await ep('unqueue',{id});if(!r.ok)err(r.error);
+  else if(r.removed){const me={id,view,text:x?.text||''};UNQ=me;setTimeout(()=>{if(UNQ===me){UNQ=null;if(S)drawQueue()}},6000)}poll(true)});
 $('tcStop').onclick=async()=>{$('tcStop').disabled=true;const r=await ep('stop');$('tcStop').disabled=false;if(!r.ok)err(r.error);poll(true)};
 $('tcClear').onclick=()=>{$('tcConfirm').hidden=false;$('tcNo').focus()};$('tcNo').onclick=()=>{$('tcConfirm').hidden=true};
 $('tcYes').onclick=async()=>{const r=await api('/api/chat/clear',{});$('tcConfirm').hidden=true;if(!r.ok)err(r.error);lastSig='';poll(true)};
@@ -348,10 +376,11 @@ function upload(file){if(S&&S.kind==='home'){err('首页的对话只管首页：
   x.onerror=()=>{f.state='错';f.error='连不上服务，没传上';drawPend()};x.send(file)}
 $('tcAttach').onclick=()=>$('tcFile').click();$('tcFile').onchange=e=>{[...e.target.files].forEach(take);e.target.value=''};
 let dragN=0;const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
-box.addEventListener('dragenter',e=>{if(!hasFiles(e))return;e.preventDefault();dragN++;$('tcDrop').hidden=false});
-box.addEventListener('dragover',e=>{if(!hasFiles(e))return;e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='copy'});
-box.addEventListener('dragleave',e=>{if(!hasFiles(e))return;if(--dragN<=0){dragN=0;$('tcDrop').hidden=true}});
-box.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();e.stopPropagation();dragN=0;$('tcDrop').hidden=true;
+const inThings=e=>{if(!e.target.closest?.('#tcThings'))return false;dragN=0;$('tcDrop').hidden=true;return true};   // 事项里拖图是给意见卡的（审片台自己接），不当成发给 AI 的附件
+box.addEventListener('dragenter',e=>{if(!hasFiles(e)||inThings(e))return;e.preventDefault();dragN++;$('tcDrop').hidden=false});
+box.addEventListener('dragover',e=>{if(!hasFiles(e)||inThings(e))return;e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='copy'});
+box.addEventListener('dragleave',e=>{if(!hasFiles(e)||inThings(e))return;if(--dragN<=0){dragN=0;$('tcDrop').hidden=true}});
+box.addEventListener('drop',e=>{if(!hasFiles(e)||inThings(e))return;e.preventDefault();e.stopPropagation();dragN=0;$('tcDrop').hidden=true;
   const items=[...(e.dataTransfer.items||[])];if(items.some(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()?.isDirectory))err('文件夹拖不进来：跟 AI 说文件夹在哪（完整路径），它会复制进来');
   [...e.dataTransfer.files].filter((f,i)=>!(items[i]?.webkitGetAsEntry&&items[i].webkitGetAsEntry()?.isDirectory)).forEach(take)});
 // 拿数据：开着时回复中半秒一次、平时三秒一次；收着时八秒一次（只为按钮上“回复中”的小点）

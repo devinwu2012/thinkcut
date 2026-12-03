@@ -263,7 +263,23 @@ def note_text(job, q):
 
 
 def note_del(job, q):
-    def g(d): d['notes'].remove(note(d, q['id'])); return {'ok': True}
+    """删掉一条意见：不真删，挪进 cancelled（留 20 条），几秒内能撤销（note_undel，2026-12-03）。"""
+    def g(d):
+        n = note(d, q['id'])
+        if n['status'] == '待处理' and n['text'] and board.is_sent(job, board.note_key(n)): raise Oops('这条已经提交给 AI 了，不能删：等 AI 回了再说“这条不用改了”')
+        d['notes'].remove(n)
+        d['cancelled'] = ((d.get('cancelled') or []) + [{**n, 'cancelled_at': now()}])[-20:]; return {'ok': True}
+    return edit(job, g)
+
+
+def note_undel(job, q):
+    """撤销刚才删掉的意见：放回去；编号被新意见占了就换一个。"""
+    def g(d):
+        c = next((x for x in reversed(d.get('cancelled') or []) if f"稿{x['id']}" == str(q.get('id'))), None)
+        if not c: raise Oops('找不到刚删掉的这条（可能已经撤销过了）')
+        d['cancelled'].remove(c); n = {k: v for k, v in c.items() if k != 'cancelled_at'}
+        if any(x['id'] == n['id'] for x in d['notes']): n['id'] = 1 + max(x['id'] for x in d['notes'])
+        d['notes'].append(n); d['notes'].sort(key=lambda x: x['id']); return {'ok': True, 'id': f"稿{n['id']}"}
     return edit(job, g)
 
 
@@ -282,7 +298,25 @@ def answer(job, q):
         n = note(d, q['id'])
         if not any(x['who'] == 'AI' for x in n['thread']): raise Oops('AI 还没回这条：直接改上面你写的话就行')
         if picked and picked not in opts_of(n): raise Oops('这个选项已经不在了（AI 又回了话）：刷新看看')
-        n['thread'].append({'who': '用户', 'text': text or f'选了：{picked}', 'at': now(), **({'picked': picked} if picked else {})}); n['status'] = '待处理'
+        n['thread'].append({'who': '用户', 'text': text or f'选了：{picked}', 'at': now(), 'was': n['status'], **({'picked': picked} if picked else {})}); n['status'] = '待处理'
+        return {'ok': True}
+    return edit(job, g)
+
+
+def answer_cancel(job, q, on=True):
+    """取消刚才“回复 AI”的那一句（还没提交时，2026-12-03）：挪进这条的 取消回复，状态退回回复前的；on=False 撤销放回。已经提交给 AI 的不能取消。"""
+    nid = str(q['id'])
+    def g(d):
+        n = note(d, nid); th = n['thread']
+        if on and n['status'] == '待处理' and board.is_sent(job, board.note_key(n)): raise Oops('这句回复已经提交给 AI 了，不能取消：再回一句说明就行')   # 在锁里判断
+        if on:
+            if not th or th[-1]['who'] != '用户': raise Oops('这条没有还没提交的回复')
+            x = th.pop(); n['status'] = x.get('was') or n['status']; n['取消回复'] = {'at': now(), 'entry': x, 'n': len(th)}
+        else:
+            c = n.get('取消回复')
+            if not c: raise Oops('没有可以撤销的取消')
+            if len(th) != c['n']: raise Oops('这条之后又有新的对话，撤销不了')
+            th.append(c['entry']); n['status'] = '待处理'; n.pop('取消回复')
         return {'ok': True}
     return edit(job, g)
 
@@ -437,15 +471,41 @@ def decide(job, q):
                 else: _write(job, c['field'], c['new'])
                 c['state'] = '采纳'; done.append(c['i'])
             except Oops as e: errs.append({'i': c['i'], 'error': str(e)})
+    rec = None; same = False
     if take:
-        _change(job, '采纳', f'采纳了 {nid} 的 {len(todo)} 处改写', fn)
+        was = read(job)['text']
+        _, rec = _change(job, '采纳', f'采纳了 {nid} 的 {len(todo)} 处改写', fn)
+        same = read(job)['text'] == was          # 采纳了但文稿没变（建议和现在的字一样）：没有新版本，撤销时只改回待定，不退版本
     else: done = [c['i'] for c in todo]
     def g(d):
         m = note(d, nid); p = m.get('proposal') or {}
         if p.get('at') != prop.get('at'): raise Oops('AI 刚换了新的建议：看了新的再点')
         for c in p['changes']:
-            if c['i'] in done: c.update(state='采纳' if take else '不要', at=now())
-        return {'ok': not errs, 'done': done, 'errors': errs, 'error': '；'.join(e['error'] for e in errs)}
+            if c['i'] in done:
+                c.update(state='采纳' if take else '不要', at=now())
+                if take and same: c['same'] = True
+        return {'ok': not errs, 'done': done, 'errors': errs, 'error': '；'.join(e['error'] for e in errs), 'v': rec['v'] if rec and take and done and not same else None}
+    return edit(job, g)
+
+
+def undecide(job, q):
+    """撤销刚才对改写建议点的“采纳／不要”（2026-12-03）：which 是那几处，回到待定。采纳过的还要把文稿退回采纳前那一版
+    （v＝采纳后留的那一版；之后文稿又改过就撤销不了，去“版本”里退回）。退回本身也留一版，不丢东西。"""
+    nid = str(q['id']); which = [int(x) for x in (q.get('which') or [])]; v = q.get('v')
+    n = note(load(job), nid); cs = [c for c in (n.get('proposal') or {}).get('changes') or [] if c['i'] in which and c['state'] in ('采纳', '不要')]
+    if not cs: raise Oops('这几处没有可以撤销的（可能已经撤销过了，或 AI 换了新的建议）')
+    if any(c['state'] == '采纳' and not c.get('same') for c in cs):
+        vs = load(job)['versions']; i = next((k for k, x in enumerate(vs) if v is not None and x['v'] == int(v)), None)
+        old = _vtext(job, vs[i - 1]['v']) if i else None
+        if old is None: raise Oops('找不到采纳前的那一版：去“版本”里退回')
+        if read(job)['text'] != _vtext(job, v): raise Oops('采纳以后文稿又改过了，撤销不了：去“版本”里退回采纳前那一版')
+        f = path(job)
+        _change(job, '退回', f'撤销采纳 {nid}', lambda: f.write_text(old, encoding='utf-8'))
+    def g(d):
+        m = note(d, nid)
+        for c in (m.get('proposal') or {}).get('changes') or []:
+            if c['i'] in which and c['state'] in ('采纳', '不要'): c['state'] = '待定'; c.pop('at', None); c.pop('same', None)
+        return {'ok': True, 'n': len(cs)}
     return edit(job, g)
 
 
@@ -501,6 +561,19 @@ def kickoff(job, q):
         if not r or r.get('sig') != sg: raise Oops('文案还没定稿（或定稿后又改过）：先点右上“定稿”')
         d['kickoff'] = {'at': now(), 'sig': sg, 'materials': text, 'who': board.WHO}
     board.edit(job, g); _auto_send(job, kick_key(job)); return {'ok': True}
+
+
+def kickoff_cancel(job):
+    """取消刚点的“开始制作”（2026-12-03）：AI 还没接手才行；不真删，挪进 kickoff_cancelled，可以改了素材说明再点。"""
+    k = kick_key(job)
+    if not k: raise Oops('没有可以取消的“开始制作”（AI 可能已经回话了）：刷新看看')
+    def g(d):
+        if not d.get('kickoff'): raise Oops('没有可以取消的“开始制作”')
+        sent = board._sent(d)
+        if (sent.get(k) or {}).get('picked'): raise Oops('AI 已经接手开始制作了，不能取消：在对话里告诉 AI 停下')
+        d['kickoff_cancelled'] = d.pop('kickoff'); sent.pop(k, None); d['sent'] = sent; d.pop('send', None)
+        return {'ok': True}
+    return board.edit(job, g)
 
 
 def reply_kick(job, text):

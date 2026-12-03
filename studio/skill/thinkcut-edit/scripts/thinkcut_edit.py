@@ -104,7 +104,8 @@ def main():
     c('nav-target', '出导航条时章节导航（程序目录下的 chapters）该用的画布、条高、帧率和覆盖区间')
     p = c('nav-draft', '写出章节导航 project.json 初稿（导航/project.json）：画布、条高、帧率、覆盖区间、字幕指纹自动填，章节用 --chapter 给')
     p.add_argument('--chapter', action='append', metavar='短标签@从哪开始', help='每章一个：短标签两到五个字；从哪开始写秒数或口播里的一句原话'); p.add_argument('--force', action='store_true', help='已有 project.json 也重写（旧的改名留着）')
-    c('words', '每个字在成片上的时间 → 口播字时间.json')
+    p = c('words', '每个字在成片上的时间 → 口播字时间.json')
+    p.add_argument('--cut', metavar='起-止', help='主线上直接删了一段口播、后面整体往前挪之后跑：秒数（326.69-330.06）或帧号（9791f-9892f）。字时间和审片意见的时间跟着挪，以后重跑 words 照样删')
     c('aroll-render', '按 a-roll 保留段出 4K 口播画面 → 合成/A肉.mov（做小圆圈和检查图用）')
     c('beats', '分镜规格.json → 分镜.json（卡点秒数、人脸/动画镜头、小圆圈、音效）')
     c('anim-new', '（已下线：老代码动画不再新建，新项目用 blender-new、hf-new；老项目重出用 anim-render）')
@@ -170,7 +171,7 @@ def main():
     p.add_argument('--all', action='store_true', help='和 --list 一起用：列全部轮次、全部项'); p.add_argument('--reply', metavar='编号', help='回复：审核线标记写数字（要 --status）；其余栏目的项写 [] 里的编号（如 动3、封1、改2）')
     p.add_argument('--status', choices=['已改', '没改', '问你'], help='和 --reply 一起用（审核线标记）：已改／没改；拿不准范围就写 问你（--note 写问题，最好给两三种理解让用户挑），等用户在卡片上回答');
     p.add_argument('--options', metavar='选项', help='和 --reply 一起用：给用户点的选项按钮，竖线分开，写成一眼看懂的大白话，如 "A 片尾多留 1 秒|B 不加时长、提前出|C 只在最后闪一下"（审核线标记配 --status 问你；其余栏目的项直接 --reply 编号 --note 问题 --options …）');
-    p.add_argument('--where', metavar='时间段', help='和 --reply 数字 --status 已改/没改 一起用：这条意见实际改了哪几处，逗号分隔的时间段，秒或 分:秒，如 "0:12-0:15,1:03-1:08"（页面上列成可点的时间，全文、时间条上标“AI 连带改了这里”）'); p.add_argument('--note', help='和 --reply 一起用：改了什么／为什么没改；和 --publish 一起用：这一版的说明')
+    p.add_argument('--where', metavar='时间段', help='成片哪几段（秒或 分:秒，逗号分隔，如 "0:12-0:15,4:19.96-4:32.74"）：和 --reply 数字 --status 已改/没改 一起用＝这条意见实际改了哪几处；和 --reply 动3 或 --publish 一起用＝这一项在成片哪几段。用户在事项卡上点“▶ 达芬奇 m:ss”就跳过去看（2026-12-03）'); p.add_argument('--note', help='和 --reply 一起用：改了什么／为什么没改；和 --publish 一起用：这一版的说明')
     p.add_argument('--publish', metavar='栏目', help='发布一项给用户看：文案、口播试听、动画、导航文字、封面、上传文案')
     p.add_argument('--wait', action='store_true', help='挂着等用户在页面上点“提交 AI”：点了就打印要处理的清单并退出（Claude Code 放后台跑，退出会叫醒 AI；处理完再起一次接着等）')
     p.add_argument('--wait-timeout', type=float, default=0, metavar='秒', help='和 --wait 一起用：最多等多少秒（默认一直等）')
@@ -181,6 +182,8 @@ def main():
     p.add_argument('--kind', choices=['多选一', '可以', '试听', '改字'], help='和 --publish 一起用：多选一（每个选项下“选这个”）、可以、试听（音频）、改字（默认 可以）')
     p.add_argument('--files', help='和 --publish/--reply 一起用：图片、视频（mp4/mov/webm）或音频，逗号分隔（--reply 带文件＝换新版）'); p.add_argument('--labels', help='每个文件的名字，逗号分隔（多选一默认 A、B、C）')
     p.add_argument('--key', help='和 --publish 一起用：这一项的固定名字，同名再发布＝换新版'); p.add_argument('--id', help='和 --publish 一起用：换新版的那一项的编号')
+    p.add_argument('--for', dest='for_', metavar='意见编号', help='和 --publish 一起用：这一项是为哪条意见出的（审片意见 #12、文稿意见 稿2，或别的项 动3）。页面上挂进那张事项卡，用户在卡里直接看、直接点“可以”，不用换栏找（2026-12-03 统一事项栏）')
+    p.add_argument('--item', metavar='项编号', help='和 --reply 数字 --status 已改 一起用：为这条意见出的样张、封面等的编号（如 动3，几个用逗号分开）。页面上挂进同一张事项卡；不要再写“请去动画栏看”')
     p.add_argument('--assume', metavar='假设', help='和 --publish 一起用：初稿里 AI 拿不准、没问用户、按最合理的做了的地方，卡片上显示“我是这么假设的：…”（2026-11-22 用户定：先做出来再改）')
     p.add_argument('--draft', action='store_true', help='和 --publish 一起用：这一版是没问用户、按 AI 判断做的初稿（卡片上挂“初稿”小标签）')
     p.add_argument('--placeholder', action='store_true', help='和 --publish 一起用：里面是占位的东西（机器配音、生成图），卡片上挂“占位”小标签')
@@ -194,9 +197,11 @@ def main():
     p.add_argument('--wait', action='store_true', help='AI 用：挂着等所有项目，任何一个项目有人点“提交 AI”就打印是哪个项目的什么事并退出（Claude Code 放后台跑）')
     p.add_argument('--wait-timeout', type=float, default=0, metavar='秒', help='和 --wait 一起用：最多等多少秒（默认一直等）')
     p = c('task', '子任务（2026-12-01）：总管 AI 开长活（封面、动画、导航条、B-roll、简介标签、其他）并行做，交给审片台开一个独立的后台 AI；list 看各子任务的状态', dir=False)
-    p.add_argument('action', choices=['start', 'list']); p.add_argument('kind', nargs='?', help='种类：封面、动画、导航条、B-roll、简介标签、其他')
+    p.add_argument('action', choices=['start', 'list', 'where']); p.add_argument('kind', nargs='?', help='种类：封面、动画、导航条、B-roll、简介标签、其他；where 时写子任务编号')
     p.add_argument('want', nargs='?', default='', help='要求（写清用户要什么；子任务不带总对话的历史）')
     p.add_argument('--dir', default='.', help='项目的审片台数据文件夹（02_制作/自动剪辑）或项目文件夹，默认当前文件夹')
+    p.add_argument('--where', metavar='时间段', help='和 where 一起用：这个子任务改了成片哪几段，如 "0:11-0:40,4:19.96-4:32.74"（事项卡上一点达芬奇就跳过去）')
+    p.add_argument('--for', dest='for_', metavar='意见编号', help='为哪条意见开的（审片意见 #12、文稿意见 稿2、项 动3）：页面上这个子任务挂进那张事项卡')
     p.add_argument('--wait', type=float, default=8, help=argparse.SUPPRESS)
     a = ap.parse_args()
     if a.cmd == 'task':
@@ -234,7 +239,7 @@ def run_cmd(a, job):
     if a.cmd == 'placeholder-images':
         from thinkcut import draft; return draft.gen_images(job, a.shots.split(',') if a.shots else None, a.force, a.workers)
     {'status': lambda: status.run(job), 'nav-target': lambda: status.nav_target(job), 'nav-draft': lambda: status.nav_draft(job, a.chapter, a.force),
-     'words': lambda: aroll.words(job), 'aroll-render': lambda: aroll.render(job), 'beats': lambda: beats.run(job),
+     'words': lambda: aroll.cut(job, a.cut) if a.cut else aroll.words(job), 'aroll-render': lambda: aroll.render(job), 'beats': lambda: beats.run(job),
      'anim-new': lambda: anim.new(job), 'anim-build': lambda: anim.build(job),
      'anim-render': lambda: anim.render(job, a.all, a.t_from, a.t_to, Path(a.out) if a.out else None, preview=not a.full4k, n_workers=a.workers),
      'anim-stills': lambda: anim.stills(job, a.t.split(',')),

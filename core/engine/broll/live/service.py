@@ -54,6 +54,28 @@ def preflight(config, timeline=None, connector=connect, runner=subprocess.run):
     return Adapter(r,p,t),{'ffmpeg':binary,'架构':expected,'NAS':str(nas),'数据库':typ}
 
 
+def library_suggestions(lines, project_dir, *, index_dir=None, root=None, per=3):
+    """配 B-roll 前先查素材库（2026-12-03 用户：“那个放变压器的盒子……之前视频就有，但这个视频他不知道”）：
+    按字幕行逐句查跨期素材库，排除本期自己的素材；只读素材库，查不了（还没建、NAS 没连）就说一句，不挡配画面。"""
+    try:
+        from engine.library import catalog, search
+        index_dir = index_dir or catalog.INDEX_DIR
+        try:
+            catalog.refresh(root=root or catalog.VIDEOS_ROOT, index_dir=index_dir, exclude=[project_dir], log=lambda *_: None)
+        except (OSError, RuntimeError, ValueError):
+            pass      # 补不了就用现有的库
+        if not (Path(index_dir)/'素材库.sqlite').exists():
+            return {'说明': '素材库还没建（python3 bin/library.py build），这次没有往期素材推荐', '推荐': []}
+        hits = search.suggest(index_dir, lines, exclude_projects=(Path(project_dir).name,), per=per)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, ImportError) as error:
+        return {'说明': f'这次没查成素材库（{error}），不影响配画面', '推荐': []}
+    rows = [{'lines': [h['行'][0], h['行'][-1]], '口播': h['口播'], '候选': [search.brief(c) for c in h['候选']]} for h in hits]
+    return {'说明': '程序按字幕行查了跨期素材库（排除本期）。填匹配前逐条看：合适的用 plan --file <路径> 加进候选再匹配（动画镜头沿用“动画工程”重渲或截“片段”），'
+                    '交给用户时说明哪几处用了哪期的素材；不合适就不用，不硬凑。',
+            '概要': f'{len(rows)} 处口播对上了往期素材，见匹配稿“往期素材推荐”' if rows else '素材库里没有合适的往期素材',
+            '推荐': rows}
+
+
 def safe_work(path):
     path=Path(path).absolute()
     repo=Path(__file__).absolute().parents[3]
@@ -168,14 +190,17 @@ class Session:
     def model(self):
         return build_model(self.snapshot,self.ledger,self.profile,self.fx_record)
 
-    def plan(self, folders=(), descriptions=None, supplements=None, *, more=False):
+    def plan(self, folders=(), descriptions=None, supplements=None, *, more=False, files=(), library=False):      # library：命令行默认查素材库（bin/broll.py），直接调用（测试）不查
         rows=media_pool(self.io.p)
         folder_files=[];skipped=[]
         cached=read_json(self.work/'索引/index.json',{'files':{}})['files']
+        for one in files:      # 往期素材推荐里挑中的单个文件（2026-12-03）：当成只有它一个的“补充文件夹”
+            if not Path(one).is_file():raise ValueError('补充文件不存在：'+one)
+        folders=list(folders)+[str(Path(f).absolute()) for f in files]
         for folder in sorted(set(folders)|set(self.profile.get('new_folders',[]))):
             base=Path(folder)
-            if not base.is_dir():raise ValueError('补充文件夹不存在：'+folder)
-            for path in sorted(base.rglob('*')):
+            if not base.is_dir() and not base.is_file():raise ValueError('补充文件夹不存在：'+folder)
+            for path in ([base] if base.is_file() else sorted(base.rglob('*'))):
                 if not path.is_file() or path.suffix.casefold() not in media.VIDEO|media.PHOTO:continue
                 kind='video' if path.suffix.casefold() in media.VIDEO else 'photo'
                 try:
@@ -223,12 +248,14 @@ class Session:
         draft=matching.build_match_draft(self.model(),self.catalog,self.profile,self.ledger)
         draft['candidate_layers']={'first_files':len(first),'second_files':len(second),'more':more,
                                    'message':f'第二层还有 {len(second)} 个文件可补' if not more else f'已加入第二层 {len(second)} 个文件'}
+        draft['往期素材推荐']=past=library_suggestions(draft['lines'],work_project_dir(self.work)) if library else {'说明':'这次没查素材库（--no-library）','推荐':[]}
         draft['limited_materials']=outcome['limited']
         draft['skipped_materials']=skipped
         index.atomic_json(self.work/'B-roll匹配稿.json',draft)
         index.atomic_json(self.work/'匹配依据.json',{'basis_hash':snapshot_hash(self.snapshot),'profile_hash':self.profile.get('inputs_hash')})
         return {'message':'匹配稿已生成；请逐张看索引图并填写匹配，不猜画面','匹配稿':str(self.work/'B-roll匹配稿.json'),'待描述':outcome['pending'],'预计说明':'每10段画面描述约2分钟',
-                '预计耗时':outcome['estimate'],'候选分层':draft['candidate_layers'],'长素材限段':outcome['limited'],'跳过的素材':len(skipped),'跳过的素材及原因':skipped}
+                '预计耗时':outcome['estimate'],'候选分层':draft['candidate_layers'],
+                '往期素材推荐':past.get('概要') or past.get('说明'),'长素材限段':outcome['limited'],'跳过的素材':len(skipped),'跳过的素材及原因':skipped}
 
     def prepare(self, matches, targeted=()):
         basis=read_json(self.work/'匹配依据.json')

@@ -104,7 +104,7 @@ class WritingTests(Base):
             self.assertIn(need, o)
         self.assertNotIn('审片台其余栏目', o)                                                                   # 只打印这一栏的
         d = self.data(); self.assertEqual(d['send']['ids'], {'稿1': 'doing', '稿2': 'doing'}); self.assertEqual([n['ustate'] for n in d['writing']['notes']], ['AI 在改', 'AI 在改'])
-        self.ok('/api/draft/delete', {'id': '稿2'}); self.assertEqual(list(self.data()['send']['ids']), ['稿1'])
+        r = self.req('/api/draft/delete', {'id': '稿2'})[1]; self.assertFalse(r['ok']); self.assertIn('已经提交给 AI', r['error'])     # AI 在改的不能删（审查 B8）
 
     def test_rewrite_only_lands_when_user_accepts(self):
         self.save('口播正文', BODY); B.edit(self.job, lambda d: d['edits'].clear()); nid = self.ok('/api/draft/note', {'quote': '讲打胶', 'para': 4, 'text': '口语一点'})['id']
@@ -146,6 +146,45 @@ class WritingTests(Base):
         self.ok('/api/draft/decide', {'id': nid, 'which': 'all', 'accept': True})
         self.assertEqual(self.body(), '最前面加的。\n\n### 开头\n\n第一段，讲收口。\n\n第二段，讲打胶。\n\n第三段，讲开关对齐。\n\n结尾加一段。\n\n结尾再加一段。')
         self.assertNotEqual(self.cli('--publish', '写稿', '--kind', '改字', '--title', 'x', '--look', 'y').returncode, 0)        # 这一栏不发布项
+
+    # —— 2026-12-03 用户：“类似的事都应该有撤销或者取消的接口”：删掉的意见、采纳／不要、还没提交的回复都能撤销 ——
+    def test_undo_note_delete_decide_and_answer(self):
+        self.save('口播正文', BODY); nid = self.ok('/api/draft/note', {'quote': '讲打胶', 'para': 4, 'text': '口语一点'})['id']
+        self.ok('/api/draft/delete', {'id': nid}); d = X.load(self.job); self.assertEqual((d['notes'], d['cancelled'][-1]['text']), ([], '口语一点'))   # 不真删
+        self.assertEqual(self.req('/api/draft/undelete', {'id': nid}, page=False)[0], 403)
+        self.assertEqual(self.ok('/api/draft/undelete', {'id': nid})['id'], nid); self.assertFalse(self.req('/api/draft/undelete', {'id': nid})[1]['ok'])
+        self.ok('/api/send', {'column': '写稿'}); before = self.text(); states = lambda: [c['state'] for c in self.changes(nid)]
+        self.assertEqual(self.rewrite(nid, {'note': '改了两处', 'changes': [{'para': 4, 'new': '第二个，说说打胶。'}, {'para': 5, 'new': '第三个，开关齐不齐。'}]}).returncode, 0)
+        out = self.ok('/api/draft/decide', {'id': nid, 'which': 'all', 'accept': True}); self.assertIn('说说打胶', self.body()); self.assertTrue(out['v'])
+        self.assertEqual(self.req('/api/draft/undecide', {'id': nid, 'which': out['done'], 'v': out['v']}, page=False)[0], 403)
+        self.ok('/api/draft/undecide', {'id': nid, 'which': out['done'], 'v': out['v']}); self.assertEqual(self.text(), before); self.assertEqual(states(), ['待定', '待定'])   # 文稿退回采纳前
+        self.assertEqual(X.load(self.job)['versions'][-1]['why'], f'撤销采纳 {nid}')                                       # 退回也留一版
+        out = self.ok('/api/draft/decide', {'id': nid, 'which': [1], 'accept': False}); self.assertIsNone(out['v'])
+        self.ok('/api/draft/undecide', {'id': nid, 'which': out['done']}); self.assertEqual(states(), ['待定', '待定'])
+        self.assertFalse(self.req('/api/draft/undecide', {'id': nid, 'which': [1]})[1]['ok'])                            # 没点过：没东西可撤销
+        out = self.ok('/api/draft/decide', {'id': nid, 'which': [0], 'accept': True}); self.save('口播正文', self.body() + '\n\n我又加了一段。')
+        r = self.req('/api/draft/undecide', {'id': nid, 'which': out['done'], 'v': out['v']})[1]; self.assertFalse(r['ok']); self.assertIn('又改过', r['error'])
+        self.assertIn('我又加了一段', self.body()); self.assertEqual(states(), ['采纳', '待定'])                               # 之后又手改过：不动，去“版本”里退回
+        n2 = self.ok('/api/draft/note', {'text': '开头换个说法'})['id']; self.ok('/api/send', {'column': '写稿'})
+        self.assertEqual(self.cli('--reply', n2, '--status', '问你', '--note', '更狠还是更家常？', '--options', 'A 更狠|B 更家常').returncode, 0)
+        self.assertFalse(self.req('/api/draft/answer/cancel', {'id': n2})[1]['ok'])                                       # 还没回复
+        self.ok('/api/draft/answer', {'id': n2, 'picked': 'B 更家常'}); self.assertEqual(self.data()['send']['ids'][n2], 'unsent')
+        self.ok('/api/draft/answer/cancel', {'id': n2}); n = next(x for x in self.data()['writing']['notes'] if x['nid'] == n2)
+        self.assertEqual((n['status'], n['ustate'], [x['who'] for x in n['thread']], n['opts']), ('问你', '待你看', ['AI'], ['A 更狠', 'B 更家常']))
+        self.ok('/api/draft/answer/cancel', {'id': n2, 'on': False}); self.assertEqual(self.data()['send']['ids'][n2], 'unsent')
+        self.ok('/api/send', {'column': '写稿'}); r = self.req('/api/draft/answer/cancel', {'id': n2})[1]; self.assertFalse(r['ok']); self.assertIn('已经提交给 AI', r['error'])
+        page = W.PAGE.read_text(encoding='utf-8')
+        for need in ("'/api/draft/undelete'", "'/api/draft/undecide'", "'/api/draft/answer/cancel'", "'/api/draft/kickoff/cancel'", '取消开始制作', '取消这句回复'): self.assertIn(need, page)
+
+    def test_decide_without_text_change_and_sent_note_delete(self):     # 审查 B6/B8
+        self.save('口播正文', BODY); nid = self.ok('/api/draft/note', {'quote': '讲打胶', 'para': 4, 'text': '口语一点'})['id']
+        self.ok('/api/send', {'column': '写稿'})
+        r = self.req('/api/draft/delete', {'id': nid})[1]; self.assertFalse(r['ok']); self.assertIn('已经提交给 AI', r['error'])   # 提交了的不能删
+        self.assertEqual(self.rewrite(nid, {'note': '改了', 'changes': [{'field': '标题', 'new': '新标题'}]}).returncode, 0)
+        self.save('标题', '新标题'); same = self.text()                                                                # 你自己已经改成一样的了
+        out = self.ok('/api/draft/decide', {'id': nid, 'which': 'all', 'accept': True}); self.assertIsNone(out['v']); self.assertEqual(self.text(), same)
+        self.ok('/api/draft/undecide', {'id': nid, 'which': out['done'], 'v': out['v']})                                  # 文稿没变：只改回待定，不退版本
+        self.assertEqual([c['state'] for c in self.changes(nid)], ['待定']); self.assertEqual(self.text(), same)
 
     def test_ask_back_and_answer(self):
         nid = self.ok('/api/draft/note', {'text': '开头换个说法'})['id']; self.ok('/api/send', {'column': '写稿'})
@@ -262,6 +301,18 @@ class EarlyTests(Base):
         self.ok('/api/draft/kickoff', {}); o = self.cli('--wait', '--wait-timeout', '20').stdout
         self.assertIn('有 1 个视频文件（01_原始素材/口播/A001.mp4）', o); self.assertIn('（没写）', o); self.assertNotIn('机器配音占位', o)
         self.ok('/api/settle', {'column': '写稿', 'on': False}); self.assertEqual(self.data()['send']['pending'], 0)          # 取消：这件事也撤了
+
+    # —— 2026-12-03：点了“开始制作”、AI 还没接手时能取消 ——
+    def test_kickoff_cancel_until_ai_takes_it(self):
+        self.listen(); self.save('标题', '题目'); self.save('口播正文', '第一段。\n\n第二段。'); self.ok('/api/settle', {'column': '写稿', 'on': True})
+        self.cli('--wait', '--wait-timeout', '20'); self.assertEqual(self.cli('--reply', '定稿', '--note', '项目开好了').returncode, 0)
+        self.assertFalse(self.req('/api/draft/kickoff/cancel', {})[1]['ok'])                                           # 还没点
+        self.ok('/api/draft/kickoff', {'materials': '素材在桌面'}); self.assertEqual(self.data()['send']['ids'], {'开工': 'sent'})
+        self.assertEqual(self.req('/api/draft/kickoff/cancel', {}, page=False)[0], 403)
+        self.ok('/api/draft/kickoff/cancel', {}); d = self.data(); self.assertEqual(d['send']['pending'], 0); self.assertIsNone(d['writing']['kick']['at'])
+        self.assertEqual(B.load(self.job)['kickoff_cancelled']['materials'], '素材在桌面')                                  # 不真删
+        self.ok('/api/draft/kickoff', {}); self.cli('--wait', '--wait-timeout', '20')                                     # AI 接手了：不能取消
+        r = self.req('/api/draft/kickoff/cancel', {})[1]; self.assertFalse(r['ok']); self.assertIn('AI 已经接手', r['error'])
 
     def test_command_line_opens_project_folder(self):
         env = {**os.environ, 'THINKCUT_NO_OPEN': '1'}; film = self.pd / '02_制作' / '自动剪辑'

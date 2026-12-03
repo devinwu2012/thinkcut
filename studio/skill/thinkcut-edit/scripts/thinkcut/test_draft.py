@@ -237,7 +237,7 @@ class BoardDraftTests(Base):
     def test_page_shows_chips_and_assumption_without_a_fifth_state(self):
         page = PAGE.read_text(encoding='utf-8')
         for need in ('const chips=v=>', '>占位</span>', '>初稿</span>', '我是这么假设的：', '${chips(ver)}', '${assumeHtml(ver)}', '.chip{'): self.assertIn(need, page)
-        self.assertEqual(page.count('${chips(ver)}'), 2)                                    # 卡片、全部摆开两处都有
+        self.assertEqual(page.count('${chips(ver)}'), 3)                                    # 栏里的卡片、全部摆开、右边事项卡里（2026-12-03 统一事项栏）三处都有
         ust = page.split('const UST=')[1].split('}')[0]
         self.assertEqual(ust.count(':'), 4)                                                 # 给用户看的状态还是 4 个
 

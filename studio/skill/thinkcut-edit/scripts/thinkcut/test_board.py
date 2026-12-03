@@ -88,6 +88,22 @@ class BoardTests(unittest.TestCase):
                     ['--publish', '封面', '--title', 'x', '--look', 'y', '--files', str(self.tmp / '没有.jpg')]):
             r = self.cli(*bad); self.assertNotEqual(r.returncode, 0); self.assertIn('停止', r.stderr)
 
+    # —— 2026-12-03 一期片子里用户：“出了 3 个封面，但是我并不能给他确认……我觉得都 OK 就选确认” ——
+    def test_cover_ratio_set_is_ok_not_pick(self):
+        a, b, c = (img(self.tmp / f'封面{k}.jpg', col) for k, col in (('A', (1, 2, 3)), ('B', (4, 5, 6)), ('C', (7, 8, 9))))
+        self.assertEqual(self.cli('--publish', '封面', '--kind', '多选一', '--title', '封面 3:4 三个方向', '--look', '选一个', '--files', f'{a},{b},{c}', '--labels', 'A 线稿,B 实拍,C 四宫格').returncode, 0)
+        r0 = self.act('封1', '选这个', pick='B 实拍')[1]; self.assertTrue(r0['ok'], r0)
+        r = self.cli('--reply', '封1', '--files', f'{a},{b},{c}', '--labels', '3:4 竖版,4:3 横版,16:9 宽屏', '--note', '按 B 出了全部比例'); self.assertEqual(r.returncode, 0, r.stderr)
+        it = B.item(B.load(self.job), '封1'); self.assertEqual((B.latest(it)['kind'], it['kind']), ('可以', '可以'))     # 沿用第一版的“多选一”会只剩“选这个”
+        self.assertEqual(B.latest(it)['files'][1]['label'], '4:3 横版')
+        code, out = self.act('封1', '可以'); self.assertTrue(out['ok'], out)
+        # 老数据：已经存成“多选一”的整套比例，读的时候就当“可以”
+        def back(d): x = B.item(d, '封1'); x['versions'][-1]['kind'] = x['kind'] = '多选一'
+        wj(B.board_file(self.job), (lambda d: (back(d), d)[1])(B.read_data(B.board_file(self.job))))
+        self.assertEqual(B.latest(B.item(B.load(self.job), '封1'))['kind'], '可以')
+        self.assertEqual(B.item(B.load(self.job), '封1')['versions'][0]['kind'], '多选一')                              # 三个方向那一版照旧是挑一个
+        self.assertTrue(B.ratio_set(['3:4 竖版', '4:3', '16:9 宽屏'])); self.assertFalse(B.ratio_set(['3:4 A', '3:4 B'])); self.assertFalse(B.ratio_set(['A 线稿', 'B 实拍']))
+
     # —— 2026-11-22 用户试用：“口播试听……这干嘛的……不要也行吧” ——
     def test_publish_videos_side_by_side(self):
         """2026-11-22 反馈单（261122）：动画直接发视频（mp4/mov/webm），不用转动图；页面拿到的是 video，能分段读（拖进度条），点“选这个”照常记确认。"""
@@ -340,6 +356,35 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(rj(pj)['description'], '我们做过两个外地的灯光设计'); self.assertIn('## 简介\n\n我们做过两个外地的灯光设计\n', (self.pd / '03_成片' / 'P1.md').read_text(encoding='utf-8'))
         self.assertTrue(any(e['column'] == '上传文案' and e['field'] == 'description' for e in B.load(self.job)['edits']))
 
+    # —— 各平台标题（2026-12-03）：发布栏点选、改字写进 项目.json；老项目没有这一节时不显示候选 ——
+    def test_platform_titles(self):
+        pj = self.pd / '项目.json'; md = self.pd / '03_成片' / 'P1.md'
+        P = self.req('/api/data', None, page=False)[1]['board']['upload']['platforms']
+        self.assertFalse(P['has']); self.assertTrue(all(u['source'] == '主标题' and u['text'] == '旧的标题' for u in P['use'].values()))
+        md.write_text(DOC.replace('## 口播正文', '## 各平台标题\n\n### 小红书／B 站标题\n1. 去外地做灯光，我跑了五次（12字）— 说出代价\n2. 外地的灯光设计怎么做 — 直接说事\n\n'
+                                  '### 抖音／视频号文案\n1. 外地灯光设计，跑五次现场值不值 — 给个判断\n\n### 抖音主页封面\n```text\n外地灯光\n跑五次值吗\n```\n\n## 口播正文'), encoding='utf-8')
+        P = self.req('/api/data', None, page=False)[1]['board']['upload']['platforms']
+        self.assertTrue(P['has']); self.assertEqual([g['key'] for g in P['groups']], ['点击', '留存'])
+        self.assertEqual((P['groups'][0]['cands'][0], P['douyin_cover'], P['cover']), ({'text': '去外地做灯光，我跑了五次', 'why': '说出代价'}, ['外地灯光', '跑五次值吗'], ['为什么外地', '灯光设计']))
+        self.assertEqual((P['use']['小红书']['source'], P['use']['视频号']['text']), ('默认第一个', '外地灯光设计，跑五次现场值不值'))
+        out = self.req('/api/platform-title', {'platform': '哔哩哔哩', 'title': '外地的灯光设计怎么做'})[1]
+        self.assertTrue(out['ok'], out); self.assertEqual((out['source'], out['pick']), ('选定', 1))
+        self.assertEqual(rj(pj)['platform_extra']['哔哩哔哩']['title'], '外地的灯光设计怎么做')
+        out = self.req('/api/platform-title', {'platform': '小红书', 'title': '去外地做灯光设计，我一个项目要跑五次现场看灯'})[1]
+        self.assertTrue(out['ok']); self.assertIn('最多 20 字', out['warn'])                                             # 照样存，存草稿前预检会拦
+        e = [x for x in B.load(self.job)['edits'] if x['field'] == '哔哩哔哩标题'][0]; self.assertEqual((e['old'], e['new']), ('去外地做灯光，我跑了五次', '外地的灯光设计怎么做'))
+        self.assertFalse(self.req('/api/platform-title', {'platform': 'B站', 'title': 'x'})[1]['ok'])
+        self.assertFalse(self.req('/api/platform-title', {'platform': '小红书', 'title': 'x'}, page=False)[1].get('ok'))   # 只收本页面带口令的请求
+        self.assertTrue(self.req('/api/upload-copy', {'description': '我们做过两个外地的灯光设计', 'tags': '、'.join(TAGS)})[1]['ok'])
+        self.assertEqual(rj(pj)['platform_extra']['小红书']['title'], '去外地做灯光设计，我一个项目要跑五次现场看灯')              # 改简介不会把选的标题盖掉
+        # 有这一节但小红书／B 站组空、主标题超过 20 字：改简介标签不报“小红书最多 20 字”（和 copy-apply 同一个判断，2026-12-03 审查）
+        md.write_text(DOC.replace('旧的标题', '我们做过两个外地的灯光设计，每个项目都跑了五次现场').replace('## 口播正文', '## 各平台标题\n\n### 抖音／视频号文案\n1. 只有这组 — 理由\n\n## 口播正文'), encoding='utf-8')
+        m = rj(pj); m['title'] = '我们做过两个外地的灯光设计，每个项目都跑了五次现场'; m['platform_extra'] = {}; wj(pj, m)
+        out = self.req('/api/upload-copy', {'description': '我们做过两个外地的灯光设计', 'tags': '、'.join(TAGS)})[1]
+        self.assertFalse(out['ok']); self.assertIn('小红书', out['error'])                                                # 没有小红书候选也没单独写：照旧提醒（两边说法一致）
+        m = rj(pj); m['platform_extra'] = {'小红书': {'title': '外地灯光设计跑五次'}}; wj(pj, m)
+        self.assertTrue(self.req('/api/upload-copy', {'description': '我们做过两个外地的灯光设计', 'tags': '、'.join(TAGS)})[1]['ok'])
+
     # —— 导航文字栏：和原来一样 ——
     def test_nav_same_as_before(self):
         r = self.req('/api/nav', {'labels': {'q': ' 挑空难照亮 ', 'zz': 'x'}}, page=False)[1]; self.assertEqual(r['nav_labels'], {'q': '挑空难照亮'})
@@ -495,7 +540,7 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(ust(mid), 'AI 在改')
         for bad in (['--status', '问你', '--where', '1-2'], ['--status', '已改', '--where', '1:75-2'], ['--status', '已改', '--where', '5-3'], ['--status', '已改', '--where', 'abc']):
             r = self.cli('--reply', str(mid), '--note', 'x', *bad); self.assertNotEqual(r.returncode, 0, bad); self.assertIn('--where', r.stderr)
-        r = self.cli('--reply', '封1', '--note', 'x', '--where', '1-2'); self.assertNotEqual(r.returncode, 0); self.assertIn('只给审核线', r.stderr)
+        r = self.cli('--reply', '稿1', '--note', 'x', '--where', '1-2'); self.assertNotEqual(r.returncode, 0); self.assertIn('给审核线的标记', r.stderr)   # 2026-12-03 起其余栏目的项也能写 --where；文稿意见这类对不上成片时间的照旧不行
         self.assertEqual(W.load(self.job)['markers'][1]['status'], '待处理')                                                   # 写错的都没存
         r = self.cli('--reply', str(mid), '--status', '问你', '--note', '是只删“话说”两个字，还是整句重说？'); self.assertEqual(r.returncode, 0, r.stderr)
         m = W.load(self.job)['markers'][1]; self.assertEqual((m['status'], m['reply'], [x['who'] for x in m['thread']]), ('问你', '是只删“话说”两个字，还是整句重说？', ['AI']))
@@ -519,6 +564,171 @@ class BoardTests(unittest.TestCase):
         self.req('/api/text', {'id': mid, 'text': '这句太啰嗦，再短一点'}); self.assertEqual(ust(mid), '待发送')
         page = W.PAGE.read_text(encoding='utf-8')
         for need in ('选中的字只是告诉 AI 大概在哪', 'AI 问你', "post('/api/answer'", 'AI 改了这几处', "CSS.highlights.set('touched'", 'tchb'): self.assertIn(need, page)
+
+    # —— 2026-12-03 用户：“这些东西我也可以给它叉掉……放到归档里，不要一直在这卡着”；“我点去动画栏看，它并没有跳到它专属的动画栏” ——
+    def test_user_hide_item_and_restore(self):
+        a = self.tmp / 'a.png'; img(a, (1, 2, 3))
+        self.assertEqual(self.cli('--publish', '动画', '--kind', '可以', '--title', '字幕底框', '--look', '看', '--files', str(a)).returncode, 0)
+        iid = B.load(self.job)['items'][-1]['id']
+        data = lambda: self.req('/api/data', page=False)[1]
+        self.assertFalse(self.req('/api/item/hide', {'id': iid}, page=False)[1]['ok'])                          # 只收页面的
+        r = self.req('/api/item/hide', {'id': iid})[1]; self.assertTrue(r['ok']); self.assertEqual(r['title'], '字幕底框')
+        d = data(); self.assertNotIn(iid, [x['id'] for x in d['board']['items']]); self.assertNotIn(iid, [p['id'] for c in d['things'] for p in c['parts']])
+        self.assertEqual([x['id'] for x in d['board']['hidden']], [iid])
+        self.assertFalse(self.req('/api/item/hide', {'id': iid})[1]['ok'])                                      # 收过了
+        self.assertTrue(self.req('/api/item/hide', {'id': iid, 'on': False})[1]['ok'])                          # 恢复
+        d = data(); self.assertIn(iid, [x['id'] for x in d['board']['items']]); self.assertEqual(d['board']['hidden'], [])
+        B.withdraw(self.job, iid, 'AI 撤的'); self.assertFalse(self.req('/api/item/hide', {'id': iid, 'on': False})[1]['ok'])   # AI 撤回的不在页面恢复
+        page = W.PAGE.read_text(encoding='utf-8')
+        for need in ("post('/api/item/hide'", '已收起', 'data-tit=', 'function taskItem', 'data-tgrp=', 'data-tg=', '全部提交 AI'): self.assertIn(need, page)   # 事项分类、顶栏点数只看那一类
+
+    # —— 2026-12-03 用户：“我提的这个意见或修改意见，应该是我可以撤销或者删除的”（点了“可以”还没提交，事项里删不掉） ——
+    def test_cancel_unsent_item_action(self):
+        a = self.tmp / 'a.png'; img(a, (4, 5, 6))
+        self.assertEqual(self.cli('--publish', '动画', '--kind', '可以', '--title', 'N_POWER 样张', '--look', '看', '--files', str(a)).returncode, 0)
+        iid = B.load(self.job)['items'][-1]['id']
+        ust = lambda: next(x for x in self.req('/api/data', page=False)[1]['board']['items'] if x['id'] == iid)['ustate']
+        self.assertFalse(self.req('/api/item/cancel', {'id': iid})[1]['ok'])                                    # 没点过：没东西可取消
+        self.act(iid, '可以'); self.assertEqual(ust(), '待发送')
+        at = B.load(self.job)['items'][-1]['events'][-1]['at']; words = B._anim_words('可以', None, at)
+        def g(d): B.item(d, iid)['events'][-1]['anim'] = {'ok': True, 'msg': 'x'}
+        B.edit(self.job, g); rp = self.job.p('合成', '确认记录.json'); rp.parent.mkdir(parents=True, exist_ok=True)
+        rp.write_text(json.dumps({'items': [{'kind': '样张', 'words': words}, {'kind': '样张', 'words': '别的'}]}, ensure_ascii=False))
+        self.assertFalse(self.req('/api/item/cancel', {'id': iid}, page=False)[1]['ok'])                        # 只收页面的
+        r = self.req('/api/item/cancel', {'id': iid})[1]; self.assertTrue(r['ok']); self.assertEqual(ust(), '待你看')
+        self.assertEqual([x['words'] for x in json.loads(rp.read_text())['items']], ['别的'])                     # 确认记录一起收回
+        self.assertTrue(self.req('/api/item/cancel', {'id': iid, 'on': False})[1]['ok']); self.assertEqual(ust(), '待发送')   # 撤销
+        self.assertEqual(len(json.loads(rp.read_text())['items']), 2)
+        B.send(self.job, '动画'); self.assertEqual(ust(), 'AI 在改')                       # 只记提交、不叫 AI（测试里的假 AI 一叫就接）
+        r = self.req('/api/item/cancel', {'id': iid})[1]; self.assertTrue(r['ok'], r); self.assertEqual(ust(), '待你看')          # 提交了、AI 还没接：也能取消
+        # 2026-12-03 用户：“我点了‘可以’，它为什么跑到‘待提交’上啊？……那不成循环了吗”——页面上点的带 send，直接交给 AI
+        r = self.act(iid, '可以', send=True)[1]; self.assertTrue(r['ok'] and r['sent']); self.assertEqual(ust(), 'AI 在改')
+        def pick(d): d['sent'] = {k: {**v, 'picked': B.now()} for k, v in B._sent(d).items()}
+        B.edit(self.job, pick); r = self.req('/api/item/cancel', {'id': iid})[1]; self.assertFalse(r['ok']); self.assertIn('AI 已经接手', r['error'])
+        self.assertIn('不用重出样张', B.ANIM_LATER)
+        self.assertIn("post('/api/item/cancel'", W.PAGE.read_text(encoding='utf-8'))
+
+    def test_cancel_keeps_earlier_request_ai_took(self):          # 审查 B1/B12：取消刚点的“可以”，不把 AI 已经接了的“写要求”一起收回；同一秒两项的确认记录不串
+        a = self.tmp / 'a.png'; img(a, (7, 8, 9))
+        self.assertEqual(self.cli('--publish', '动画', '--kind', '可以', '--title', '样张', '--look', '看', '--files', str(a)).returncode, 0)
+        iid = B.load(self.job)['items'][-1]['id']
+        self.assertTrue(self.act(iid, '写要求', text='字再大一点')[1]['ok']); B.send(self.job, '动画')
+        def pick(d): d['sent'] = {k: {**v, 'picked': B.now()} for k, v in B._sent(d).items()}
+        B.edit(self.job, pick)
+        self.assertTrue(self.act(iid, '可以')[1]['ok']); B.send(self.job, '动画', False, only=iid)      # 只记提交、不叫 AI（这台机器装着真 AI 时一叫就接手）
+        at = B.load(self.job)['items'][-1]['events'][-1]['at']; w = B._anim_words('可以', None, at)
+        def g(d):
+            it = B.item(d, iid); it['events'][-1]['anim'] = {'ok': True, 'msg': 'x'}; B.latest(it)['anim'] = {'project': '/x/工程A', 'shots': ['S1']}
+        B.edit(self.job, g); rp = self.job.p('合成', '确认记录.json'); rp.parent.mkdir(parents=True, exist_ok=True)
+        rp.write_text(json.dumps({'items': [{'words': w, 'project': '工程A', 'shots': ['S1']}, {'words': w, 'project': '工程B', 'shots': ['S2']}]}, ensure_ascii=False))
+        r = self.req('/api/item/cancel', {'id': iid})[1]; self.assertTrue(r['ok'], r); self.assertEqual(r['n'], 1)
+        ev = B.item(B.load(self.job), iid)['events']; self.assertEqual((ev[-1]['action'], ev[-1].get('text')), ('写要求', '字再大一点'))
+        self.assertEqual([x['project'] for x in json.loads(rp.read_text())['items']], ['工程B'])          # 只收回这一项的那条
+
+    def test_republish_unhides_user_hidden(self):              # 审查 B3/B11：用户收起的项 AI 又出了新版，要放出来
+        a = self.tmp / 'a.png'; img(a, (9, 8, 7))
+        it = B.publish(self.job, '动画', '底框', '看', '可以', [a], key='k1')
+        self.assertTrue(self.req('/api/item/hide', {'id': it['id'], 'on': None})[1]['ok'])                  # on 不是 false 就是收起
+        self.assertTrue(B.item(B.load(self.job), it['id']).get('撤回'))
+        B.publish(self.job, '动画', '底框', '看新版', '可以', [a], key='k1')
+        x = B.item(B.load(self.job), it['id']); self.assertFalse(x.get('撤回')); self.assertEqual(len(x['versions']), 2)
+        B.withdraw(self.job, it['id'], 'AI 撤的'); B.publish(self.job, '动画', '底框', '再一版', '可以', [a], key='k1')
+        self.assertTrue(B.item(B.load(self.job), it['id']).get('撤回'))                                   # AI 自己撤回的不动
+
+    # —— 2026-12-03 用户：“这里应该有取消的按钮……我可能说这个不想改了，就可以取消它” ——
+    def test_cancel_unsent_marker_and_undo(self):
+        ids = lambda: [m['id'] for m in W.load(self.job)['markers']]
+        a = self.req('/api/markrange', {'span': [0, 2], 't': 0.0, 't_end': 0.4, 'quote': '第一', 'text': ''})[1]['id']
+        b = self.req('/api/markrange', {'span': [8, 10], 't': 3.2, 't_end': 3.6, 'quote': '话说', 'text': '写了一半'})[1]['id']
+        self.assertTrue(self.req('/api/delete', {'id': b})[1]['ok']); self.assertEqual(ids(), [a])
+        self.assertEqual(W.load(self.job)['cancelled'][-1]['text'], '写了一半')                                       # 不真删：留着能撤销
+        self.assertNotIn(f'#{b}', [c['id'] for c in self.req('/api/data', page=False)[1]['things']])                   # 事项栏里没了
+        r = self.req('/api/undelete', {'id': b})[1]; self.assertTrue(r['ok']); self.assertEqual(sorted(ids()), [a, b]) # 撤销：原样回来
+        self.assertFalse(self.req('/api/undelete', {'id': b})[1]['ok'])
+        self.assertTrue(self.req('/api/delete', {'id': b})[1]['ok']); c = self.req('/api/markrange', {'span': [0, 2], 't': 0.0, 't_end': 0.4, 'quote': '第一', 'text': '新的'})[1]['id']
+        self.assertEqual(c, b); r = self.req('/api/undelete', {'id': b})[1]; self.assertTrue(r['ok']); self.assertNotEqual(r['id'], b)   # 编号被新意见占了：换一个
+        self.req('/api/send', {'column': '审核线'})
+        r = self.req('/api/delete', {'id': c})[1]; self.assertFalse(r['ok']); self.assertIn('已经提交给 AI', r['error'])      # 提交了的不能取消
+        page = W.PAGE.read_text(encoding='utf-8')
+        for need in ('取消这条', "post('/api/undelete'", '撤销'): self.assertIn(need, page)
+        self.assertNotIn('title="删掉这条">×', page)                                                                       # 卡右上角那个意思不清的 × 去掉了
+
+    # —— 2026-12-03 用户：“类似的事都应该有撤销或者取消的接口”：还没提交的“回复 AI”能取消、能撤销；去掉的图能放回去 ——
+    def test_undo_marker_reply_and_removed_image(self):
+        png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+        mk = lambda mid: next(x for x in self.req('/api/data', page=False)[1]['markers'] if x['id'] == mid)
+        mid = self.req('/api/markrange', {'span': [0, 2], 't': 0.0, 't_end': 0.4, 'quote': '第一', 'text': '结尾太快'})[1]['id']
+        self.assertFalse(self.req('/api/answer/cancel', {'id': mid})[1]['ok'])                                  # 还没回复：没东西可取消
+        self.req('/api/send', {'column': '审核线'}); self.cli('--list')
+        self.assertEqual(self.cli('--reply', str(mid), '--status', '问你', '--note', '多留一秒还是提前出？', '--options', 'A 多留|B 提前').returncode, 0)
+        self.assertTrue(self.req('/api/answer', {'id': mid, 'picked': 'B 提前'})[1]['ok']); self.assertEqual(mk(mid)['ustate'], '待发送')
+        self.assertTrue(self.req('/api/answer/cancel', {'id': mid})[1]['ok'])
+        m = mk(mid); self.assertEqual((m['ustate'], m['status'], [x['who'] for x in m['thread']], m['opts']), ('待你看', '问你', ['AI'], ['A 多留', 'B 提前']))   # 退回回复前
+        self.assertEqual(W.marker(W.load(self.job), mid)['取消回复']['entry']['picked'], 'B 提前')                 # 不真删
+        self.assertTrue(self.req('/api/answer/cancel', {'id': mid, 'on': False})[1]['ok']); self.assertEqual(mk(mid)['ustate'], '待发送')   # 撤销：放回来
+        self.assertFalse(self.req('/api/answer/cancel', {'id': mid, 'on': False})[1]['ok'])
+        self.req('/api/send', {'column': '审核线'}); r = self.req('/api/answer/cancel', {'id': mid})[1]; self.assertFalse(r['ok']); self.assertIn('已经提交给 AI', r['error'])
+        b = self.req('/api/markrange', {'span': [8, 10], 't': 3.2, 't_end': 3.6, 'quote': '话说', 'text': '换图'})[1]['id']
+        n1, n2 = (self.req('/api/upload', {'id': b, 'data': png})[1]['name'] for _ in range(2))
+        pics = lambda: (lambda m: (m['frame'], m.get('imgs') or []))(W.marker(W.load(self.job), b)); self.assertEqual(pics(), (n1, [n2]))
+        r = self.req('/api/delimg', {'id': b, 'name': n1})[1]; self.assertTrue(r['frame']); self.assertEqual(pics(), (n2, []))
+        self.assertTrue(self.req('/api/delimg', {'id': b, 'name': n1, 'on': False, 'frame': True})[1]['ok']); self.assertEqual(pics(), (n1, [n2]))   # 第一张还放第一张
+        self.assertFalse(self.req('/api/delimg', {'id': b, 'name': n2})[1]['frame']); self.assertEqual(pics(), (n1, []))
+        self.assertTrue(self.req('/api/delimg', {'id': b, 'name': n2, 'on': False})[1]['ok']); self.assertEqual(pics(), (n1, [n2]))
+        self.assertFalse(self.req('/api/delimg', {'id': b, 'name': '图/没有.jpg', 'on': False})[1]['ok'])         # 不在的图放不回去
+        page = W.PAGE.read_text(encoding='utf-8')
+        for need in ("post('/api/answer/cancel'", '取消这句回复', 'on:false,frame:', "post('/api/tl/unkeep'", "post('/api/item/cancel',{id})"): self.assertIn(need, page)
+
+    def test_things_one_card_per_matter(self):
+        from thinkcut import things as TH
+        meta = lambda: self.req('/api/data', None, page=False)[1]
+        card = lambda cid: next((c for c in meta()['things'] if c['id'] == cid), None)
+        mid = self.req('/api/markrange', {'span': [8, 10], 't': 3.2, 't_end': 3.6, 'quote': '话说', 'text': '这段动画太快'})[1]['id']
+        c = card(f'#{mid}'); self.assertEqual((c['group'], c['src'][0][0], c['step']), ('待提交', '审片', '你写了，还没提交'))
+        v = self.tmp / '样张.mp4'; v.write_bytes(b'0' * 100)
+        r = self.cli('--publish', '动画', '--title', '放慢的样张', '--look', '看慢了没有', '--files', str(v), '--for', f'#{mid}'); self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.cli('--publish', '动画', '--title', 'x', '--look', 'y', '--files', str(v), '--for', '十二'); self.assertNotEqual(r.returncode, 0); self.assertIn('--for', r.stderr + r.stdout)
+        ts = meta()['things']; self.assertFalse(any(c['id'] == '动1' for c in ts))                                       # 样张不另起一张卡
+        c = card(f'#{mid}'); self.assertIn({'kind': '项', 'id': '动1'}, c['parts']); self.assertIn(['动画', '动1'], c['src'])
+        self.assertEqual((c['group'], c['step']), ('等你看', 'AI 发来了，等你看'))                                        # 卡的状态取最要紧的：样张等你看
+        self.req('/api/item/act', {'id': '动1', 'v': 1, 'action': '写要求', 'text': '再慢一点'})                            # 在样张下说话：还是同一张卡
+        c = card(f'#{mid}'); self.assertEqual(c['group'], '待提交'); self.assertEqual(sum(x['id'] == f'#{mid}' for x in meta()['things']), 1)
+        self.assertIn('为 #%d 出的' % mid, self.cli('--list').stdout)
+        r = self.cli('--reply', str(mid), '--status', '已改', '--note', '放慢了', '--item', '动9'); self.assertNotEqual(r.returncode, 0); self.assertIn('没有这些项', r.stderr)
+        r = self.cli('--reply', str(mid), '--status', '已改', '--note', '放慢了，样张在卡里', '--item', '动1'); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(W.load(self.job)['markers'][0]['items'], ['动1']); self.assertIn('为它出的：动1', self.cli('--list', '--all').stdout)
+        r = self.cli('--reply', '动1', '--note', 'x', '--item', '动1'); self.assertNotEqual(r.returncode, 0); self.assertIn('只给审核线', r.stderr)
+        # 纯拼法：子任务挂到卡上、没挂的自己一张；对话里 AI 给了选项在等你选；以前轮次的进已解决
+        d = {'round': 2, 'markers': [{'id': 1, 'round': 2, 't': 112, 'text': '电视柜动画太快', 'ustate': '待你看', 'status': '已改', 'items': ['动3'], 'at': '2026-12-03 10:00:00'},
+                                     {'id': 2, 'round': 1, 't': 5, 'text': '老的', 'ustate': '', 'at': '2026-12-01 10:00:00'}],
+             'board': {'send': {'ids': {}}, 'items': [{'id': '动3', 'column': '动画', 'title': '样张', 'ustate': '已定', 'versions': [{'anim': {'shots': ['B_TVFIX']}}], 'events': [{'type': 'publish', 'at': '2026-12-03 10:01:00'}]},
+                                                     {'id': '动4', 'column': '动画', 'for': '动3', 'title': '第二版', 'ustate': '待你看', 'versions': [{}], 'events': [{'type': 'publish', 'at': '2026-12-03 10:02:00'}]}],
+                       'writing': {'notes': []}, 'edits': []},
+             'tasks': [{'id': 'a', 'title': '做动画', 'state': '在做', 'step': '渲染样张', 'for': '#1', 'started': '2026-12-03 10:03:00'},
+                       {'id': 'b', 'title': '做封面', 'state': '在做', 'step': '出 3 个方向', 'column': '封面', 'created': '2026-12-03 09:00:00'}]}
+        ts = TH.build(d, [{'role': 'me', 'text': '导航条第四章叫什么'}, {'role': 'ai', 'id': 'm9', 'text': '两种叫法', 'options': ['A 灶台', 'B 炒菜区'], 'state': '完成'}])
+        by = {c['id']: c for c in ts}
+        self.assertEqual(sorted(by), ['#1', '#2', 'C:m9', 'T:b'])
+        self.assertEqual([p['id'] for p in by['#1']['parts']], ['#1', '动3', '动4', 'a'])                               # 链：动4 → 动3 → #1；子任务 for #1
+        self.assertEqual((by['#1']['group'], by['#2']['group'], by['T:b']['group'], by['C:m9']['group']), ('等你看', '已解决', 'AI 在做', '等你看'))
+        self.assertEqual(by['T:b']['src'][0], ['封面', '']); self.assertEqual(TH.counts(ts), {'等你看': 2, 'AI 在做': 1, '待提交': 0, '已解决': 1})
+        self.assertEqual(ts[-1]['id'], '#2')                                                                              # 已解决的、以前轮次的排最后
+        # 卡上“▶ 达芬奇 m:ss”的时间（2026-12-03）：结构化的优先（标记位置、镜头起止、--where、子任务 where），老数据从回话里认 m:ss；16:9、4:3 不算
+        d['shots'] = [{'id': 'B_TVFIX', 'kind': '动画', 'a': 110.0, 'b': 118.5}]; d['dur'] = 400
+        d['tasks'][1].update(summary='达芬奇主线 v4_主线_1130-2111_4088，第 2 轨，从 0:11 播到 0:40……3:30 那段；封面 16:9 和 4:3 也出了')
+        d['tasks'][0]['where'] = [{'a': 259.96, 'b': 272.74}]
+        by = {c['id']: c for c in TH.build(d)}
+        self.assertEqual(by['#1']['times'], [{'a': 110.0, 'b': 118.5}, {'a': 259.96, 'b': 272.74}])                   # 112 落在镜头 110–118.5 里：不重复列
+        self.assertEqual(by['T:b']['times'], [{'a': 11.0, 'b': 40.0}, {'a': 210.0, 'b': 210.0}])
+        self.assertEqual(TH.text_times('v4_主线 第 3 轨 4:20（4:19.96–4:32.74）'), [{'a': 260.0, 'b': 260.0}, {'a': 259.96, 'b': 272.74}])
+        v = self.tmp / '样张2.mp4'; v.write_bytes(b'1' * 100)
+        r = self.cli('--publish', '封面', '--title', '封面', '--look', 'y', '--files', str(img(self.tmp / 'w.jpg')), '--where', '0:05-0:07'); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(card('封1')['times'], [{'a': 5.0, 'b': 7.0}])
+        r = self.cli('--reply', '封1', '--note', '片头也用了', '--where', '0:01.5'); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(card('封1')['times'], [{'a': 1.5, 'b': 1.5}, {'a': 5.0, 'b': 7.0}])
+        self.assertEqual(TH.times_of({'parts': [{'kind': '子任务', 'id': 'x'}]}, {}, {}, {'x': {'summary': '在 5:00 和 0:03'}}, [], dur=10), [{'a': 3.0, 'b': 3.0}])   # 超出成片长度的不列
+        r = self.cli('--reply', '封1', '--note', 'x', '--where', '1:75'); self.assertNotEqual(r.returncode, 0); self.assertIn('--where', r.stderr)
+        self.assertEqual(card(f'#{mid}')['times'][0], {'a': 3.2, 'b': 3.6})                                             # 审片意见：它在全文里的位置
 
     # —— 2026-11-22 夜用户定：每条意见都是一段对话；AI 给的选项能直接点；回复能带图 ——
     def test_conversation_options_and_images(self):
@@ -604,8 +814,11 @@ class HookTests(unittest.TestCase):
         A.open_file = lambda p: opened.append(p) or True
         B.page_open = lambda job: False
         A.still_sheet(self.job, [('S1', 1.5, f1), ('S2', 4.5, f2)], self.tmp / '拼图.jpg', self.hf)
+        self.assertEqual((B.load(self.job)['items'], opened), ([], []))          # 2026-12-03：默认只给 AI 自查，不发审片台、不弹
+        os.environ['THINKCUT_ASK_USER'] = '1'; self.addCleanup(os.environ.pop, 'THINKCUT_ASK_USER', None)                   # 用户点名要先看：照旧发
+        A.still_sheet(self.job, [('S1', 1.5, f1), ('S2', 4.5, f2)], self.tmp / '拼图.jpg', self.hf)
         it = B.item(B.load(self.job), '动1'); v = it['versions'][0]
-        self.assertEqual((it['title'], v['kind'], v['anim']['kind'], v['anim']['shots'], [x['label'] for x in v['files']]), ('S1、S2 样张（HF_测）', '可以', '样张', ['S1', 'S2'], ['S1 第 1.5 秒', 'S2 第 4.5 秒']))
+        self.assertEqual((it['title'], v['kind'], v['anim']['kind'], v['anim']['shots'], [x['label'] for x in v['files']]), ('动画样张：两个外地的灯光设计／远程改', '可以', '样张', ['S1', 'S2'], ['S1 第 1.5 秒', 'S2 第 4.5 秒']))
         self.assertIn('请看 S1', v['look']); self.assertEqual(len(opened), 1)                                                # 页面没开：照旧弹“预览”
         B.page_open = lambda job: True
         A.still_sheet(self.job, [('S1', 1.5, f1), ('S2', 4.5, f2)], self.tmp / '拼图.jpg', self.hf)
@@ -613,6 +826,18 @@ class HookTests(unittest.TestCase):
         os.environ['THINKCUT_SELF_CHECK'] = '1'; self.addCleanup(os.environ.pop, 'THINKCUT_SELF_CHECK', None)                 # 子助手自查：不发布、不弹
         B.page_open = lambda job: False; A.still_sheet(self.job, [('S1', 1.5, f1)], self.tmp / '拼图.jpg', self.hf)
         self.assertEqual((len(opened), len(B.item(B.load(self.job), '动1')['versions'])), (1, 2))
+
+    def test_sample_title_uses_spoken_words(self):
+        """2026-12-03 用户：“样章的名字跟他做的东西完全没关系”——用分镜规格里第一条口播要点当名字。"""
+        keep = A.shots_doc; self.addCleanup(setattr, A, 'shots_doc', keep)
+        A.shots_doc = lambda p, f=None: ({'N_SPEED': {'口播要点': ['北京好点的房子基本都有 2000 兆宽带了', '再过三五年']}, 'C_SHOWER': {'口播要点': ['淋浴房最好不到顶']}}, {})
+        self.assertEqual(B.sample_title(self.hf, ['C_SHOWER']), '动画样张：淋浴房最好不到顶')
+        self.assertEqual(B.sample_title(self.hf, ['N_SPEED', 'C_SHOWER']), '动画样张：北京好点的房子基本都有 2000 兆…／淋浴房最好不到顶')
+        self.assertEqual(B.sample_title(self.hf, ['X']), '')
+        A.shots_doc = lambda p, f=None: ({'S': {'口播要点': '一句写成字符串的要点'}}, {})
+        self.assertEqual(B.sample_title(self.hf, ['S']), '动画样张：一句写成字符串的要点')                    # 审查 B10：不是列表也认
+        page = W.PAGE.read_text(encoding='utf-8')
+        for need in ('function thQuick', 'data-thok=', 'function runLog', 'data-awlog'): self.assertIn(need, page)          # 事项卡不展开也能点“✓ 可以”；AI 在做能点开看每一步
 
     def test_launch_opens_column(self):
         got = []; keep = (W.start, W.open_page); self.addCleanup(lambda: (setattr(W, 'start', keep[0]), setattr(W, 'open_page', keep[1])))

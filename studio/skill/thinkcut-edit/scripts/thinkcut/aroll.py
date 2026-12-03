@@ -1,7 +1,7 @@
 # 从 a-roll（NAS 上的 core）的工程读出：源视频、达芬奇工程/主线、字幕 SRT、每个字在成片上的时间；按画幅出 4K 口播画面
 import time
 from pathlib import Path
-from .common import Job, die, rj, wj, run, say, probe
+from .common import Job, die, rj, wj, run, say, probe, keep_backup
 
 
 def detect(aroll):
@@ -54,8 +54,69 @@ def words(job: Job):
              't1': tl(max([t['end_ms']] + [end[i] for i in merge.get(t['id'], []) if i in end]))} for t in al if t['id'] not in drop]
     if st.get('resolve_frame_cuts'):
         say('提醒：a-roll 里有达芬奇精修刀口（resolve_frame_cuts），字时间按 trial_keep_segments 算；若主线和它不一致，先用 snap/diff 核对')
-    wj(job.p('口播字时间.json'), {'note': '每个字在成片时间线上的起止秒（thinkcut-edit words 生成）', 'fps': job['fps'], 'tokens': rows}, indent=None)
+    fp = _keep_fp(R)
+    for c in job.get('ripple_cuts') or []:                            # 主线上后来直接删掉的句子（words --cut 记的）：口播工程没变就照样删
+        if c.get('keep') == fp: rows = _cut_rows(rows, c['a'], c['b'])
+        else: say(f"提醒：主线上删过 {c['a']}–{c['b']} 秒，但口播工程后来改过，这一刀没再套用；要是主线上还删着，核对后再跑 words --cut")
+    wj(job.p('口播字时间.json'), {'note': '每个字在成片时间线上的起止秒（thinkcut-edit words 生成）', 'fps': job['fps'], 'made': round(time.time(), 3), 'tokens': rows}, indent=None)
     say(f'{len(rows)} 个字，{rows[0]["t0"]}–{rows[-1]["t1"]} 秒 → 口播字时间.json')
+    from . import matlib      # 写分镜前先看往期素材（2026-12-03 用户：“之前视频就有，但这个视频他不知道”）
+    matlib.after_words(job, say)
+
+
+def _keep_fp(R):
+    import hashlib
+    f = Path(R) / 'trial_keep_segments.json'
+    return hashlib.sha1(f.read_bytes()).hexdigest()[:12] if f.is_file() else ''
+
+
+def _cut_rows(rows, a, b):
+    """字表里去掉 a–b 秒说的字，b 之后的往前挪 b-a 秒。"""
+    d, out = b - a, []
+    for r in rows:
+        if a <= r['t0'] < b: continue
+        r = dict(r)
+        if r['t0'] >= b: r['t0'], r['t1'] = round(r['t0'] - d, 3), round(r['t1'] - d, 3)
+        elif r['t1'] > a: r['t1'] = round(a if r['t1'] <= b else r['t1'] - d, 3)
+        out.append(r)
+    return out
+
+
+def _shift(t, a, b):
+    if not isinstance(t, (int, float)): return t
+    return round(t - (b - a), 3) if t >= b else (round(a, 3) if t > a else t)
+
+
+def cut(job: Job, spec):
+    """主线上直接删掉一段口播、后面整体往前挪（达芬奇里 ripple 删）之后跑：口播字时间.json 去掉这段的字、后面的字往前挪；
+    审片意见（标记.json）的时间一起挪；记进 job.json 的 ripple_cuts，以后重跑 words 照样删。spec：“起-止”，秒数，或帧号后面加 f（如 9791f-9892f）。
+    （2026-12-03 一期片子：AI 在主线上删了一句，字时间没跟着改，审片台后面的字全比画面晚 3.4 秒、逗号也错位）"""
+    from . import workbench
+    try:
+        x, y = [v.strip() for v in spec.split('-')]
+        a, b = [job.sec(float(v[:-1])) if v.endswith('f') else float(v) for v in (x, y)]
+    except ValueError: die('--cut 写成 起-止：秒数（326.69-330.06）或帧号（9791f-9892f）')
+    a, b = round(a, 3), round(b, 3)
+    if not 0 <= a < b: die('--cut 的起点要比止点早')
+    f = job.p('口播字时间.json')
+    if not f.exists(): die('没有 口播字时间.json：先跑 words')
+    cuts = job.get('ripple_cuts') or []
+    if any(abs(c['a'] - a) < 0.02 and abs(c['b'] - b) < 0.02 for c in cuts): die(f'{a}–{b} 秒已经删过（job.json ripple_cuts），不再删一次')    # 秒和帧号写法换算差一点也算同一刀
+    d = rj(f); n = len(d['tokens'])
+    if d['tokens'] and a >= d['tokens'][-1]['t1']:
+        die(f'--cut 的起点 {a} 秒在口播最后一个字（{d["tokens"][-1]["t1"]} 秒）之后：帧号要写从时间线开头数的（不是达芬奇时间码 01:00:00:00 那种带起始偏移的帧号），秒数同理')
+    keep_backup(f); d.setdefault('made', round(f.stat().st_mtime, 3))   # 重做字时间的时刻：审片台拿它和字幕表比新旧，挪时间不算重做
+    d['tokens'] = _cut_rows(d['tokens'], a, b); wj(f, d, indent=None)
+
+    def marks(m):
+        for x in m['markers']:
+            for k in ('t', 't_end'): x[k] = _shift(x.get(k), a, b)
+            for r in x.get('touched') or []: r['a'], r['b'] = _shift(r.get('a'), a, b), _shift(r.get('b'), a, b)
+        return len(m['markers'])
+    nm = workbench.edit(job, marks) if workbench.data_file(job).exists() else 0
+    job.cfg['ripple_cuts'] = cuts + [{'a': a, 'b': b, 'keep': _keep_fp(Path(job['aroll']) / '审核') if job.get('aroll') else '', 'at': time.strftime('%Y-%m-%d %H:%M:%S')}]
+    job.save()
+    say(f'删掉 {a}–{b} 秒（{round(b - a, 3)} 秒）：口播字 {n} → {len(d["tokens"])} 个，后面往前挪；{nm} 条审片意见的时间跟着挪了')
 
 
 def crop_for(sw, sh, W, H):

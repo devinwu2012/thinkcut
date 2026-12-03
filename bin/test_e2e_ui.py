@@ -67,6 +67,20 @@ def bench_steps(base, pics):
         {'name': '按空格（焦点不在输入框）', 'do': 'js', 'code': "(document.activeElement&&document.activeElement.blur(),true)"},
         {'name': '按空格', 'do': 'key', 'key': ' ', 'code': 'Space', 'after': 700},
         {'name': '点全文里的字', 'do': 'click', 'sel': '.say-text', 'after': 700},
+        # —— 2026-12-03 事项卡上“▶ 达芬奇 m:ss”：一点达芬奇就跳到那一帧 ——
+        {'name': '记一条 0:12.3 的意见', 'do': 'js', 'code': "(async()=>{await post('/api/markrange',{span:[0,2],t:12.3,t_end:13,quote:G.slice(0,2),text:'端到端：跳达芬奇'});await load(true);return true})()"},
+        {'name': '点顶栏状态按钮打开事项', 'do': 'click', 'sel': '#stbtn'},
+        {'name': '这条意见的卡上有“▶ 达芬奇 0:12.3”', 'do': 'wait', 'expr': f"[...document.querySelectorAll('#ops .thjump')].some(b=>{VIS}(b)&&b.textContent.includes('0:12.3'))"},
+        {'name': '点“▶ 达芬奇 0:12.3”', 'do': 'click', 'sel': '#ops .thjump', 'text': '▶ 达芬奇 0:12.3'},
+        {'name': '达芬奇跳到 12.3 秒，审片栏跟过去', 'do': 'wait', 'expr': "Math.abs(T-12.3)<0.05"},
+        # —— 待提交的意见能取消（2026-12-03 用户：“这里应该有取消的按钮”）：空的直接去掉、能撤销 ——
+        {'name': '再记一条空的意见（0:20），记下待提交有几张', 'do': 'js', 'code': "(async()=>{const r=await post('/api/markrange',{span:[2,4],t:20,t_end:21,quote:G.slice(2,4),text:''});window.__mid=r.id;await load(true);window.__n0=D.things.filter(c=>c.group==='待提交').length;TOPEN.add('#'+r.id);openThings();renderOps();return window.__n0>=2})()"},
+        {'name': '卡上有“取消这条”', 'do': 'wait', 'expr': f"{VIS}(document.querySelector(`#ops .op[data-c=\"${{window.__mid}}\"] .cancel`))"},
+        {'name': '点“取消这条”', 'do': 'click', 'sel': '#ops .op .cancel', 'text': '取消这条'},
+        {'name': '待提交少了一张，底下有“撤销”', 'do': 'wait', 'expr': f"D.things.filter(c=>c.group==='待提交').length===window.__n0-1&&!D.markers.some(m=>m.id===window.__mid)&&{VIS}(document.getElementById('undoBtn'))"},
+        {'name': '点“撤销”', 'do': 'click', 'sel': '#undoBtn'},
+        {'name': '这条回来了', 'do': 'wait', 'expr': "D.markers.some(m=>m.id===window.__mid)&&D.things.filter(c=>c.group==='待提交').length===window.__n0"},
+        {'name': '收起事项', 'do': 'click', 'sel': '#stbtn'},
         # —— 章节导航条入口（有文字初稿、还没出条） ——
         {'name': '导航条：显示“文字初稿 N 章”', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('navst'))&&document.getElementById('navst').textContent.includes('文字初稿')"},
         {'name': '点“确认文字，出导航条”', 'do': 'click', 'sel': '#navadd', 'text': '确认文字，出导航条'},
@@ -102,14 +116,22 @@ def bench_steps(base, pics):
         {'name': '点空白处（意见自动保存）', 'do': 'click', 'sel': '[data-sum="写稿"]'},
         {'name': '主按钮变成“提交 AI（1）”', 'do': 'wait', 'expr': "[...document.querySelectorAll('button')].some(b=>b.getBoundingClientRect().width>0&&b.textContent.trim().startsWith('提交 AI（1'))"},
         {'name': '点“提交 AI（1）”', 'do': 'click', 'sel': 'button', 'text': '提交 AI（1'},
-        {'name': '右下角出现 AI 小卡', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('aiact'))", 'ms': 20000},
-        {'name': '小卡开着时滚动区末尾留出了它的高度（底下的按钮不被盖住）', 'do': 'wait', 'expr': "parseInt(getComputedStyle(document.documentElement).getPropertyValue('--aiact-h'))>=40"},
+        # —— 2026-12-03 统一事项栏：顶栏状态按钮写三组数；右下角不再弹小卡；点开右边“事项”，提交 AI 的这一批、文稿的意见都在 ——
+        {'name': '顶栏状态按钮写“AI 在做”', 'do': 'wait', 'expr': "!!document.querySelector('#stcount .s-a')", 'ms': 20000},
+        {'name': '右下角不弹 AI 小卡', 'do': 'wait', 'expr': f"!{VIS}(document.getElementById('aiact'))"},
         {'name': '截图', 'do': 'shot', 'file': '审片台_文稿栏.jpg'},
-        # —— 右上角状态按钮：全局的“AI 在做什么”（2026-12-02 整体改版） ——
-        {'name': '点右上角状态按钮', 'do': 'click', 'sel': '#aipop>summary'},
-        {'name': '浮层里列出“AI 在做什么”和提交 AI 的这一批', 'do': 'wait', 'expr': f"{VIS}(document.getElementById('aiwork'))&&document.getElementById('aiwork').innerText.includes('AI 在做什么')&&document.getElementById('aiwork').innerText.includes('提交 AI')", 'ms': 20000},
-        {'name': '截图', 'do': 'shot', 'file': '审片台_状态浮层.jpg'},
-        {'name': '关浮层', 'do': 'js', 'code': "(document.getElementById('aipop').open=false,true)"},
+        {'name': '点顶栏状态按钮', 'do': 'click', 'sel': '#stbtn'},
+        {'name': '右边打开“事项”页签：AI 在做组里有提交 AI 的这一批和文稿的这条意见', 'do': 'wait', 'ms': 20000,
+         'expr': f"document.getElementById('tcChat').classList.contains('tab-things')&&{VIS}(document.getElementById('ops'))&&document.getElementById('ops').innerText.includes('AI 在做')&&document.getElementById('ops').innerText.includes('提交 AI')&&document.getElementById('ops').innerText.includes('开头再直接一点')"},
+        {'name': '点文稿这条意见的卡', 'do': 'click', 'sel': '#ops .th-h', 'text': '开头再直接一点'},
+        {'name': '卡展开，有“去文稿看”', 'do': 'wait', 'expr': "!!document.querySelector('#ops .th.open [data-wgo]')"},
+        {'name': '截图', 'do': 'shot', 'file': '审片台_事项栏.jpg'},
+        {'name': '按 ⌘K：事项开着时切到对话', 'do': 'key', 'key': 'k', 'code': 'KeyK', 'mods': 4},
+        {'name': '切到对话页签（侧栏还开着）', 'do': 'wait', 'expr': "document.getElementById('tcChat').classList.contains('open')&&!document.getElementById('tcChat').classList.contains('tab-things')"},
+        {'name': '再点状态按钮', 'do': 'click', 'sel': '#stbtn'},
+        {'name': '回到事项', 'do': 'wait', 'expr': "document.getElementById('tcChat').classList.contains('tab-things')"},
+        {'name': '再点一次状态按钮收起', 'do': 'click', 'sel': '#stbtn'},
+        {'name': '侧栏收起了', 'do': 'wait', 'expr': "!document.getElementById('tcChat').classList.contains('open')"},
     ]
 
 
@@ -238,6 +260,7 @@ def main(argv):
         check(dv.switched == 1, '审片台｜“切到审核线”只切了一次（页面点的那一下）', f'切了 {dv.switched} 次')
         check(dv.plays == 2, '审片台｜开错时那一下没播；切对以后点播放、按空格各播一次', f'达芬奇收到 {dv.plays} 次播放')
         check(len(dv.gotos) >= 1, '审片台｜点全文里的字，达芬奇跳过去', f'跳转 {dv.gotos}')
+        check(any(abs(g - 12.3) < 0.01 for g in dv.gotos), '审片台｜点事项卡上的“▶ 达芬奇 0:12.3”，达芬奇真的跳了', f'跳转 {dv.gotos}')
 
         with contextlib.suppress(Exception): srv.chat.stop()
         cfg = rj(job.dir / 'job.json'); old = cfg.pop('review_timeline'); cfg['main_timeline'] = 'v2_主线'; wj(job.dir / 'job.json', cfg)      # 换了口播：没有审核线名，以前建过

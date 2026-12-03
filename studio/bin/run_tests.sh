@@ -281,6 +281,9 @@ check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '别墅装灯反�
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_newflow_1127'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '261114 新流程口播反馈单测试（thinkcut/test_newflow_1127.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(800):]))
 # 2026-11-12《水电阶段》动画与包装系统：包装系统组件、标签排版、布局检查、渲染前硬拦、尺寸拦截、总装（动画与包装系统会话加）
+r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_matlib'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '审片台素材库面板测试（thinkcut/test_matlib.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(800):]))
+
 r = subprocess.run([sys.executable, '-B', str(root / 'bin' / 'test_anim_packaging.py')], capture_output=True, text=True, stdin=subprocess.DEVNULL)
 check(r.returncode == 0, '水电反馈单动画与包装系统测试（bin/test_anim_packaging.py）' + ('' if r.returncode == 0 else '：' + (r.stdout + r.stderr)[-_t(800):]))
 # 2026-11-21《别墅装灯》反馈单 新10/11/19：人挡字同取景、逐字遮挡、单条调位置、签名；花字类型；步骤卡并排

@@ -8,11 +8,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from engine.library import catalog, search
+from engine.library import catalog, recommend, search
 
 FFMPEG = shutil.which('ffmpeg') and shutil.which('ffprobe')
 
@@ -333,6 +334,142 @@ class LibraryTests(unittest.TestCase):
         (self.project/'02_制作'/'自动剪辑'/'成片').mkdir()
         self.assertEqual(catalog.main_cut_dir(self.project).name, '自动剪辑')
 
+    # ---- 2026-12-03 素材库接进剪辑流程：封面进库、查库前自动补、按口播逐句推荐 ----
+    def other_project(self):
+        """另一期：拍过变压器箱，有定稿封面。"""
+        other = self.root/'000002 变压器那期'
+        raw = other/'01_原始素材'
+        make_video(raw/'B roll'/'变压器箱开盖环绕_灯带变压器集中放置_01.mov', color='white')
+        items = [{'category': 'B roll', 'content': '变压器箱开盖环绕', 'purpose': '灯带变压器集中放置',
+                  'path': '01_原始素材/B roll/变压器箱开盖环绕_灯带变压器集中放置_01.mov', '说明': '仰拍开着盖的变压器箱，吊顶检修口旁'}]
+        (raw/'素材清单.json').write_text(json.dumps({'schema_version': 1, 'items': items}, ensure_ascii=False), encoding='utf-8')
+        (other/'03_成片'/'封面').mkdir(parents=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=60x80', '-frames:v', '1', str(other/'03_成片'/'封面'/'封面_3x4_abcd1234.jpg')], check=True)
+        (other/'项目.json').write_text(json.dumps({'title': '水电阶段这4件事', 'cover_main': '水电这四件事儿\n多少钱都得花'}, ensure_ascii=False), encoding='utf-8')
+        return other
+
+    def test_covers_are_indexed_with_title_and_cover_words(self):
+        self.other_project()
+        self.build()
+        cover = next(r for r in self.records() if r['category'] == '封面')
+        self.assertEqual(cover['purpose'], '封面 3:4')
+        self.assertIn('水电阶段这4件事', cover['description'])
+        self.assertIn('水电这四件事儿 多少钱都得花', cover['description'])
+        self.assertEqual(cover['description_source'], '素材清单')      # 有描述，不进待描述
+        found = search.find(self.index, '水电', categories={'封面'})
+        self.assertEqual([Path(r['路径']).name for r in found], ['封面_3x4_abcd1234.jpg'])
+        self.assertNotIn('封面', {r['类别'] for r in search.find(self.index, '水电阶段')})      # 封面要点名才找，默认不混进素材结果
+
+    def test_refresh_only_rescans_changed_or_new_projects(self):
+        self.build()
+        self.assertEqual(catalog.refresh(root=self.root, index_dir=self.index, log=quiet)['updated'], [])
+        other = self.other_project()      # 新项目：补进来
+        self.assertEqual(catalog.refresh(root=self.root, index_dir=self.index, log=quiet)['updated'], [other.name])
+        self.assertTrue(search.find(self.index, '变压器箱'))
+        self.assertEqual(catalog.refresh(root=self.root, index_dir=self.index, log=quiet)['updated'], [])
+        listing = other/'01_原始素材'/'素材清单.json'      # 改了素材清单：只重算这一期
+        os.utime(listing, (listing.stat().st_atime, listing.stat().st_mtime+5))
+        os.utime(self.index/'项目'/(other.name+'.json'), (0, 0))
+        cache = json.loads((self.index/'项目'/(other.name+'.json')).read_text(encoding='utf-8'))
+        cache['scanned_ts'] = listing.stat().st_mtime-10
+        (self.index/'项目'/(other.name+'.json')).write_text(json.dumps(cache, ensure_ascii=False), encoding='utf-8')
+        self.assertEqual(catalog.refresh(root=self.root, index_dir=self.index, log=quiet, exclude=[self.project])['updated'], [other.name])
+        moved = self.root/'finish'/other.name      # 挪进 finish：跟着换路径
+        moved.parent.mkdir()
+        other.rename(moved)
+        catalog.refresh(root=self.root, index_dir=self.index, log=quiet)
+        self.assertTrue(all(str(moved) in r['path'] for r in self.records() if r['project'] == other.name))
+        now = self.snapshot()
+        self.assertEqual({k: now[k] for k in self.before}, self.before)      # 原素材只读
+
+    def test_refresh_keeps_projects_when_share_is_missing_and_drops_renamed(self):
+        # 代码审查：项目文件夹看不到（NAS 没挂上）不算没了，库里照旧留着；也从不自动全量重建
+        other = self.other_project()
+        self.build()
+        cache = json.loads((self.index/'项目'/(other.name+'.json')).read_text(encoding='utf-8'))
+        cache['folder'] = '/没挂上的盘/片子/'+other.name
+        (self.index/'项目'/(other.name+'.json')).write_text(json.dumps(cache, ensure_ascii=False), encoding='utf-8')
+        with patch.object(catalog, 'build', side_effect=AssertionError('不该全量重建')):
+            other.rename(self.tmp/'挪走')      # 片子文件夹里也看不到它了
+            result = catalog.refresh(root=self.root, index_dir=self.index, log=quiet)
+        self.assertEqual(result['removed'], [])
+        self.assertTrue((self.index/'项目'/(other.name+'.json')).exists())
+        # 片子文件夹还在、项目改了名：旧名字从库里去掉，只重算新名字那一期
+        (self.tmp/'挪走').rename(self.root/'000003 改了名')
+        cache['folder'] = str((self.root/other.name).resolve())
+        (self.index/'项目'/(other.name+'.json')).write_text(json.dumps(cache, ensure_ascii=False), encoding='utf-8')
+        result = catalog.refresh(root=self.root, index_dir=self.index, log=quiet)
+        self.assertEqual((result['removed'], result['updated']), ([other.name], ['000003 改了名']))
+        self.assertEqual({r['project'] for r in self.records()} - {self.project.name, '未整理'}, {'000003 改了名'})
+
+    def test_failed_scan_is_remembered_until_the_project_changes(self):
+        self.build()
+        listing = self.project/'01_原始素材'/'素材清单.json'
+        good = listing.read_text(encoding='utf-8')
+        listing.write_text('[坏了', encoding='utf-8')
+        first = catalog.refresh(root=self.root, index_dir=self.index, log=quiet)
+        self.assertEqual((first['updated'], first['failed']), ([], [self.project.name]))
+        self.assertTrue(search.find(self.index, '地漏芯'))      # 上次的内容照旧留着
+        again = catalog.refresh(root=self.root, index_dir=self.index, log=quiet)
+        self.assertEqual((again['updated'], again['failed']), ([], []))      # 没再改动：不重扫、不报补过了
+        listing.write_text(good, encoding='utf-8')
+        later = time.time()+5
+        os.utime(listing, (later, later))
+        self.assertEqual(catalog.refresh(root=self.root, index_dir=self.index, log=quiet)['updated'], [self.project.name])
+
+    def test_refresh_without_index_does_not_build_unless_asked(self):
+        self.assertIn('还没建素材库', catalog.refresh(root=self.root, index_dir=self.index, log=quiet)['skipped'])
+        self.assertFalse((self.index/'素材库.sqlite').exists())
+        catalog.refresh(root=self.root, index_dir=self.index, log=quiet, build_missing=True)
+        self.assertTrue((self.index/'素材库.sqlite').exists())
+
+    def test_refresh_merges_filled_project_notes(self):
+        self.build()
+        catalog.notes_template(self.index, self.project, log=quiet)
+        path = self.project/catalog.NOTES_FILE
+        value = json.loads(path.read_text(encoding='utf-8'))
+        row = next(i for i in value['items'] if i.get('文件') == '通气阀桌面_摆拍展示_01.mov')
+        row.update(description='桌面上的白色通气阀特写', tags=['通气阀', '桌面', '特写'])
+        path.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
+        future = time.time()+3*86400
+        os.utime(path, (future, future))
+        result = catalog.refresh(root=self.root, index_dir=self.index, log=quiet)
+        self.assertEqual(result['notes'], [self.project.name])
+        valve = next(r for r in self.records() if '通气阀' in r['path'])
+        self.assertEqual((valve['description'], valve['description_source']), ('桌面上的白色通气阀特写', '项目会话'))
+
+    def test_recommend_suggests_other_projects_footage_sentence_by_sentence(self):
+        other = self.other_project()
+        self.build()
+        lines = [{'text': '灯带的变压器'}, {'text': '跟空调放在一个检修口里'}, {'text': '你看'}, {'text': '要不然地漏芯坏了'}]
+        hits = search.suggest(self.index, lines, exclude_projects=(self.project.name,))
+        self.assertEqual(len(hits), 1)      # 地漏芯是本期自己的，不推；“你看”对不上
+        self.assertEqual(hits[0]['行'], [1, 2])      # 短行拼成一句再查
+        self.assertEqual([c['项目'] for c in hits[0]['候选']], [other.name])
+        self.assertNotIn('封面', {c['类别'] for h in hits for c in h['候选']})
+        # 整条推荐：本期按分镜逐镜查，写 02_制作/往期素材推荐.json
+        (self.cut/'口播字时间.json').write_text(json.dumps({'tokens': [{'c': c, 't0': 1+i*0.05, 't1': 1.04+i*0.05} for i, c in enumerate('灯带的变压器放在检修口里')]}, ensure_ascii=False), encoding='utf-8')
+        value = recommend.recommend(self.project, index_dir=self.index, root=self.root, log=quiet)
+        self.assertTrue((self.project/catalog.SUGGEST_FILE).is_file())
+        self.assertEqual(value['推荐'][0]['镜头'], ['R01'])
+        self.assertTrue(value['推荐'][0]['候选'][0]['路径'].endswith('变压器箱开盖环绕_灯带变压器集中放置_01.mov'))
+        self.assertIn('往期素材推荐', recommend.format_recommend(value))
+
+    def test_suggest_drops_filler_and_number_only_matches(self):
+        item = {'得分': 80, '匹配理由': '口播含「而且」「这些」「没办法了」'}
+        self.assertFalse(search.on_point(item))
+        self.assertFalse(search.on_point({'得分': 40, '匹配理由': '描述含「2000」「3000」'}))
+        self.assertFalse(search.on_point({'得分': 40, '匹配理由': '名称含「现场」；描述含「出来」'}))
+        self.assertFalse(search.on_point({'得分': 15, '匹配理由': '名称含「变压器」'}))
+        self.assertTrue(search.on_point({'得分': 60, '匹配理由': '名称含「变压器」「灯带变压器（“变压器”的同义词）」'}))
+        self.assertTrue(search.on_point({'得分': 50, '匹配理由': '描述含「洗衣」「水管」'}))
+
+    def test_find_can_skip_a_project(self):
+        self.other_project()
+        self.build()
+        self.assertTrue(search.find(self.index, '地漏芯'))
+        self.assertFalse(search.find(self.index, '地漏芯', exclude_projects=(self.project.name,)))
+
 
 class SmallTests(unittest.TestCase):
     def test_jpeg_orientation(self):
@@ -357,10 +494,11 @@ class SmallTests(unittest.TestCase):
         spec = __import__('importlib.util').util.spec_from_file_location('library_cli', Path(__file__).resolve().parents[2]/'bin'/'library.py')
         cli = __import__('importlib.util').util.module_from_spec(spec)
         spec.loader.exec_module(cli)
-        for args in (['build'], ['add-project', '项目'], ['notes-template', '项目'], ['notes', '项目'], ['find', '地漏芯', '--limit', '3', '--json', '--category', '动画'], ['describe', 'a.json']):
+        for args in (['build'], ['refresh'], ['suggest', '项目', '--json'], ['add-project', '项目'], ['notes-template', '项目'], ['notes', '项目'], ['find', '地漏芯', '--limit', '3', '--json', '--category', '动画'], ['describe', 'a.json']):
             self.assertTrue(cli.parser().parse_args(args).command)
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(['--index', '/nonexistent/索引', 'find', '地漏芯']), 1)
+            self.assertEqual(cli.main(['--index', '/nonexistent/索引', 'find', '地漏芯', '--no-refresh']), 1)
 
 
 if __name__ == '__main__':

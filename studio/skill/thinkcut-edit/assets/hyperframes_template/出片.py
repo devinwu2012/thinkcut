@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HyperFrames 出片（网页动画模板，2026-11-20 用户选定 HyperFrames）。一个镜头一个 镜头/<镜头号>.html。用法：
   python3 出片.py --预览 A20                 只生成 index.html（半尺寸），之后可以 hyperframes preview / check 看效果、查问题
-  python3 出片.py --样张 31.2,40.5 --shot A20  出这几个时刻（成片秒）的静帧（半尺寸）→ 样张/，自动发到审片台“动画”栏（页面没开时拼成一张图在“预览”里弹出），并打印“请看哪里、确认什么”给用户
+  python3 出片.py --样张 31.2,40.5 --shot A20  出这几个时刻（成片秒）的静帧（半尺寸）→ 样张/，默认只给 AI 自查（不发审片台；用户点名要先看几帧时加 THINKCUT_ASK_USER=1 才发到“动画”栏），并打印“请看哪里、确认什么”
   python3 出片.py --shot A20                  整段出片，默认 1080P 审片版（半尺寸）：出成 出片/<镜头>_预览50.mp4、登记 50%，不动 4K 的 <镜头>.mp4。要先有样张确认（用户在审片台点“可以”，或 anim-confirm --kind 样张），没有就拦
   python3 出片.py --shot A20 --4k             只在用户看完 OK、导出前用：出 4K 出片/<镜头>.mp4、登记 100%（2026-11-21 Q159 复发：默认 1080P，不靠记得加参数）
   python3 出片.py --shot A20 --透明           另出一条带透明通道的 ProRes 4444（出片/<镜头>_透明.mov，预览是 <镜头>_预览50_透明.mov），不登记进成片，叠在别的画面上用
@@ -178,7 +178,7 @@ def main():
                     dst = out / f'{sid}_{t:.2f}.png'; shutil.copyfile(got[f'{t - a0:.3f}'], dst); made.append((sid, t, dst))
                 local_rm(tmp)
         if not made: die('这些时刻不在要出的镜头里：' + a.still)
-        say('样张（半尺寸）：\n' + '\n'.join(str(f) for _, _, f in made) + '\n样张已自动发到审片台“动画”栏给用户事后看；不用等用户点“可以”，自己看过没问题就接着整段出片、放进主线，再回审核线那条意见写“已改”（用户 2026-12-02：“动画你应该直接做，如果不对再改”）')
+        say('样张（半尺寸）：\n' + '\n'.join(str(f) for _, _, f in made) + '\n样张默认只给你自查，没发审片台（用户在达芬奇主线里看，2026-12-03）；不用等用户点“可以”，自己看过没问题就接着整段出片、放进主线，再回审核线那条意见写“已改”（用户 2026-12-02：“动画你应该直接做，如果不对再改”）')
         anim.still_sheet(job, made, out / f"样张拼图_{'_'.join(dict.fromkeys(s for s, _, _ in made))}.jpg", HERE); return
     anim.require(job, HERE, ids, True)
     out = HERE / '出片'; out.mkdir(exist_ok=True); files = {}

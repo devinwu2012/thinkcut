@@ -163,6 +163,9 @@ class TidyAfterAI(unittest.TestCase):
         self.assertEqual(T.asking(self.d), []); self.assertEqual(T.load(self.d)['user_keep'], ['我自己的线', '我自己的线_archived_v01'])
         out = T.tidy(R, p, [self.POLISH, self.MAIN], self.d, known={self.POLISH}, say=self.q)
         self.assertEqual(out['ask'], []); self.assertIn('我自己的线', p.names())
+        self.assertEqual(T.unkeep_user(self.d, ['我自己的线', '没有这条']), ['我自己的线'])          # 撤销“留着”（2026-12-03）：回到要问的名单
+        self.assertEqual(T.asking(self.d), ['我自己的线']); self.assertEqual(T.load(self.d)['user_keep'], ['我自己的线_archived_v01'])
+        self.assertEqual(T.unkeep_user(self.d, ['我自己的线']), [])
 
     def test_drop_exports_drt_then_deletes(self):
         p = self.project('不认识的线').go('不认识的线')

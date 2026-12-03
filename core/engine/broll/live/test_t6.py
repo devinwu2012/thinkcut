@@ -184,6 +184,33 @@ class LayerTests(MediaFixtures, unittest.TestCase):
         with patch.object(media,'probe',side_effect=AssertionError('cached folder must not decode')):
             s.plan(folders=[str(folder)])
 
+    def test_single_file_from_library_and_past_suggestions(self):
+        # 2026-12-03：往期素材推荐里挑中的一条用 --file 单独加进候选，不用把那一期整个文件夹拉进来；plan 自动附上往期素材推荐
+        from engine.broll.live import service
+        from engine.broll.live._fake_resolve import Resolve
+        from engine.broll.live.resolve_adapter import Adapter
+        r=Resolve();io=Adapter(r,r.project,r.project.current)
+        folder=self.root/'000001 往期';folder.mkdir();pick=folder/'变压器箱.mov';pick.write_bytes(b'pick');(folder/'别的.mov').write_bytes(b'other')
+        cfg={'creator':'Codex','ledger_index':str(self.root/'registry.json'),'learning_root':str(self.root/'learning')}
+        s=service.Session(io,cfg,self.root/'film')
+        seen={}
+        def fake(lines,project_dir,**kw):
+            seen['project']=project_dir;return {'说明':'看','概要':'1 处口播对上了往期素材','推荐':[{'lines':[1,1],'口播':'变压器','候选':[{'路径':str(pick)}]}]}
+        with patch.object(service,'library_suggestions',side_effect=fake),patch.object(media,'probe',return_value=INFO),patch.object(media,'scene_cuts',return_value=[]),patch.object(media,'extract_frames',side_effect=self.frames),patch.object(media,'contact_sheet',side_effect=self.sheet):
+            out=s.plan(files=[str(pick)],library=True)
+        self.assertEqual({row['file'] for row in s.catalog.values()},{str(pick)})
+        self.assertEqual(out['往期素材推荐'],'1 处口播对上了往期素材')
+        self.assertEqual(media.read_json(s.work/'B-roll匹配稿.json')['往期素材推荐']['推荐'][0]['口播'],'变压器')
+        with self.assertRaisesRegex(ValueError,'补充文件不存在'):
+            s.plan(files=[str(folder/'没有.mov')])
+        with patch.object(service,'library_suggestions',side_effect=AssertionError('直接调用默认不查素材库')),patch.object(media,'probe',return_value=INFO),patch.object(media,'extract_frames',side_effect=self.frames),patch.object(media,'contact_sheet',side_effect=self.sheet):
+            s.plan()
+
+    def test_library_suggestions_never_blocks_planning(self):
+        from engine.broll.live import service
+        out=service.library_suggestions([{'text':'变压器'}],self.root/'film',index_dir=self.root/'没有索引',root=self.root)
+        self.assertEqual(out['推荐'],[]);self.assertIn('素材库还没建',out['说明'])
+
     def test_cached_external_folder_video_avoids_inventory_reprobe(self):
         from engine.broll.live import service
         from engine.broll.live._fake_resolve import Resolve

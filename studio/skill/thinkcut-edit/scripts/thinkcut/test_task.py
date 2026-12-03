@@ -42,7 +42,17 @@ class Base(TC.ProjectChat):
 class Start(Base):
     def test_page_has_task_ui(self):
         with urllib.request.urlopen(self.base + '/') as r: html = r.read().decode()
-        for k in ('/api/task/', 'data-now', 'function tcard', '← 总对话', 'upask', '让 AI 写简介和标签', 'window.tcChat.task', '/api/col/start'): self.assertIn(k, html)
+        for k in ('/api/task/', 'data-now', 'function tcard', '← 总对话', 'upask', '让 AI 写发布文案', '开始写发布文案', 'ptask', '让 AI 出各平台标题', '/api/platform-title', 'window.tcChat.task', '/api/col/start'): self.assertIn(k, html)
+
+    def test_user_ok_done_task_and_undo(self):
+        """2026-12-03 用户：“这里怎没有我确认的选项了”——子任务做完等你看，事项卡上点“✓ 可以”收进已解决，能撤回；只收页面的。"""
+        E.choose('claude'); tid = self.ok('/api/col/start', {'column': '封面'})['task']; self.done(tid)
+        grp = lambda: next(c['group'] for c in self.req('/api/data', page_=False)[1]['things'] if c['id'] == 'T:' + tid)
+        self.assertEqual(grp(), '等你看')
+        code, _ = self.req('/api/task/ok', {'task': tid}, page_=False); self.assertEqual(code, 403)
+        self.ok('/api/task/ok', {'task': tid}); self.assertTrue(self.card(tid)['ok']); self.assertEqual(grp(), '已解决')
+        self.ok('/api/task/ok', {'task': tid, 'on': False}); self.assertFalse(self.card(tid)['ok']); self.assertEqual(grp(), '等你看')
+        with urllib.request.urlopen(self.base + '/') as r: self.assertIn("post('/api/task/ok'", r.read().decode())
 
     def test_column_button_opens_task_not_touching_main(self):
         """栏目“开始做封面”：开子任务（新会话、不带总对话），总对话不存档、不换会话，只多一张卡片。"""
@@ -73,8 +83,10 @@ class Start(Base):
         from thinkcut import board as B
         self.srv.tasks.get(tid).edit(lambda m: m.update(started='2000-01-01 00:00:00')); p = self.tmp / 'c.png'; p.write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 30)
         B.publish(self.job, '封面', '封面', '选一个', '多选一', [p, p]); self.assertTrue(self.srv.tasks.awaiting(type('X', (), {'meta': lambda s: {'kind': '封面', 'started': '2000-01-01 00:00:00'}})()), '那一栏开始以后发了新的：等你看')
-        said = self.runs()[-1]['said']; self.assertIn('copy-apply', said); self.assertIn('改字 --draft', said); self.assertEqual(C.gate(said), [])
+        said = self.runs()[-1]['said']; self.assertIn('copy-apply', said); self.assertIn('各平台标题.md', said); self.assertIn('改字 --draft', said); self.assertEqual(C.gate(said), [])
         self.assertEqual(self.runs()[-1]['env']['THINKCUT_AI_SCOPE'], 'task')
+        tid = self.ok('/api/task/start', {'kind': '各平台标题'})['task']; self.done(tid)                        # 2026-12-03：发布栏“让 AI 出各平台标题”
+        said = self.runs()[-1]['said']; self.assertIn('references/各平台标题.md', said); self.assertIn('## 各平台标题', said); self.assertIn('不存草稿、不上传', said); self.assertEqual(C.gate(said), [])
         code, out = self.req('/api/task/start', {'kind': '导出'}); self.assertFalse(out['ok']); self.assertIn('种类只能是', out['error'])
         code, out = self.req('/api/task/start', {'kind': '其他', 'want': '导出成片吧'}); self.assertFalse(out['ok']); self.assertIn('亲手点', out['error'], '导出、发布在子任务里也不收')
 
