@@ -385,6 +385,36 @@ class BoardTests(unittest.TestCase):
         m = rj(pj); m['platform_extra'] = {'小红书': {'title': '外地灯光设计跑五次'}}; wj(pj, m)
         self.assertTrue(self.req('/api/upload-copy', {'description': '我们做过两个外地的灯光设计', 'tags': '、'.join(TAGS)})[1]['ok'])
 
+    # —— 发布栏（2026-12-03 用户：“首先在发布栏里就可以改；其次它不需要在事项里出现……直接在发布栏里跟它沟通和改”）——
+    def test_publish_column_title_and_not_in_things(self):
+        pj = self.pd / '项目.json'; md = self.pd / '03_成片' / 'P1.md'
+        out = self.req('/api/upload-title', {'title': '  外地灯光设计  跑五次值不值 '})[1]
+        self.assertTrue(out['ok'], out); self.assertNotIn('warn', out)
+        self.assertIn('## 标题\n\n外地灯光设计 跑五次值不值\n', md.read_text(encoding='utf-8'))                         # 和文稿栏同一份：项目文案的「## 标题」
+        self.assertEqual(rj(pj)['title'], '外地灯光设计 跑五次值不值')                                                    # 同步进 项目.json（上传用它）
+        d = self.req('/api/data', None, page=False)[1]
+        self.assertEqual((d['board']['upload']['title'], d['board']['script']['fields']['标题']['value']), ('外地灯光设计 跑五次值不值', '外地灯光设计 跑五次值不值'))
+        e = [x for x in B.load(self.job)['edits'] if x['field'] == '标题'][-1]; self.assertEqual(e['column'], '上传文案')     # 记在发布栏下
+        self.assertFalse(self.req('/api/upload-title', {'title': '  '})[1]['ok'])
+        self.assertEqual(self.cli('--publish', '上传文案', '--kind', '改字', '--title', '简介、标签初稿', '--look', '看一眼').returncode, 0)
+        self.assertEqual(self.cli('--publish', '封面', '--kind', '可以', '--title', '封面', '--look', '看', '--files', str(img(self.tmp / 'c.png'))).returncode, 0)
+        d = self.req('/api/data', None, page=False)[1]; parts = [x['id'] for c in d['things'] for x in c['parts']]
+        pub = [x['id'] for x in d['board']['items'] if x['column'] == '上传文案']; cov = [x['id'] for x in d['board']['items'] if x['column'] == '封面']
+        self.assertTrue(pub and cov); self.assertFalse(set(pub) & set(parts)); self.assertFalse(set(cov) & set(parts))     # 发布、封面的项都不进事项（事项只收动画、审片）
+        self.assertEqual(self.cli('--publish', '动画', '--kind', '可以', '--title', '样张', '--look', '看', '--files', str(img(self.tmp / 'a.png'))).returncode, 0)
+        d = self.req('/api/data', None, page=False)[1]; parts = [x['id'] for c in d['things'] for x in c['parts']]
+        self.assertTrue({x['id'] for x in d['board']['items'] if x['column'] == '动画'} & set(parts))                     # 动画照旧进
+        self.assertTrue(d['board']['ucols']['封面'])                                                                      # 栏名上的状态照旧有
+        self.assertNotIn(e['id'], parts)                                                                                 # 发布栏改的字也不进
+        import thinkcut.things as TH
+        fake = {'board': {'items': [], 'edits': [{'id': '改9', 'column': '写稿', 'field': '标题'}], 'send': {'ids': {'发布': 'unsent', '定稿': 'unsent', '导航条': 'unsent', '改9': 'unsent'}}, 'writing': {'notes': [{'id': 1, 'nid': '稿1', 'text': '开头直接点', 'ustate': '待发送'}]}},
+                'tasks': [{'id': 'x1', 'state': '在做', 'column': '上传文案', 'title': '写发布文案'}, {'id': 'x2', 'state': '在做', 'column': '封面', 'title': '做封面'},
+                          {'id': 'x3', 'state': '在做', 'column': '动画', 'title': '做动画'}, {'id': 'x4', 'state': '在做', 'column': '', 'title': '其他'}]}
+        self.assertEqual(sorted(c['id'] for c in TH.build(fake)), ['T:x3', 'T:x4', '导航条'])                              # 只留动画、审片的（和没写栏目的）；发布、封面、文稿的不进
+        html = (Path(W.__file__).resolve().parents[2] / 'assets' / '审片工作台' / 'index.html').read_text(encoding='utf-8')
+        for k in ('/api/upload-title', 'data-utitle', 'function pubSide', 'data-pubsend'): self.assertIn(k, html)
+        self.assertNotIn('只读：请在文稿栏修改', html)
+
     # —— 导航文字栏：和原来一样 ——
     def test_nav_same_as_before(self):
         r = self.req('/api/nav', {'labels': {'q': ' 挑空难照亮 ', 'zz': 'x'}}, page=False)[1]; self.assertEqual(r['nav_labels'], {'q': '挑空难照亮'})
@@ -708,26 +738,27 @@ class BoardTests(unittest.TestCase):
                        {'id': 'b', 'title': '做封面', 'state': '在做', 'step': '出 3 个方向', 'column': '封面', 'created': '2026-12-03 09:00:00'}]}
         ts = TH.build(d, [{'role': 'me', 'text': '导航条第四章叫什么'}, {'role': 'ai', 'id': 'm9', 'text': '两种叫法', 'options': ['A 灶台', 'B 炒菜区'], 'state': '完成'}])
         by = {c['id']: c for c in ts}
-        self.assertEqual(sorted(by), ['#1', '#2', 'C:m9', 'T:b'])
+        self.assertEqual(sorted(by), ['#1', '#2', 'C:m9'])                                                                # 封面子任务不进事项（2026-12-03 起事项只收动画、审片）
         self.assertEqual([p['id'] for p in by['#1']['parts']], ['#1', '动3', '动4', 'a'])                               # 链：动4 → 动3 → #1；子任务 for #1
-        self.assertEqual((by['#1']['group'], by['#2']['group'], by['T:b']['group'], by['C:m9']['group']), ('等你看', '已解决', 'AI 在做', '等你看'))
-        self.assertEqual(by['T:b']['src'][0], ['封面', '']); self.assertEqual(TH.counts(ts), {'等你看': 2, 'AI 在做': 1, '待提交': 0, '已解决': 1})
+        self.assertEqual((by['#1']['group'], by['#2']['group'], by['C:m9']['group']), ('等你看', '已解决', '等你看'))
+        self.assertEqual(TH.counts(ts), {'等你看': 2, 'AI 在做': 0, '待提交': 0, '已解决': 1})
         self.assertEqual(ts[-1]['id'], '#2')                                                                              # 已解决的、以前轮次的排最后
         # 卡上“▶ 达芬奇 m:ss”的时间（2026-12-03）：结构化的优先（标记位置、镜头起止、--where、子任务 where），老数据从回话里认 m:ss；16:9、4:3 不算
         d['shots'] = [{'id': 'B_TVFIX', 'kind': '动画', 'a': 110.0, 'b': 118.5}]; d['dur'] = 400
-        d['tasks'][1].update(summary='达芬奇主线 v4_主线_1130-2111_4088，第 2 轨，从 0:11 播到 0:40……3:30 那段；封面 16:9 和 4:3 也出了')
+        d['tasks'][1].update(column='动画', summary='达芬奇主线 v4_主线_1130-2111_4088，第 2 轨，从 0:11 播到 0:40……3:30 那段；封面 16:9 和 4:3 也出了')
         d['tasks'][0]['where'] = [{'a': 259.96, 'b': 272.74}]
         by = {c['id']: c for c in TH.build(d)}
         self.assertEqual(by['#1']['times'], [{'a': 110.0, 'b': 118.5}, {'a': 259.96, 'b': 272.74}])                   # 112 落在镜头 110–118.5 里：不重复列
         self.assertEqual(by['T:b']['times'], [{'a': 11.0, 'b': 40.0}, {'a': 210.0, 'b': 210.0}])
         self.assertEqual(TH.text_times('v4_主线 第 3 轨 4:20（4:19.96–4:32.74）'), [{'a': 260.0, 'b': 260.0}, {'a': 259.96, 'b': 272.74}])
         v = self.tmp / '样张2.mp4'; v.write_bytes(b'1' * 100)
-        r = self.cli('--publish', '封面', '--title', '封面', '--look', 'y', '--files', str(img(self.tmp / 'w.jpg')), '--where', '0:05-0:07'); self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(card('封1')['times'], [{'a': 5.0, 'b': 7.0}])
-        r = self.cli('--reply', '封1', '--note', '片头也用了', '--where', '0:01.5'); self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(card('封1')['times'], [{'a': 1.5, 'b': 1.5}, {'a': 5.0, 'b': 7.0}])
+        # （封面栏的项 2026-12-03 起不进事项，这里换成动画的项测 --where）
+        r = self.cli('--publish', '动画', '--title', '另一个样张', '--look', 'y', '--files', str(img(self.tmp / 'w.jpg')), '--where', '0:05-0:07'); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(card('动2')['times'], [{'a': 5.0, 'b': 7.0}])
+        r = self.cli('--reply', '动2', '--note', '片头也用了', '--where', '0:01.5'); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(card('动2')['times'], [{'a': 1.5, 'b': 1.5}, {'a': 5.0, 'b': 7.0}])
         self.assertEqual(TH.times_of({'parts': [{'kind': '子任务', 'id': 'x'}]}, {}, {}, {'x': {'summary': '在 5:00 和 0:03'}}, [], dur=10), [{'a': 3.0, 'b': 3.0}])   # 超出成片长度的不列
-        r = self.cli('--reply', '封1', '--note', 'x', '--where', '1:75'); self.assertNotEqual(r.returncode, 0); self.assertIn('--where', r.stderr)
+        r = self.cli('--reply', '动2', '--note', 'x', '--where', '1:75'); self.assertNotEqual(r.returncode, 0); self.assertIn('--where', r.stderr)
         self.assertEqual(card(f'#{mid}')['times'][0], {'a': 3.2, 'b': 3.6})                                             # 审片意见：它在全文里的位置
 
     # —— 2026-11-22 夜用户定：每条意见都是一段对话；AI 给的选项能直接点；回复能带图 ——

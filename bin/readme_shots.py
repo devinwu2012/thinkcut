@@ -39,7 +39,7 @@ HOME_PORT, BENCH_PORT = 8851, 8852
 APP_DIR = 'ThinkCut-截图演示'
 WIDTH, HEIGHT, SCALE = 1440, 900, 2
 # 名字 → 打开哪一页、截之前做什么（动作在 readme_shots.mjs 里）
-SHOTS = ['home', 'home-list', 'script', 'talk-edit', 'animation', 'review', 'cover', 'publish', 'settings', 'chat', 'ai-working']
+SHOTS = ['home', 'home-list', 'script', 'talk-edit', 'animation', 'review', 'cover', 'publish', 'settings', 'chat', 'things']
 
 FAKE_AI = r'''#!/usr/bin/env python3
 # 截图用的假 Claude Code：按 FAKE_PLAN（JSON 文件）演一遍；不联网、不花钱

@@ -121,10 +121,9 @@ def bench_steps(base, pics):
         {'name': '右下角不弹 AI 小卡', 'do': 'wait', 'expr': f"!{VIS}(document.getElementById('aiact'))"},
         {'name': '截图', 'do': 'shot', 'file': '审片台_文稿栏.jpg'},
         {'name': '点顶栏状态按钮', 'do': 'click', 'sel': '#stbtn'},
-        {'name': '右边打开“事项”页签：AI 在做组里有提交 AI 的这一批和文稿的这条意见', 'do': 'wait', 'ms': 20000,
-         'expr': f"document.getElementById('tcChat').classList.contains('tab-things')&&{VIS}(document.getElementById('ops'))&&document.getElementById('ops').innerText.includes('AI 在做')&&document.getElementById('ops').innerText.includes('提交 AI')&&document.getElementById('ops').innerText.includes('开头再直接一点')"},
-        {'name': '点文稿这条意见的卡', 'do': 'click', 'sel': '#ops .th-h', 'text': '开头再直接一点'},
-        {'name': '卡展开，有“去文稿看”', 'do': 'wait', 'expr': "!!document.querySelector('#ops .th.open [data-wgo]')"},
+        # 2026-12-03 起事项只收动画、审片：文稿的意见在文稿栏右边看，不进事项；提交 AI 的这一批照旧在“AI 在做”
+        {'name': '右边打开“事项”页签：AI 在做组里有提交 AI 的这一批，文稿的意见不在事项里', 'do': 'wait', 'ms': 20000,
+         'expr': f"document.getElementById('tcChat').classList.contains('tab-things')&&{VIS}(document.getElementById('ops'))&&document.getElementById('ops').innerText.includes('AI 在做')&&document.getElementById('ops').innerText.includes('提交 AI')&&!document.getElementById('ops').innerText.includes('开头再直接一点')"},
         {'name': '截图', 'do': 'shot', 'file': '审片台_事项栏.jpg'},
         {'name': '按 ⌘K：事项开着时切到对话', 'do': 'key', 'key': 'k', 'code': 'KeyK', 'mods': 4},
         {'name': '切到对话页签（侧栏还开着）', 'do': 'wait', 'expr': "document.getElementById('tcChat').classList.contains('open')&&!document.getElementById('tcChat').classList.contains('tab-things')"},

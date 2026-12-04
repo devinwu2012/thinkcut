@@ -1234,6 +1234,7 @@ def make_handler(job, dv):
               '/api/draft/import': strict(lambda q, h: writing.import_text(job, q.get('text'))), '/api/draft/kickoff': strict(lambda q, h: writing.kickoff(job, q)),
               '/api/upload-copy': strict(lambda q, h: board.set_upload(job, q)),
               '/api/platform-title': strict(lambda q, h: board.set_platform_title(job, q)),
+              '/api/upload-title': strict(lambda q, h: board.set_upload_title(job, q)),
               '/api/publish/set': strict(lambda q, h: publish.save(job, q)), '/api/publish/request': strict(lambda q, h: publish.request(job, q, h.headers.get('User-Agent') or '')),
               '/api/item/replyimg': strict(lambda q, h: board.reply_img(job, q)),
               '/api/item/cancel': strict(lambda q, h: board.cancel_user(job, str(q.get('id') or ''), q.get('on', True) is not False)),      # 取消／撤销用户在一项上还没提交的操作（2026-12-03）

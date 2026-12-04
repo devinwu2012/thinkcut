@@ -383,6 +383,9 @@ def scan_project(folder, old, log=print):
         folders = animation_folders(cut)
         render = broll_render(cut)
         render_info = None
+        # 整条 B 肉比分镜旧：分镜后来改过时间（比如占位口播换成真口播），按新时间去旧成片里截会截到黑屏或别的镜头。
+        # 这种不抽帧、不让看图补写，等重新渲染后再补（2026-12-03 补描述时发现：一期 34 个动画镜头截到的画面全对不上）
+        render_stale = bool(render) and render.stat().st_mtime + 1 < (cut/'分镜.json').stat().st_mtime
         for shot in shots:
             tools = shot_tools(folders, shot['shot'])
             # 单镜成品（卡片合成/镜头/<镜头>.mp4）优先；没有就用整条 B 肉里这一镜的时间段
@@ -392,6 +395,11 @@ def scan_project(folder, old, log=print):
                 if own.exists():
                     info = probe(own)
                     clip = {'path': str(own), 'start': 0.0, 'end': info['duration'], 'size': own.stat().st_size}
+                elif render and render_stale:
+                    clip = {'path': str(render), 'start': shot['start'], 'end': shot['end'], 'size': render.stat().st_size, 'stale': True}
+                    message = f'{render} 比分镜旧（分镜后来改过时间），用到它的动画镜头先不抽帧、不补写描述，重新渲染后会自动补'
+                    if message not in warnings:
+                        warnings.append(message)
                 elif render:
                     info = render_info = render_info or probe(render)
                     clip = {'path': str(render), 'start': shot['start'], 'end': shot['end'], 'size': render.stat().st_size}
@@ -569,7 +577,7 @@ def combine(caches, descriptions):
                 continue  # 这一镜用的是实拍素材，记在素材的“用在哪”里
             key = anim_key(shot)
             found = descriptions.get(key) or {}
-            stale = bool(found) and found.get('clip_size') not in (None, (shot.get('clip') or {}).get('size'))
+            stale = bool(found) and (found.get('clip_size') not in (None, (shot.get('clip') or {}).get('size')) or bool((shot.get('clip') or {}).get('stale')))
             by_project = found.get('by') == 'project'
             tools = shot['tools']
             if by_project and found.get('tool'):
@@ -770,7 +778,8 @@ def write_pending(index_dir, records, log=print):
     cache = index_dir/'缓存'
     rows = []
     for record in records:
-        if record['description'] or record.get('media_kind') == 'audio' or not record.get('path') or (record.get('clip') or {}).get('unreadable'):
+        if record['description'] or record.get('media_kind') == 'audio' or not record.get('path') or (record.get('clip') or {}).get('unreadable') \
+                or (record.get('clip') or {}).get('stale'):      # 成片比分镜旧：截出来的画面对不上，不让看图补写
             continue
         if record['kind'] == '素材' and record['category'] == 'A roll':
             continue  # 口播原片不配画面描述，按内容名找

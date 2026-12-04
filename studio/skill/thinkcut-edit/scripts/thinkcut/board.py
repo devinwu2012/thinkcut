@@ -851,6 +851,27 @@ def platform_titles_info(pd, meta, sp, doc):
             'limits': getattr(cw, 'LIMITS', {}), 'cover': doc.get('封面文字') or [], 'douyin_cover': (pt or {}).get('抖音封面') or []}
 
 
+def set_upload_title(job, q):
+    """发布栏改标题（2026-12-03 用户：“发布栏里这些标题什么的，首先在发布栏里就可以改”）：只有一份——项目文案的「## 标题」，
+    和文稿栏同一个入口（writing.save，留版本、记一条改字给 AI 跟着改），这条改字记在发布栏下（不进事项）；再用 project.py script-sync 把它同步进 项目.json 的 title（上传用的就是它）。"""
+    title = ' '.join(str(q.get('title') or '').split())
+    if not title: raise Oops('标题不能是空的')
+    info = upload_info(job)
+    if not info['exists']: raise Oops(info['why'])
+    from . import writing as X
+    X.save(job, '标题', title)
+    def g(d):
+        e = next((x for x in reversed(d['edits']) if x['field'] == '标题' and x['column'] == X.COL and not x.get('handled')), None)
+        if e and e.get('new') == title: e['column'] = '上传文案'
+    edit(job, g)
+    warn = ''
+    try:
+        r = subprocess.run([sys.executable, '-B', str(pm_bin() / 'project.py'), 'script-sync', info['project']], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        if r.returncode: warn = '项目文案改好了，但没同步进 项目.json：' + (r.stderr.strip() or r.stdout.strip()).replace('停止：', '').strip()
+    except (OSError, subprocess.SubprocessError) as e: warn = f'项目文案改好了，但没同步进 项目.json：{e}'
+    return {'ok': True, 'title': title, **({'warn': warn} if warn else {})}
+
+
 def set_platform_title(job, q):
     """发布栏点选或改某个平台的标题：调视频项目管理的 project.py title-pick 写进 项目.json（platform_extra.<平台>.title；空字＝回到默认），记进修改记录。"""
     info = upload_info(job)

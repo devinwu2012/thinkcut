@@ -49,10 +49,17 @@ def _marker_step(m, ust, send):
     return ''
 
 
+PUB = '上传文案'      # 发布栏：项、子任务、改的字都在发布栏里看、点、提交，不进事项（2026-12-03 用户定）
+# 事项只收动画、审片（审核线，导航文字并在里面）两栏（2026-12-03 用户：“封面逻辑应该是在封面里这个对话框里就能搞定，而不是靠事项里。它跟发布应该是一个逻辑……
+# 事项还是专注于动画和审片 2 个界面就行”）。文稿、口播精剪、要你听、封面、发布的项、子任务、改的字都在各自栏里看、点、提意见、提交；栏名上的状态点和数字照旧。
+KEEP = ('动画', '审核线', '导航文字')
+def _keep(col): return not col or col in KEEP          # 没写栏目的（其他子任务）照旧进事项
+
+
 def build(d, messages=()):
     """d：/api/data 的页面数据（标记、board、tasks 都已算好 ustate）。返回事项列表（新的、要紧的在前，页面再分组）。"""
     bd = d.get('board') or {}; ids = (bd.get('send') or {}).get('ids') or {}; R = d.get('round')
-    items = [x for x in bd.get('items') or [] if not x.get('撤回')]
+    items = [x for x in bd.get('items') or [] if not x.get('撤回') and x.get('column') in KEEP]
     item_by = {x['id']: x for x in items}
     out = {}; owner = {}          # 卡编号 → 卡；零件编号 → 它挂在哪张卡上
 
@@ -77,13 +84,7 @@ def build(d, messages=()):
         at = max([m.get('at') or '', m.get('replied_at') or ''] + [x.get('at') or '' for x in th])
         card(cid, line1(m.get('text') or m.get('quote') or '（画面截图）'), ['审片', mmss(m.get('t'))], at, ust, _marker_step(m, ust, ids.get(cid)) if cur else '', '标记', old=not cur)
 
-    # 2 文稿意见
-    for n in (bd.get('writing') or {}).get('notes') or []:
-        if not (n.get('text') or '').strip(): continue
-        ust = n.get('ustate') or '已定'; cid = n.get('nid') or f"稿{n['id']}"
-        th = n.get('thread') or []; at = max([n.get('at') or ''] + [x.get('at') or '' for x in th])
-        step = {'待你看': 'AI 问你' if n.get('status') == '问你' else 'AI 给了改写，去文稿采纳', '待发送': '你写了，还没提交', 'AI 在改': 'AI 在改写'}.get(ust, '')
-        card(cid, line1(n['text']), ['文稿', n.get('field') or ('全文' if n.get('scope') == '全文' else '选段')], at, ust, step, '文稿意见')
+    # 2 文稿意见：在文稿栏右边看、采纳（2026-12-03 起事项只收动画、审片），这里不再收
 
     # 3 其余栏目的项（先起点，再按 for 挂到别的卡上）
     def item_src(it):
@@ -117,6 +118,7 @@ def build(d, messages=()):
 
     # 4 子任务
     for t in d.get('tasks') or []:
+        if not _keep(t.get('column')): continue
         st = t.get('state') or ''
         ust = 'AI 在改' if st in TLIVE else TASK_ST.get(st, '已定')
         if t.get('ok') and st not in TLIVE: ust = '已定'                     # 用户点了“✓ 可以”（2026-12-03）
@@ -132,14 +134,14 @@ def build(d, messages=()):
 
     # 5 用户改的字、交给 AI 的几件事
     for e in bd.get('edits') or []:
-        if e.get('handled'): continue
+        if e.get('handled') or not _keep(e.get('column')): continue
         s = ids.get(e['id']); ust = '待发送' if s == 'unsent' else 'AI 在改' if s else '已定'
         if ust == '已定': continue
         card(e['id'], f"改了{LABEL.get(e.get('column'), e.get('column'))}的{ {'description': '简介', 'tags': '标签'}.get(e.get('field'), e.get('field'))}",
              [LABEL.get(e.get('column'), e.get('column') or ''), ''], e.get('at'), ust, '你改的，还没提交' if ust == '待发送' else '已提交', '改字')
     for k, (col, title) in OTHER.items():
         s = ids.get(k)
-        if not s or k in out: continue
+        if not s or k in out or not _keep(col): continue
         ust = '待发送' if s == 'unsent' else 'AI 在改'
         card(k, title, [LABEL[col], ''], '', ust, '还没提交' if ust == '待发送' else ('AI 在做' if s == 'doing' else '已提交，等 AI 接手'), '栏目')
 

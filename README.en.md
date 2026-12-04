@@ -68,9 +68,9 @@ Each video is a “project”. Five steps from script to video; at each one the 
 |---|---|---|
 | **1 Script** | Create a project on the home page, write or paste the script, select text and comment, accept or reject each suggested rewrite, then “Finalize” | Proposes rewrites (nothing is written until you accept); after you finalize, names the project and tells you where to put footage |
 | **2 First cut** | Drag in the voice-over recording and B-roll, click “Start” | Cuts the voice-over, adds B-roll (generated placeholders where footage is missing), animations, text overlays and sound effects, the chapter bar, a review timeline in Resolve, covers, titles/descriptions/tags — in one go, without stopping to ask; uncertain choices are listed as assumptions; uses machine TTS as a placeholder if nothing is recorded yet |
-| **3 Refine** | Review each column, approve, pick options, comment | Changes only the column you submitted and sends back a new version; asks you with option buttons when unsure |
-| **4 Review** | Watch the review timeline in Resolve, comment on the full transcript, then “Finalize” (this is the permission to export) | Revises per comment, building a new review timeline each round; after you finalize, exports 4K |
-| **5 Publish** | Edit title/description/tags, click “Save as Yixiaoer draft”; **you** press publish in Yixiaoer | Exports, archives, and saves per-platform drafts — **never publishes** |
+| **3 Refine** | Review each column, approve, pick options, comment; animation and review notes, samples and their subtasks are collected in one “Things” panel on the right | Changes only what you submitted and sends back a new version; self-checks animations and puts them straight on the main timeline for you to watch in Resolve; asks you with option buttons when unsure |
+| **4 Review** | Watch the review timeline in Resolve, comment on the full transcript; jump to each fix with “▶ DaVinci” and click “✓ OK”; then “Finalize” (this is the permission to export) | Revises per comment, building a new review timeline each round; after you finalize, exports 4K |
+| **5 Publish** | Pick a title per platform, edit description/tags, click “Save as Yixiaoer draft”; **you** press publish in Yixiaoer | Writes per-platform title candidates, description and tags; exports, archives, and saves per-platform drafts — **never publishes** |
 
 ## Current limitations
 
@@ -94,7 +94,7 @@ python3 bin/thinkcut_config.py new <name>  # create your own profile ("IP")
 bash bin/build_app.sh --install           # optional: build ThinkCut.app (unsigned: right-click → Open the first time)
 ```
 
-Then open **Settings** (top right of the home page) to sign in to Claude Code / Codex — a Terminal window runs the official login and you sign in yourself — and paste the Doubao and Yixiaoer keys (stored in the Keychain, never shown or written to files). Never paste a key to the AI. Settings also has an **AI tools** check: which skills, command-line tools and MCP servers each AI can use in the background, what's missing and how to fix it.
+Then open **Settings** (click the AI status at the top right of the home page → “More settings”) to sign in to Claude Code / Codex — a Terminal window runs the official login and you sign in yourself — and paste the Doubao and Yixiaoer keys (stored in the Keychain, never shown or written to files). Never paste a key to the AI. Settings also has an **AI tools** check: which skills, command-line tools and MCP servers each AI can use in the background, what's missing and how to fix it.
 
 Offline tests (also run on GitHub Actions):
 
@@ -119,7 +119,14 @@ Every project on a four-column board (or a list). Double-click a card to open it
 
 ### Review desk
 
-One local page per project, with columns for Script, Voice-over edit, Animation, Review, Cover and Publish. Four states, one color each: waiting for you (blue), not yet submitted (orange), AI working (purple), finalized (green). Only what you click counts — the AI can't approve or finalize for you.
+One local page per project, with columns for Script, Voice-over edit, Animation, Review, Cover and Publish. The top bar has one status button (“To review N · AI working N · To submit N”), the Asset library, help, chat and the column's main button. Four states, one color each: to review (blue), to submit (orange), AI working (purple), resolved (green). Only what you click counts — the AI can't approve or finalize for you. Almost everything can be cancelled or undone within a few seconds: unsubmitted notes, OK / Pick clicks, replies, Accept / Reject on script rewrites, “Start production”, queued messages.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/things-dark.png">
+  <img alt="The Things panel beside the Review column, filtered to “AI working”: the expanded “Submit to AI: Review” row lists each step the AI took, with a Stop button; below it, the note being fixed, with a “▶ DaVinci” jump button." src="docs/screenshots/things-light.png" width="880">
+</picture>
+
+**Things panel.** Notes and samples from the Animation and Review columns, and the subtasks working on them, each become one card in the panel on the right, with the AI's replies and new versions attached; Script, Voice-over, Cover and Publish keep their items in their own column. Filter by To review / AI working / To submit / Resolved, or “Submit all to AI”. Cards with a time show “▶ DaVinci 4:19.9” (and “‹ 1/3 ›” for several places) to jump Resolve to that frame; “✓ OK” moves a card to Resolved. Expand the “AI working” row to see every step, how long since the last activity, and a Stop button. The panel shares the right side with chat (⌘K switches).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/script-dark.png">
@@ -133,29 +140,33 @@ One local page per project, with columns for Script, Voice-over edit, Animation,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png">
-  <img alt="Review column: a timeline strip split by chapter, the full transcript by chapter, and a comment card on a repeated phrase." src="docs/screenshots/review-light.png" width="880">
+  <img alt="Review column: a timeline strip split by chapter with note markers, the full transcript by chapter, and an orange underline on a repeated phrase marking a note not yet submitted." src="docs/screenshots/review-light.png" width="880">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/cover-dark.png">
-  <img alt="Cover column: three 3:4 cover directions side by side, each with a Choose button." src="docs/screenshots/cover-light.png" width="880">
+  <img alt="Cover column: a progress bar for the fixed flow (directions → pick one → all ratios → approve → finalize), currently at step 2; below, three 3:4 cover directions side by side, each with a Choose button." src="docs/screenshots/cover-light.png" width="880">
 </picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/publish-dark.png">
+  <img alt="Publish column: title, a per-platform table (3 title candidates for Xiaohongshu, 2 captions for Douyin and WeChat Channels, each with a reason and length; radio buttons pick one per platform), cover text, and on the right the title each platform will get." src="docs/screenshots/publish-light.png" width="880">
+</picture>
+
+Animations are self-checked by the AI and placed on the main timeline; you watch them in Resolve (samples are sent only when you ask to see frames first). Covers: a progress bar at the top shows the fixed flow (3:4 directions → pick one → all ratios → approve the set → finalize) and which button to press next; pick a 3:4 direction, generate all ratios, then approve the set or comment on a single image. Publish: “Start writing” has the AI draft per-platform titles, description and tags in one go; pick or edit a title per platform, and each platform's draft uses its own.
+
+**Asset library.** The top-bar Asset library suggests footage, photos and animations from earlier projects for each sentence of this voice-over, and lets you search them; “Use this” puts the item into the chat box. The AI checks it before placing B-roll, too.
 
 ### Working with the AI
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-working-dark.png">
-  <img alt="After submitting a comment: the card is marked AI working, and a small panel lists what the AI is reading and doing, with a Stop button." src="docs/screenshots/ai-working-light.png" width="880">
-</picture>
-
-Click “Submit to AI” and the desk runs your chosen AI in the background, in the project folder, continuing the project's own session. A small panel shows what it is doing, with a Stop button. If the AI is offline, your submission is kept and starts once you sign in. You can still work the old way, too: open Claude Code or Codex in this folder, have it read [AGENTS.md](AGENTS.md), and let it wait for your clicks (`thinkcut_edit.py home --wait`).
+Click “Submit to AI” and the desk runs your chosen AI in the background, in the project folder, continuing the project's own session. The status button shows how many things the AI is working on; the Things panel shows each step, with a Stop button. If the AI is offline, your submission is kept and starts once you sign in. You can still work the old way, too: open Claude Code or Codex in this folder, have it read [AGENTS.md](AGENTS.md), and let it wait for your clicks (`thinkcut_edit.py home --wait`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png">
   <img alt="Chat sidebar beside the Cover column: you pasted a cover screenshot (thumbnail under your message) and asked the AI to move the red arrow; the AI is working and lists the files it read and the command it is running; a status line above the input shows the current step and elapsed time, and one queued message waits below it." src="docs/screenshots/chat-light.png" width="880">
 </picture>
 
-Press **⌘K** for the chat sidebar. On a project it shares the project's session (“bring in the three B-roll clips on my Desktop”, “where are we?”); on the home page it handles creating projects and finding things. Paste screenshots with ⌘V, drag images in, or use the paperclip; the AI sees them. While the AI is working you can keep typing: “Queue” (⏎) sends your message when the current turn finishes, “Interject” (⌘⏎) sends it now (Claude Code takes it mid-turn; Codex stops the current step and continues with it). A status line above the input shows the current step and how long it has taken. Type / for slash commands such as /goal (keep working until a goal is met), /compact, /context, ThinkCut's skills, /clear, /stop and /model; commands that change permissions or turn off the sandbox are refused. Exporting, publishing and finalizing are never done from chat — they only count when you click them on the page.
+Press **⌘K** for the chat sidebar. On a project it shares the project's session (“bring in the three B-roll clips on my Desktop”, “where are we?”); on the home page it handles creating projects and finding things. Long jobs (covers, animations, the chapter bar, B-roll, publishing copy) run as parallel subtasks, each a card in the chat showing its current step. Paste screenshots with ⌘V, drag images in, or use the paperclip; the AI sees them. While the AI is working you can keep typing: “Queue” (⏎) sends your message when the current turn finishes, “Interject” (⌘⏎) sends it now (Claude Code takes it mid-turn; Codex stops the current step and continues with it). A status line above the input shows the current step and how long it has taken. Type / for slash commands such as /goal (keep working until a goal is met), /compact, /context, ThinkCut's skills, /clear, /stop and /model; commands that change permissions or turn off the sandbox are refused. Exporting, publishing and finalizing are never done from chat — they only count when you click them on the page.
 
 ## Security
 

@@ -47,11 +47,11 @@ class Start(Base):
     def test_user_ok_done_task_and_undo(self):
         """2026-12-03 用户：“这里怎没有我确认的选项了”——子任务做完等你看，事项卡上点“✓ 可以”收进已解决，能撤回；只收页面的。"""
         E.choose('claude'); tid = self.ok('/api/col/start', {'column': '封面'})['task']; self.done(tid)
-        grp = lambda: next(c['group'] for c in self.req('/api/data', page_=False)[1]['things'] if c['id'] == 'T:' + tid)
-        self.assertEqual(grp(), '等你看')
+        self.assertNotIn('T:' + tid, [c['id'] for c in self.req('/api/data', page_=False)[1]['things']])                  # 封面子任务在封面栏里看（2026-12-03 起事项只收动画、审片）
+        self.assertIn('steps', self.card(tid)); self.assertIn('reply', self.card(tid))                                     # 封面栏里能点开看每一步
         code, _ = self.req('/api/task/ok', {'task': tid}, page_=False); self.assertEqual(code, 403)
-        self.ok('/api/task/ok', {'task': tid}); self.assertTrue(self.card(tid)['ok']); self.assertEqual(grp(), '已解决')
-        self.ok('/api/task/ok', {'task': tid, 'on': False}); self.assertFalse(self.card(tid)['ok']); self.assertEqual(grp(), '等你看')
+        self.ok('/api/task/ok', {'task': tid}); self.assertTrue(self.card(tid)['ok'])
+        self.ok('/api/task/ok', {'task': tid, 'on': False}); self.assertFalse(self.card(tid)['ok'])
         with urllib.request.urlopen(self.base + '/') as r: self.assertIn("post('/api/task/ok'", r.read().decode())
 
     def test_column_button_opens_task_not_touching_main(self):

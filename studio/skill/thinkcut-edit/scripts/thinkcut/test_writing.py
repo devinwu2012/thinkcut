@@ -223,7 +223,7 @@ class WritingTests(Base):
         page = W.PAGE.read_text(encoding='utf-8')
         for need in ('<div class="pane" data-col="写稿"><div class="colhead"><div class="ch-name"><h2>文稿</h2>', 'data-main="写稿"', "const LABEL={'写稿':'文稿','文案':'口播精剪'", 'id="wbody" contenteditable="plaintext-only"',
                      '对全文提意见', '全部采纳', '✓ 已解决', 'class="wrow"', 'function wLay()', 'id="wkick"', "'/api/draft/kickoff'", '>开始制作</button>', 'class="btn go wok">采纳', 'class="btn wno">不要', '看改了哪里', '退回到这一版', "column:'写稿'", "'/api/draft/decide'", '分成标题和正文',
-                     "setCol('写稿')", '只读：请在文稿栏修改', '原稿（录之前的定稿）', "return D.koubo?.ready?'文案':'写稿'"):
+                     "setCol('写稿')", "'/api/upload-title'", '原稿（录之前的定稿）', "return D.koubo?.ready?'文案':'写稿'"):
             self.assertIn(need, page)
         self.assertLess(page.index('data-col="写稿"'), page.index('data-col="文案"'))                              # 排在最前面
         for gone in ('data-sf', "'/api/script',{field:k,value:t.value}"): self.assertNotIn(gone, page)             # 口播剪辑栏里不再有第二处改文案的地方

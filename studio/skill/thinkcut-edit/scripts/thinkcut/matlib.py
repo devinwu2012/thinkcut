@@ -197,7 +197,7 @@ def _lookup(ident):
 
 def media_file(ident):
     record = _lookup(ident)
-    if not record or not Path(record['path']).is_file():
+    if not record or not Path(record['path']).is_file() or (record.get('clip') or {}).get('stale'):      # 成片比分镜旧：那一段对不上，不给看
         return None, None
     return Path(record['path']), record
 

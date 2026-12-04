@@ -139,7 +139,14 @@ body.col-drag{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .cw-steps li+li{border-top:var(--hairline)}
 .cw-now{display:flex;align-items:center;gap:var(--sp-2);margin:0;font-size:var(--fs-12);color:var(--t2)}
 .pane.kb-arrive{animation:panein var(--dur-3) var(--ease)}
-.ratio-ask{display:flex;align-items:center;gap:var(--sp-3);margin-top:var(--sp-3);padding:10px 14px;border-radius:var(--r-m);background:var(--blue-tint)}.ratio-ask .grow{flex:1;color:var(--t1)}
+/* 封面栏流程条（2026-12-03 用户：“应该在封面这个 UI 里就能自动看到这个状态……这个东西它是固定的流程，所以我们在这 UI 里就搞定就行”） */
+.cflow{background:var(--card);border-radius:var(--r-l);box-shadow:var(--sh-card);padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-3)}
+.cf-steps{list-style:none;margin:0 0 var(--sp-2);padding:0;display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-3);font-size:var(--fs-12);color:var(--t3)}
+.cf-steps li{display:flex;align-items:center;gap:var(--sp-1)}.cf-steps i{font-style:normal;width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--fill-h);color:var(--t2);font-size:var(--fs-11);font-weight:var(--fw-b)}
+.cf-steps li.done{color:var(--s-ok-t)}.cf-steps li.done i{background:var(--s-ok-bg);color:var(--s-ok-t)}.cf-steps li.on{color:var(--t1);font-weight:var(--fw-b)}.cf-steps li.on i{background:var(--blue);color:var(--on-blue)}
+.cf-next{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);font-size:var(--fs-13)}.cf-next .grow{flex:1;min-width:200px}
+.cf-prog{margin-top:var(--sp-2);font-size:var(--fs-12)}.cf-prog summary{cursor:pointer;color:var(--blue-t)}.cf-prog ol{margin:var(--sp-1) 0 0;padding-left:18px;max-height:220px;overflow:auto}.cf-prog li{margin:2px 0}
+.i-talk{margin-top:var(--sp-2)}.i-talk .asktext{width:100%}
 @keyframes panein{from{opacity:0}to{opacity:1}}
 /* —— 栏头（规则 5）：栏名 · 摘要 ｜ 工具 ｜ 主按钮（规则 2：最右边，位置固定） —— */
 .colhead{display:flex;align-items:center;gap:12px;padding:0 20px;height:var(--sub-h);flex:0 0 var(--sub-h);background:var(--bar);border-bottom:var(--hairline);white-space:nowrap;min-width:0}
@@ -517,6 +524,7 @@ section h2 .sq{font-size:var(--fs-12);font-weight:var(--fw-r);color:var(--s-todo
 .pt-cv pre{margin:0;flex:none;min-width:84px;padding:8px 10px;border-radius:var(--r-s);background:var(--card);box-shadow:var(--sh-btn);font-weight:var(--fw-b);font-size:var(--fs-15);line-height:var(--lh-15);font-family:"Songti SC",serif;white-space:pre}.pt-cv .muted{font-size:var(--fs-12)}
 .pt-none{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:var(--fs-13);color:var(--t3);margin:2px 0 6px}.pt-warn{margin:0 0 10px;font-size:var(--fs-13);color:var(--s-err-t)}
 .pt-use{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:6px}.pt-use li{display:flex;gap:10px;padding:7px 10px;background:var(--card);border-radius:var(--r-m);box-shadow:var(--sh1);font-size:var(--fs-13)}.pt-use b{flex:none;width:52px;font-weight:var(--fw-b)}.pt-use span{color:var(--t2);min-width:0;overflow-wrap:anywhere}.pt-use .over{color:var(--s-err-t)}
+.pub-h{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-12);font-weight:var(--fw-b);color:var(--t3);margin:0 0 8px}
 .pubset{margin-top:14px}.pub-when{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:var(--fs-13)}.pub-when label{display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}.editor .pub-when input[type=radio]{-webkit-appearance:radio;appearance:auto;width:16px;height:16px;margin:0;padding:0;border-radius:50%;background:none;box-shadow:none;resize:none;accent-color:var(--blue)}.editor .pub-when input[type=datetime-local]{width:auto;resize:none}.editor .pub-when input[type=datetime-local]:disabled{display:none}
 .pub-when input[type=datetime-local]{font:inherit;font-size:var(--fs-13);padding:4px 8px;color:var(--t1)}.pub-when input:disabled{opacity:.45}
 .pub-st{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-size:var(--fs-13);border-radius:var(--r-m);padding:6px 10px}.pub-st.ok{color:var(--s-ok-t);background:var(--s-ok-bg)}.pub-st.ai{color:var(--s-ai-t);background:var(--s-ai-bg)}.pub-st.warn{color:var(--s-todo-t);background:var(--s-todo-bg)}
@@ -694,7 +702,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[tabindex]:focus-visi
 <div class="pane" data-col="封面"><div class="colhead"><div class="ch-name"><h2>封面</h2><span class="ch-sum" data-sum="封面"></span></div>
 <div class="ch-tools"><div id="cview" class="seg"><button data-v="card" class="on">卡片</button><button data-v="wall">全部摆开</button></div><label id="wsize" class="wsize" hidden>大小<input id="wslider" type="range" min="100" max="420" step="10" value="200"></label><button id="cmpbtn" class="btn" hidden>并排比（0/2）</button></div>
 <div class="ch-main" data-main="封面"></div></div><p class="ch-err" data-err="封面" hidden></p>
-<div class="pane-scroll" id="coverScroll"><div class="items" data-items="封面"></div></div></div>
+<div class="pane-scroll" id="coverScroll"><div id="coverFlow"></div><div class="items" data-items="封面"></div></div></div>
 <div class="pane" data-col="上传文案"><div class="colhead"><div class="ch-name"><h2>发布</h2><span class="ch-sum" data-sum="上传文案"></span></div><div class="ch-tools"><details id="lsnpop" class="pop ovl" hidden><summary class="tt" title="复盘：把这个项目里你纠正过的、新定的做法整理成经验，以后 AI 开工照做">复盘<b id="lsnN"></b></summary><div class="pop-body lsnbody" id="lsnbody"></div></details><button class="btn go upask">让 AI 写发布文案</button></div><div class="ch-main" data-main="上传文案"></div></div><p class="ch-err" data-err="上传文案" hidden></p>
 <div class="pane-body"><div class="pane-scroll"><div id="uploaded"></div></div><aside class="side"><div class="items" data-items="上传文案"></div><div id="upside"></div></aside></div></div>
 </div></div>
@@ -1511,13 +1519,16 @@ function renderBoard(){BD=D.board;if(!BD)return;
     return `<button data-col="${esc(c)}" class="${c===cur?'on':''}${u.off?' off':''} u-${UST[s]||'none'}" title="${esc((LABEL[c]||c)+(w?'：'+w:'')+(s&&s!=='已定'&&!u.off?'（点数字跳到第一处）':''))}"><span class="cn">${esc(LABEL[c]||c)}</span><span class="cs">${s?'<i class="sdot"></i>':''}<b class="cnum">${s==='已定'?'✓':n}</b><span class="cw">${esc(w)}</span></span></button>`}).join('');
   document.querySelectorAll('.pane').forEach(p=>{const c=p.dataset.col;p.classList.toggle('off',!!(BD.ucols&&mcol(c).off))});
   for(const box of document.querySelectorAll('[data-items]')){const c=box.dataset.items;
+    if(box.contains(document.activeElement)&&/^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName))continue;   // 正在栏里写意见、回复：不重画（2026-12-03 起意见写在栏里）
     if(c==='封面'&&coverView==='wall'){box.innerHTML=wallHtml();continue}
+    if(c==='上传文案'){if(!(box.contains(document.activeElement)&&/^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName)))box.innerHTML=pubSide();continue}
     const its=BD.items.filter(x=>x.column===c),ed=c==='文案'||c==='导航文字'||c==='上传文案',rank={'待你看':0,'待发送':1,'AI 在改':2,'已定':3};
     const sorted=its.map((x,k)=>[rank[x.ustate]??1,k,x]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
     if(STAGE_COLS.includes(c)&&sorted.length){const cur=sorted.find(x=>x.id===STAGE[c])||sorted[0];STAGE[c]=cur.id;const ov=box.querySelector('.vo-v');box.innerHTML=itemHtml(cur)+stripHtml(c,sorted,cur.id);
       const nv=box.querySelector('.vo-v');if(ov&&nv&&ov.dataset.k===nv.dataset.k){nv.replaceWith(ov);const bt=box.querySelector('.vo-play');if(bt)bt.textContent=ov.paused?'▶ 带口播播放':'❚❚ 暂停';if(ov.paused)setTimeout(voTick,0)}continue}   // 同一段视频留着原来那个（暂停了也留：不然一重画就回到开头）
     box.innerHTML=sorted.length?sorted.map(itemHtml).join(''):(ed?'':startHtml(c)||emptyHtml('未开始','AI 进行到这一步时，会把待审阅的内容发到这里。'))}
-  for(const box of document.querySelectorAll('[data-items]'))box.insertAdjacentHTML('beforeend',hidHtml(box.dataset.items))
+  for(const box of document.querySelectorAll('[data-items]'))if(!box.querySelector('.hidrow'))box.insertAdjacentHTML('beforeend',hidHtml(box.dataset.items))
+  if($('coverFlow'))$('coverFlow').innerHTML=coverFlow();
   if(D?.things)renderOps();
   scriptEditor();writingEditor();uploadEditor();koubo();shownCols().forEach(c=>{renderMain(c);sumText(c)});tbMain();cmpBar();renderOps();   // 意见区里的“导航标签”卡片跟着项的数据重画
   document.querySelectorAll('.pane.on textarea.ed:not(.big)').forEach(fit);
@@ -1653,16 +1664,40 @@ function itemState(it){const ver=it.versions.at(-1),k=it.events.map(e=>e.type===
     dec=[...after].reverse().find(e=>e.type==='user'&&e.action!=='写要求'),last=after.at(-1),editing=last&&last.type==='user'&&last.action==='写要求';
   const convo=after.some(e=>e.type==='reply');   // 这一版 AI 回过话：卡片变成对话，下面固定“回复 AI”框（不再用一次性的“提意见”框）
   return {ver,after,dec,last,editing,convo,open:!convo&&(editing||asking[it.id]),decided:!!it.decided}}
-// 封面：选定 3:4 的方向以后问一句“接着出全部比例？”（2026-11-26 用户：“选定3:4之后，它会问我要不要生成其他所有，我一点，它就把其他所有的生成”）
-const RATIO=/(^|[^0-9])(4:3|16:9|1:1|9:16)([^0-9]|$)/;
-function coverAsk(it,ver,chosen){if(it.column!=='封面'||!chosen)return '';let no=false;try{no=!!localStorage.getItem('shenpian.rationo:'+it.id+':'+ver.v)}catch{}
-  if(no||it.versions.some(v=>(v.files||[]).some(f=>RATIO.test(f.label||'')))||it.events.some(e=>e.type==='user'&&/全部比例/.test(e.text||'')))return '';
-  return `<div class="ratio-ask"><span class="dvdot" style="background:var(--blue)"></span><span class="grow"><b>已选 ${esc(chosen)}。</b>接着按它出 4:3、16:9 全部比例？</span><button class="btn ghost sm ra-no">先不用</button><button class="btn primary sm ra-go">出全部比例</button></div>`}
-document.addEventListener('click',async e=>{const t=e.target,card=t.closest?.('.item');if(!card||!t.closest('.ratio-ask'))return;const it=BD.items.find(x=>x.id===card.dataset.id);if(!it)return;
-  const v=+card.dataset.v,chosen=itemState(it).dec?.pick||'';
-  if(t.closest('.ra-no')){try{localStorage.setItem('shenpian.rationo:'+it.id+':'+v,'1')}catch{}t.closest('.ratio-ask').remove();return}
-  if(t.closest('.ra-go'))guard('ratio:'+it.id,t,async()=>{const r=await post('/api/item/act',{id:it.id,v,action:'写要求',append:true,text:`按选中的“${chosen}”出全部比例（4:3、16:9）`,imgs:[]});
-    if(!r.ok)return say('未能记录：'+r.error,1);return sendNow('封面')})});
+// 封面栏流程条：出 3:4 方向 → 选一个 → 出全部比例 → 整套看、点可以 → 定稿；每一步在哪、下一步点哪，进度（子任务／提交 AI 的每一步）也在这里看
+// 以前“出全部比例”只在选了方向、而且所有版本的名字里都没有 4:3、16:9 时出现：AI 自己先出了一版带比例的、或只给了一张 3:4（没得选），按钮就再也不出来，状态也只在事项里（2026-12-03 查）
+const CFSTEPS=['出 3:4 方向','选一个','出全部比例','整套看、点可以','定稿'];
+const RSET=fs=>{const rs=(fs||[]).map(f=>(String(f.label||'').match(/^\s*(\d{1,2}:\d{1,2})(?!\d)/)||[])[1]);return rs.length>=2&&rs.every(Boolean)&&new Set(rs).size===rs.length};
+let CFOPEN=false;
+function coverFlow(){if(!BD||D.lite)return '';const c='封面',its=BD.items.filter(x=>x.column===c);
+  const task=(D.tasks||[]).filter(t=>t.column===c).at(-1),tLive=!!task&&AWLIVE.includes(task.state),run=D.ai?.run,rLive=!!run&&run.state==='处理中'&&(run.columns||[]).includes(c);
+  const it=its.find(x=>x.id===STAGE[c])||its.at(-1),settled=((BD.settle||{})[c]||{}).state==='ok';
+  if(!it&&!tLive)return '';
+  let step=1,doing=false,next='',btn='';
+  if(!it){doing=true;next='AI 正在出 3:4 的几个方向'}
+  else{const ver=it.versions.at(-1),S=itemState(it),full=RSET(ver.files),busy=it.ustate==='AI 在改'||tLive||rLive;
+    const pickEv=[...it.events].reverse().find(e=>e.type==='user'&&e.pick),fs=ver.files||[];
+    const chosen=pickEv?.pick||(fs.length===1?fs[0].label:''),asked=it.events.some(e=>e.type==='user'&&/全部比例/.test(e.text||''));
+    if(full){step=settled||S.decided?5:4;doing=busy&&!S.decided;
+      next=settled?'✓ 封面这一栏已定稿':S.decided?'整套都点过“可以”了：点栏头“确定此栏”定稿':busy?'AI 在按你的意见改':'整套比例出好了：看好了点“可以”；哪张不对，点它下面的“对这张提意见”'}
+    else if(busy){step=asked?3:chosen?3:1;doing=true;next=asked?`AI 正在按“${chosen||'这一版'}”出全部比例`:'AI 在出 3:4 方向'}
+    else if(asked&&it.ustate==='待发送'){step=3;next='“出全部比例”还没提交：点栏头“交给 AI”'}
+    else if(ver.kind==='多选一'&&!pickEv&&fs.length>1){step=2;next='在下面几个方向里，给最想要的那个点“选这个”'}
+    else{step=3;next=`${chosen?`已选“${chosen}”。`:''}接着按它出 4:3、16:9 等这个 IP 各平台要的尺寸`;
+      btn=`<button class="btn primary sm cf-ratio" data-id="${esc(it.id)}" data-v="${ver.v}" data-pick="${esc(chosen)}">出全部比例</button>`}}
+  let prog='';
+  if(doing&&rLive)prog=`<details class="cf-prog"${CFOPEN?' open':''}><summary>看 AI 每一步</summary>${runLog()}</details>`;
+  else if(task&&(tLive||!task.ok&&['等你看','出错','已中断'].includes(task.state))){const st=(task.steps||[]).filter(x=>x.text);
+    prog=`<details class="cf-prog"${CFOPEN?' open':''}><summary>子任务「${esc(task.title)}」${esc(task.state)}${tLive&&task.step?' · 正在：'+esc(task.step):''}（看每一步）</summary>
+<ol>${st.map(x=>`<li><span class="muted">${hm(x.at)}</span> ${x.kind==='say'?'<b>AI：</b>':''}${esc(x.text)}</li>`).join('')||'<li class="muted">还没有动静</li>'}</ol>
+${task.reply?`<p><b>AI：</b>${esc(task.reply)}</p>`:''}${task.error?`<p class="warn">出错：${esc(task.error)}</p>`:''}<button class="btn sm" data-task="${esc(task.id)}">打开它的对话</button></details>`}
+  return `<div class="cflow"><ol class="cf-steps">${CFSTEPS.map((t,i)=>`<li class="${i+1<step||settled?'done':i+1===step?'on':''}"><i>${i+1<step||settled?'✓':i+1}</i>${t}</li>`).join('')}</ol>
+<div class="cf-next">${doing?'<span class="dvdot ai"></span>':''}<span class="grow">${esc(next)}</span>${btn}</div>${prog}</div>`}
+document.addEventListener('toggle',e=>{if(e.target.classList?.contains('cf-prog'))CFOPEN=e.target.open},true);
+document.addEventListener('click',e=>{const b=e.target.closest?.('.cf-ratio');if(b){const id=b.dataset.id,v=+b.dataset.v,pick=b.dataset.pick;
+    guard('ratio:'+id,b,async()=>{const r=await post('/api/item/act',{id,v,action:'写要求',append:true,text:`按${pick?`选中的“${pick}”`:'这一版'}出全部比例（4:3、16:9 等这个 IP 各平台要的尺寸）`,imgs:[]});
+      if(!r.ok)return say('未能记录：'+r.error,1);return sendNow('封面')});return}
+  const tk=e.target.closest?.('#coverFlow [data-task]');if(tk)openTask(tk.dataset.task)});
 // 画面类栏目（动画、封面、口播试听）：一次看一项，底下一排小图换项；← → 也能换（2026-11-24 用户定）
 const STAGE_COLS=['动画','封面','口播试听'],STAGE={};
 function stripHtml(c,its,cur){if(its.length<2)return '';return `<div class="stage-strip">${its.map(it=>{const v=it.versions.at(-1),f=(v.files||[]).find(f=>f.type==='image');
@@ -1741,8 +1776,13 @@ function itemHtml(it){const {ver,after,dec,last,editing,convo,open,decided}=item
 <div class="ihead"><b>${esc(ver.title)}</b>${tag(it.ustate)}${chips(ver)}${it.ustate==='AI 在改'?hint():''}<span class="meta" title="${esc(it.id)} · ${ver.at.slice(5,16)}${ver.anim?' · '+esc(ver.anim.kind)+'（点了就是确认）':''}">第 ${ver.v} 版</span><button class="link ihide" title="不用再看了（比如已经在对话里定了）：收进本栏底下的“已收起”，随时能恢复">收起</button>
 <span class="ibar">${decided?`<span class="done-note">✓ 已定稿${dec?'（'+dec.at.slice(5,16)+(dec.pick?' 选了 '+esc(dec.pick):' 点了可以')+'）':''}</span>`:(ver.kind!=='多选一'?'<button class="btn primary ok">可以</button>':'')}</span></div>
 ${it.ustate==='待发送'?cancelBtn(it):''}${lookHtml(ver.look)}${it.column==='动画'?backLinks(it):''}
-${animBlock(it,ver,pickable,chosen)}${coverAsk(it,ver,chosen)}${assumeHtml(ver)}
-${thBar(it)}</div>`}
+${animBlock(it,ver,pickable,chosen)}${assumeHtml(ver)}
+${THKEEP.includes(it.column)?thBar(it):itemTalk(it)}</div>`}
+// 事项只收动画、审片两栏（2026-12-03 用户：“事项还是专注于动画和审片 2 个界面就行”）；别的栏（封面、口播精剪、要你听……）在栏里提意见、和 AI 来回
+const THKEEP=['动画','审核线','导航文字'];
+function itemTalk(it){const {after,last,editing,convo,open,decided}=itemState(it);
+  const evs=after.filter(e=>convo||!(editing&&e===last)).map(evText).join('');
+  return `<div class="i-talk">${open?`<textarea class="asktext" rows="3" placeholder="问题和修改意见…（自动保存；完成后点栏头“交给 AI”，改完会出新版本）">${esc(editing?last.text:'')}</textarea>`:''}${evs?`<ul class="evs">${evs}</ul>`:''}${convo?replyBox('i',it.id,it.opts,false):open||decided?'':'<button class="btn ghost sm ask">提意见</button>'}</div>`}
 // 栏里一项下面的小标（2026-12-03 统一事项栏）：这件事在哪张事项卡、走到哪了；点它在右边展开那张卡
 function thBar(it){const c=thingOf(it.id);if(!c)return '';const u=THUST[c.state]||'none';
   return `<div class="i-thing u-${u}"><button class="btn sm thopen" data-thopen="${esc(c.id)}"><i class="sdot"></i>事项${c.id===it.id?'':' '+esc(c.id)} · ${esc(c.step||SN[c.state]||'已定')} ›</button>${it.decided?'':'<button class="btn sm ghost ask">提意见</button>'}</div>`}
@@ -1763,11 +1803,17 @@ try{const w=localStorage.getItem('shenpian.wh');if(w){$('wslider').value=w;$('co
 $('cmpbtn').onclick=()=>{if(CMP.length<2)return;Z.list=CMP.slice();Z.i=0;Z.cmp=true;zshow()};
 // 提意见并带上“针对 X 选项／第 N 版”（大图、墙上的图下点的）：写进所属那一项的意见里
 function askFor(id,prefix){{const it=BD?.items.find(x=>x.id===id);if(it&&STAGE_COLS.includes(it.column)&&STAGE[it.column]!==id&&coverView!=='wall'){STAGE[it.column]=id;renderBoard()}}
-  asking[id]=true;const c=thingOf(id);if(c)TOPEN.add(c.id);openThings();renderOps();   // 2026-12-03 统一事项栏：意见写在右边那张事项卡里
-  setTimeout(()=>{const box=$('ops'),rb=box.querySelector(`.rbox[data-rk="i"][data-rid="${CSS.escape(id)}"] .rtext`);
+  const col=BD?.items.find(x=>x.id===id)?.column,here=col&&!THKEEP.includes(col);   // 事项只收动画、审片：别的栏（含发布）意见就写在栏里（2026-12-03）
+  asking[id]=true;if(here)renderBoard();else{const c=thingOf(id);if(c)TOPEN.add(c.id);openThings();renderOps()}   // 2026-12-03 统一事项栏：意见写在右边那张事项卡里
+  setTimeout(()=>{const box=here?(document.querySelector(`.pane [data-items] .item[data-id="${CSS.escape(id)}"]`)?.closest('[data-items]')||$('ops')):$('ops'),rb=box.querySelector(`.rbox[data-rk="i"][data-rid="${CSS.escape(id)}"] .rtext`);
     if(rb){if(prefix&&!rb.value.includes(prefix))rb.value=(rb.value.trim()?rb.value.replace(/\s+$/,'')+'\n':'')+prefix;RT['i:'+id]=rb.value;rb.scrollIntoView({block:'center'});rb.focus();return}   // AI 回过话：写进“回复 AI”框
     const ta=box.querySelector(`.item[data-id="${CSS.escape(id)}"] .asktext`);if(!ta)return;
     if(prefix&&!ta.value.includes(prefix))ta.value=(ta.value.trim()?ta.value.replace(/\s+$/,'')+'\n':'')+prefix;ta.scrollIntoView({block:'center'});ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)},40)}
+// 发布栏右边的子任务卡、“提交 AI”（事项面板里同样的按钮只认 #ops，这里另接）
+document.querySelector('.pane[data-col="上传文案"]').addEventListener('click',async e=>{const t=e.target;
+  if(t.closest('[data-pubsend]')){await window.cutdeskFlush();const r=await post('/api/send',{column:'上传文案'});r.ok?say(`${r.n||0} 处已提交 AI`):say(r.error||'未能提交',1);load(true);return}
+  const to=t.closest('[data-tok],[data-tunok]');if(to){const id=to.dataset.tok||to.dataset.tunok,on=!!to.dataset.tok;const r=await post('/api/task/ok',{task:id,on});if(!r.ok)return say(r.error,1);await load(true);say(on?'已收起':'已撤回');return}
+  const tk=t.closest('[data-task]');if(tk){openTask(tk.dataset.task);return}});
 // —— 改字：上传文案（文案的标题、封面文字、口播正文在“文案”栏改，见 writingEditor）——
 const FIELD={description:'简介',tags:'标签'};
 function diffText(a,b){const s=v=>(Array.isArray(v)?v.join('、'):String(v??'')).replace(/\n/g,'⏎');a=s(a);b=s(b);   // 只显示改动的那一段（前后各带几个字）
@@ -2048,6 +2094,14 @@ document.addEventListener('click',e=>{const b=e.target.closest('.pt-pen');if(!b)
 document.addEventListener('click',async e=>{const b=e.target.closest('.ptask');if(!b||b.disabled)return;b.disabled=true;b.textContent='正在开始…';
   const r=await post('/api/task/start',{kind:'各平台标题'});if(!r.ok){say(r.error,1);load(true);return}
   openTask(r.task);say(`开了子任务「${r.title}」：写好的各平台标题会出现在这里，等你点选`);load(true)});
+// 发布栏右边（2026-12-03 用户：“它不需要在事项里出现，因为我们直接在发布栏里就会跟它沟通和改……有什么问题我直接提交给它，它就改了”）：
+// 发布相关子任务、AI 的初稿（看、点可以、提意见、回复）、还没提交的几件 + “提交 AI”；事项面板不再列这些
+function pubSide(){const c='上传文案',its=BD.items.filter(x=>x.column===c),rank={'待你看':0,'待发送':1,'AI 在改':2,'已定':3};
+  const ts=(D.tasks||[]).filter(t=>t.column===c&&(AWLIVE.includes(t.state)||((t.state==='等你看'||t.state==='出错')&&!t.ok)));
+  const sorted=its.map((x,k)=>[rank[x.ustate]??1,k,x]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]).filter(x=>x.ustate!=='已定'||x.versions.length);
+  const n=scol(c).unsent||0;if(!ts.length&&!sorted.length&&!n)return '';
+  return `<h3 class="pub-h">和 AI 改发布文案${n?`<span class="grow"></span><button class="btn sm primary" data-pubsend="1">提交 AI（${n}）</button>`:''}</h3>`
+    +ts.map(taskMini).join('')+sorted.map(it=>itemPanelHtml(it)+(it.ustate==='待发送'?cancelBtn(it):'')).join('')}
 function uploadEditor(){const u=BD.upload,box=$('uploaded');if(!u)return;
   if(document.activeElement&&box.contains(document.activeElement)&&/TEXTAREA|INPUT/.test(document.activeElement.tagName)&&document.activeElement.type!=='radio'){$('upside').innerHTML=`${ptUse(u.platforms)}<h3>修改记录</h3>${changes('上传文案')}`;return}
   if(!u.exists){box.innerHTML=emptyHtml('未开始',esc(fix(u.why||'')));$('upside').innerHTML='';return}
@@ -2055,7 +2109,7 @@ function uploadEditor(){const u=BD.upload,box=$('uploaded');if(!u)return;
   const blank=!(u.platforms&&u.platforms.has)&&!String(desc||'').trim()&&!tags.length,why=taskWhy('简介标签');
   const go=blank?emptyHtml('还没有发布文案',esc(why||'点一下，AI 按现在的文案（有成片就按成片）把各平台标题、简介、标签一次写好，写回这里，你先看一轮再改。'),
     `<button class="btn primary upask" data-label="开始写发布文案"${why?` disabled title="${esc(why)}"`:''}>开始写发布文案</button>`):'';
-  box.innerHTML=`${go}<div class="editor"><h3>标题<span class="st2">只读：请在文稿栏修改</span></h3><input value="${esc(u.title)}" readonly>
+  box.innerHTML=`${go}<div class="editor"><h3>标题<span class="st2" data-st="utitle">直接改，自动保存；和文稿栏是同一份</span></h3><input data-utitle="1" value="${esc(u.title)}" aria-label="标题">
 ${ptHtml(u.platforms)}
 <h3>简介<span class="st2${dr?' err':''}" data-st="upload">${dr?'还没写回 项目.json：'+esc(fix(dr.error))+'（改好后自动再存）':'改完自动写回 项目.json'}</span></h3><textarea class="ed desc" data-up="description" rows="${Math.min(9,Math.max(3,Math.ceil((desc||'').length/60)+1))}">${esc(desc)}</textarea>
 <h3>标签<span class="st2">${tags.length} 个，要 8–10 个；用顿号分开</span></h3><textarea class="ed" data-up="tags" rows="2">${esc(tags.join('、'))}</textarea></div>${pubHtml()}`;
@@ -2102,6 +2156,9 @@ panes.addEventListener('input',e=>itemInput(e));
 function itemInput(e){const t=e.target,card=t.closest('.item');if(t.matches('textarea.ed:not(.big)'))fit(t);
   if(card&&t.classList.contains('asktext')){const id=card.dataset.id,v=+card.dataset.v,text=t.value;
     later('i'+id,async()=>{const r=await post('/api/item/act',{id,v,action:'写要求',text});r.ok?(say('意见已保存（待提交）；完成后点“提交 AI”'),load()):say('未能保存：'+r.error,1)},700);return}
+  if(t.dataset.utitle){const st=document.querySelector('[data-st="utitle"]');st.textContent='正在保存…';st.className='st2';   // 发布栏改标题（2026-12-03）：写进项目文案「## 标题」，和文稿栏同一份
+    later('utitle',async()=>{const v=t.value.trim();if(!v){st.textContent='标题不能是空的';st.className='st2 err';return}const r=await post('/api/upload-title',{title:v});
+      st.textContent=r.ok?(r.warn||'已保存，文稿栏跟着变'):'没存上：'+fix(r.error);st.className='st2'+(r.ok&&!r.warn?'':' err');r.ok?(r.warn?say(r.warn,1):say('标题已保存')):say('标题没存上：'+r.error,1)},1000);return}
   if(t.dataset.up){const st=document.querySelector('[data-st="upload"]');st.textContent='正在保存…';st.className='st2';
     later('up',async()=>{const r=await post('/api/upload-copy',{description:document.querySelector('[data-up=description]').value,tags:document.querySelector('[data-up=tags]').value});
       st.textContent=r.ok?'已写回 项目.json':'还没写回 项目.json：'+fix(r.error)+'（草稿已存，改好后自动再存）';st.className='st2'+(r.ok?'':' err');r.ok?say('发布文案已保存'):say('发布文案已暂存为草稿：'+r.error,1)},1200)}}

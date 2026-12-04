@@ -30,6 +30,7 @@ WAIT_DV, WAIT_RENDER = '等达芬奇.json', '等渲染.json'
 TITLE = {'封面': '做封面', '动画': '做动画', '导航条': '出章节导航条', 'B-roll': '配 B-roll', '简介标签': '写发布文案', '各平台标题': '出各平台标题', '其他': '子任务'}
 COLUMN = {'封面': '封面', '动画': '动画', '导航条': '审核线', 'B-roll': '审核线', '简介标签': '上传文案', '各平台标题': '上传文案'}      # 做完去哪一栏看
 LIVE = ('排队', '在做')
+OWN_COL = ('封面', '上传文案')      # 这些栏的子任务不进事项，在栏里显示进度（task.trace）
 
 
 def now(): return time.strftime('%Y-%m-%d %H:%M:%S')
@@ -204,7 +205,17 @@ class Task:
         return {'id': self.id, 'kind': m.get('kind') or '其他', 'title': m.get('title') or '子任务', 'want': m.get('want') or '', 'by': m.get('by') or '页面',
                 'state': st, 'step': self.step(), 'created': m.get('created') or '', 'started': m.get('started') or '', 'ended': m.get('ended') or '',
                 'secs': secs(m['started'], end) if m.get('started') else 0, 'summary': m.get('summary') or '', 'error': m.get('error') or '', 'ok': m.get('ok') or '',
-                'column': COLUMN.get(m.get('kind') or '', ''), 'busy': self.chat.busy(), 'for': m.get('for') or '', 'where': m.get('where') or []}
+                'column': COLUMN.get(m.get('kind') or '', ''), 'busy': self.chat.busy(), 'for': m.get('for') or '', 'where': m.get('where') or [],
+                **(self.trace() if COLUMN.get(m.get('kind') or '') in OWN_COL else {})}
+
+    def trace(self):
+        """封面、发布的子任务在自己栏里能点开看每一步（2026-12-03 用户：“应该在封面这个 UI 里就能自动看到这个状态，而不是必须靠对话和事项”）：
+        这个子任务最后一轮 AI 的过程要点和最后说的话。"""
+        try: ai = next((x for x in reversed(self.chat.load()['messages']) if x.get('role') == 'ai'), None)
+        except Exception: ai = None
+        if not ai: return {'steps': [], 'reply': ''}
+        return {'steps': [{'at': x.get('at') or '', 'kind': x.get('kind') or 'step', 'text': x.get('text') or ''} for x in (ai.get('steps') or [])[-40:]],
+                'reply': engine.first_line(ai.get('text') or '', 300) if ai.get('text') else ''}
 
     # 开始、结束
     def launch(self):

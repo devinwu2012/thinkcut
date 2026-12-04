@@ -417,6 +417,18 @@ class LibraryTests(unittest.TestCase):
         os.utime(listing, (later, later))
         self.assertEqual(catalog.refresh(root=self.root, index_dir=self.index, log=quiet)['updated'], [self.project.name])
 
+    def test_render_older_than_beats_is_not_described(self):
+        # 分镜后来改过时间、整条 B 肉还是旧的：按新时间截旧成片会截错，不抽帧、不进待描述，说一句为什么
+        beats = self.cut/'分镜.json'
+        later = (self.cut/'合成'/'B肉.mp4').stat().st_mtime+60
+        os.utime(beats, (later, later))
+        result = self.build()
+        anim = next(r for r in self.records() if r['kind'] == '动画')
+        self.assertTrue(anim['clip']['stale'])
+        self.assertEqual(result['pending'], 2)      # 只剩没说明的 B roll 和未整理，动画镜头不进
+        self.assertTrue(any('比分镜旧' in w for w in result['warnings']))
+        self.assertTrue(search.find(self.index, '水封被抽干'))      # 还能靠口播原话找到
+
     def test_refresh_without_index_does_not_build_unless_asked(self):
         self.assertIn('还没建素材库', catalog.refresh(root=self.root, index_dir=self.index, log=quiet)['skipped'])
         self.assertFalse((self.index/'素材库.sqlite').exists())

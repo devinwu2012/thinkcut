@@ -28,8 +28,9 @@ const SHOTS = {
   'settings': { url: () => job.home + 'settings', wait: 3000 },
   // 对话栏（2026-11-30 起）：贴一张图发出去，假 AI 在做的时候再排队一句——缩略图、输入框上方的状态、排队都在画面里；两套颜色只演一次
   'chat': { url: () => bench('封面'), wait: 2500, once: true },
-  // 会改演示数据（意见交给假 AI）：放最后；第二套颜色不再提交，只换颜色重截
-  'ai-working': { url: () => bench('审核线'), wait: 2500, before: [['click', 'button', '提交 AI（']], settle: 4500 },
+  // 事项栏（0.3.12 起，替掉以前的“AI 正在做什么”小卡）：意见交给假 AI，事项只看“AI 在做”，点开那一行看每一步。
+  // 会改演示数据：放最后；第二套颜色不再提交，只换颜色重截
+  'things': { url: () => bench('审核线'), wait: 2500, before: [['click', 'button', '提交 AI（']], settle: 4500 },
 };
 
 const CHROME = findChrome();
@@ -119,7 +120,7 @@ try {
     }
   }
   const names = job.art ? [] : (job.shots || Object.keys(SHOTS)).filter(n => SHOTS[n]);
-  const normal = names.filter(n => !SHOTS[n].once && n !== 'ai-working');
+  const normal = names.filter(n => !SHOTS[n].once && n !== 'things');
   for (const th of normal.length ? job.themes || ['light', 'dark'] : []) {
     await theme(th); console.log(`${th}：`);
     for (const n of normal) {
@@ -149,13 +150,21 @@ try {
       await ev('(document.getElementById("tcClose").click(), 1)'); await sleep(600);          // 收起对话栏（开着会记住，后面那张不要它）
     } finally { if (plan0) writeFileSync(job.plan, plan0); else rmSync(job.plan, { force: true }); }
   }
-  if (names.includes('ai-working')) {
-    const s = SHOTS['ai-working']; let first = true;
+  if (names.includes('things')) {
+    const s = SHOTS['things']; let first = true;
     for (const th of job.themes || ['light', 'dark']) {
       await theme(th);
-      if (first) { await open(s.url()); await sleep(s.wait); for (const a of s.before) await act(a); await sleep(s.settle); first = false; }
-      else await sleep(800);
-      await capture('ai-working', th);
+      if (first) {
+        await open(s.url()); await sleep(s.wait); for (const a of s.before) await act(a); await sleep(s.settle);
+        const grp = 'document.querySelector(\'[data-tgrp="AI 在做"]\')';
+        if (!await ev(`!!(${grp} && ${grp}.offsetParent)`)) await ev('(document.getElementById("stbtn").click(), 1)');        // 事项栏没开就点顶栏状态按钮
+        if (!await until(`!!(${grp} && ${grp}.offsetParent)`)) throw new Error('事项栏没打开');
+        await ev(`(${grp}.click(), 1)`); await sleep(800);
+        if (!await until('!!document.querySelector("[data-awlog]")')) throw new Error('事项里没有“AI 在做”那一行');
+        await ev('(document.querySelector("[data-awlog]").click(), 1)'); await sleep(1200);
+        first = false;
+      } else await sleep(800);
+      await capture('things', th);
     }
   }
 } catch (e) { console.error('截图停下：' + e.message); code = 2; }
