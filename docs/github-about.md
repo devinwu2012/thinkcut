@@ -7,17 +7,17 @@
 GitHub 的简介只有一栏，中英写在一起（上限 350）：
 
 ```text
-口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。 Edit talking-head videos on macOS with Claude Code or Codex. Review the cut in DaVinci Resolve Studio and approve the 4K export.
+口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。安装或剪辑遇到问题？点下方链接加入 ThinkCut 答疑社群。 Edit talking-head videos on macOS with Claude Code or Codex. Review the cut in DaVinci Resolve Studio and approve the 4K export.
 ```
 
 只要一种语言时：
 
-- 中文：`口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。`
+- 中文：`口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。安装或剪辑遇到问题？点下方链接加入 ThinkCut 答疑社群。`
 - English: `Edit talking-head videos on macOS with Claude Code or Codex. Review the cut in DaVinci Resolve Studio and approve the 4K export.`
 
 ## 主页链接（Website）
 
-建议先留空：现在没有单独的产品主页，README 就是主页。以后有了再填；不要填个人主页或带真实名字的链接。
+[ThinkCut 答疑社群](https://bcngymzb5dmh.feishu.cn/docx/GtoKdDDY5oxFIQxlraWcWd1jnxf)
 
 ## Topics（10 个）
 
@@ -36,5 +36,5 @@ video-editing, davinci-resolve, claude-code, codex, ai-agent, macos, talking-hea
 ## 设置命令（给维护者）
 
 ```bash
-gh repo edit devinwu2012/thinkcut --description "口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。 Edit talking-head videos on macOS with Claude Code or Codex. Review the cut in DaVinci Resolve Studio and approve the 4K export." --homepage "" --add-topic video-editing --add-topic davinci-resolve --add-topic claude-code --add-topic codex --add-topic ai-agent --add-topic macos --add-topic talking-head --add-topic video-automation --add-topic subtitles --add-topic chinese
+gh repo edit devinwu2012/thinkcut --description "口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。安装或剪辑遇到问题？点下方链接加入 ThinkCut 答疑社群。 Edit talking-head videos on macOS with Claude Code or Codex. Review the cut in DaVinci Resolve Studio and approve the 4K export." --homepage "https://bcngymzb5dmh.feishu.cn/docx/GtoKdDDY5oxFIQxlraWcWd1jnxf" --add-topic video-editing --add-topic davinci-resolve --add-topic claude-code --add-topic codex --add-topic ai-agent --add-topic macos --add-topic talking-head --add-topic video-automation --add-topic subtitles --add-topic chinese
 ```

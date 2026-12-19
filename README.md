@@ -7,6 +7,8 @@
 
 **你来想，AI 来剪。** 在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面。ThinkCut 把这些改动放进达芬奇时间线。你看完片子，直接在对话里说哪里要改。
 
+安装卡住了，或是剪出来的效果不对？**[加入 ThinkCut 答疑社群](https://bcngymzb5dmh.feishu.cn/docx/GtoKdDDY5oxFIQxlraWcWd1jnxf)**，说说你遇到的问题。
+
 > **从 0.3.27 升级**　0.3.38 已移除独立 Mac 应用和网页审片台。请在 Claude Code 或 Codex 里打开项目，按下文重新链接技能。原来的界面和操作说明保留在 [0.3.27 版](https://github.com/devinwu2012/thinkcut/tree/v0.3.27)。
 
 ## 一条片子怎么剪
