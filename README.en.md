@@ -7,7 +7,7 @@
 
 **You think. AI cuts.** Work with Claude Code or Codex on your Mac to revise a script, cut a talking-head video and add B-roll. ThinkCut puts the result on a DaVinci Resolve timeline. Watch it there and request changes in chat.
 
-Need help setting up ThinkCut or fixing a cut? **[Join the ThinkCut Q&A group on Feishu](https://bcngymzb5dmh.feishu.cn/docx/GtoKdDDY5oxFIQxlraWcWd1jnxf)**.
+If you’re interested in using AI to attract customers, working more efficiently with AI, or creating content for your business, **[join my AI Q&A group](https://bcngymzb5dmh.feishu.cn/docx/GtoKdDDY5oxFIQxlraWcWd1jnxf)**.
 
 > **Upgrading from 0.3.27?** Version 0.3.38 removes the standalone Mac app and browser review desk. Link the skills from your new checkout and work in Claude Code or Codex. The [previous release](https://github.com/devinwu2012/thinkcut/tree/v0.3.27) retains the old interface and instructions.
 
