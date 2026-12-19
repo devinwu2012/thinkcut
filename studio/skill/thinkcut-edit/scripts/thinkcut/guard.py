@@ -117,7 +117,7 @@ def polish_missing(job: Job):
 
 
 def pm_bin():
-    """视频项目管理的程序目录：环境变量 THINKCUT_PM 优先（开发、测试用），否则 <程序目录>/projects/bin（和审片台读项目文案同一种找法）。"""
+    """视频项目管理的程序目录：环境变量 THINKCUT_PM 优先（开发、测试用），否则 <程序目录>/projects/bin。"""
     import os
     return Path(os.environ.get('THINKCUT_PM') or THINKCUT_DIR / 'projects' / 'bin')
 

@@ -63,14 +63,19 @@ with tempfile.TemporaryDirectory() as t:
 
 # —— 布局常识检查 ——
 BT = SK / 'assets/blender_template'; C = load(BT / '布局检查.py', 'buju'); base = json.loads((BT / '布局.json').read_text(encoding='utf-8'))
+drawer = (0, 0, 0, 1, 1, 1)
+check(C.slide_hits(drawer, (0, 3, 0), (0, 1.5, 0, 1, 2, 1)), '抽屉起止都不相交，行程中途穿入挡板仍能查出')
+check(not C.slide_hits(drawer, (0, -3, 0), (0, -2, 1, 1, 0, 2)), '抽屉与托板相切不误报')
+check(not C.slide_hits(drawer, (3, 3, 0), (0, 3, 0, 1, 4, 1)), '斜向平移，各轴相交时间不重叠')
 check(C.check(base)['errors'] == [], '模板示例卫生间布局检查通过')
-def lay(f):
-    q = json.loads(json.dumps(base)); f(q); return ' '.join(C.check(q)['errors'])
-check('空了' in lay(lambda q: q['showers'][0].update(rect=[2.0, 1.2, 2.54, 2.14], head=[2.27, 2.14])), '马桶和淋浴间之间留大空：拦（水电第 4 轮）')
-check('中线' in lay(lambda q: q['showers'][0].update(head=[1.8, 2.14])), '花洒不在淋浴间中线：拦')
+def lay(f, key='errors'):
+    q = json.loads(json.dumps(base)); f(q); return ' '.join(C.check(q)[key])
+check('空了' in lay(lambda q: q['showers'][0].update(rect=[2.0, 1.2, 2.54, 2.14], head=[2.27, 2.14]), 'notes'), '洁具间距提示现场核对')
+check('中线' in lay(lambda q: q['showers'][0].update(head=[1.8, 2.14]), 'notes'), '偏心花洒提示现场核对')
+check('超出淋浴间' in lay(lambda q: q['showers'][0].update(head=[12, 20])), '花洒在房间外仍拦')
 check('挡住了门' in lay(lambda q: q['items'][0].update(center=[2.0, 0.8], size=[0.4, 0.5, 0.8], rotation=180, back_wall=None)), '马桶挡淋浴房玻璃门：拦')
 check('互撞' in lay(lambda q: q['doors'].append(dict(id='储物门', wall='w', hinge=[0, 0.3], width=0.7, closed=90, opened=0))), '两扇门开的时候互撞：拦')
-check('背面没靠墙' in lay(lambda q: q['items'].append(dict(id='沙发', kind='沙发', center=[0.9, 0.9], size=[0.3, 0.3, 0.4], rotation=0))), '沙发/床不靠墙：拦')
+check('背面没靠墙' in lay(lambda q: q['items'].append(dict(id='沙发', kind='沙发', center=[0.9, 0.9], size=[0.3, 0.3, 0.4], rotation=0)), 'notes'), '独立沙发提示现场核对')
 
 # —— 老片子：工程里的 镜头.json 照样读（Q045 兼容）——
 with tempfile.TemporaryDirectory() as t:
@@ -121,7 +126,7 @@ with tempfile.TemporaryDirectory() as t:
     check(any('拿不准' in x for x in anim.gate(job, P, ['A01'], True)), '标签位置拿不准：整段渲染硬拦')
     anim.confirm(job, '标签位置', P, ['A01'], [], '选 B', label='马桶', pick='B')
     check(rj(P / '标签定位.json')['马桶']['unsure'] is False and rj(P / '标签定位.json')['马桶']['mode'] == '画面区域', '用户选了位置样张：写成固定区域')
-    (P / '布局.json').write_text(json.dumps(dict(base, showers=[dict(base['showers'][0], head=[1.8, 2.14])]), ensure_ascii=False), encoding='utf-8')
+    (P / '布局.json').write_text(json.dumps(dict(base, showers=[dict(base['showers'][0], head=[12, 20])]), ensure_ascii=False), encoding='utf-8')
     check(any('布局检查没过' in x for x in anim.gate(job, P, ['A01'], False)), '布局检查不过：不让渲染')
     anim.register(job, P, 'blender', ['A01'], 50, {'A01': P / 'A01_预览50.mp4'}, [dict(shot='A01', t=3.0, name='推近')], [1080, 1440])
     check(len(anim.render_size_problems(job)) == 1, '动画镜头还是 50% 预览：导出前检查报出来')
@@ -178,7 +183,7 @@ with tempfile.TemporaryDirectory() as t:
     sp = rj(F / '分镜规格.json'); sp['shots'][1]['口播要点'] = ['再刷第二遍', '等干透']; wj(F / '分镜规格.json', sp)
     g = anim.gate(job, P, ['A01', 'A02'], True); check(len(g) == 1 and g[0].startswith('A02') and '改过' in g[0], '只改了 A02 的口播要点：只有 A02 的样张确认作废')
     sp['shots'][0].pop('讲什么'); wj(F / '分镜规格.json', sp)
-    check(any('讲什么' in x for x in anim.gate(job, P, ['A01'], False)), '镜头没写“讲什么”：不让渲染（以前不写就不要求草图）')
+    check(not anim.gate(job, P, ['A01'], False), '有口播要点，无需重复分类')
     sp['shots'][0].update(讲什么='关系', 口播要点=[]); wj(F / '分镜规格.json', sp)
     try: anim.confirm(job, '草图', P, ['A01'], IMG, '可以', []); ok = False
     except SystemExit: ok = True

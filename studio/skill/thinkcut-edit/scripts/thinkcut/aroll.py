@@ -17,7 +17,7 @@ def detect(aroll):
         die(f"{d['output']} 里没有 .srt 字幕")
     return {'aroll': str(R.parent), 'source': rt['source'], 'source_size': rt.get('resolution'), 'project': d['project'],
             'main_timeline': d['timeline'], 'frames': int(d['frames']), 'srt': str(srts[-1]), 'fps': '%d/%d' % tuple(rt['fps']),
-            # 口播是机器配音占位时（口播剪辑 doubao_tts.py 记在 project_runtime.json）带过来：分镜不排露脸、不放小圆圈、不用修音，审片台标“占位”
+            # 口播是机器配音占位时（口播剪辑 doubao_tts.py 记在 project_runtime.json）带过来：分镜不排露脸、不放小圆圈、不用修音，status 列出“占位”
             **({'placeholder': rt['placeholder']} if isinstance(rt.get('placeholder'), dict) else {}),
             # 2026-11-27 起倍速在达芬奇里做：source 是原片，口播声音（1.2 倍速）另放；拼口播画面时按倍速换算
             **({'aroll_speed': rt['speed'], 'aroll_voice': rt['voice']} if rt.get('voice') else {})}
@@ -82,16 +82,10 @@ def _cut_rows(rows, a, b):
     return out
 
 
-def _shift(t, a, b):
-    if not isinstance(t, (int, float)): return t
-    return round(t - (b - a), 3) if t >= b else (round(a, 3) if t > a else t)
-
-
 def cut(job: Job, spec):
     """主线上直接删掉一段口播、后面整体往前挪（达芬奇里 ripple 删）之后跑：口播字时间.json 去掉这段的字、后面的字往前挪；
-    审片意见（标记.json）的时间一起挪；记进 job.json 的 ripple_cuts，以后重跑 words 照样删。spec：“起-止”，秒数，或帧号后面加 f（如 9791f-9892f）。
-    （2026-12-03 一期片子：AI 在主线上删了一句，字时间没跟着改，审片台后面的字全比画面晚 3.4 秒、逗号也错位）"""
-    from . import workbench
+    记进 job.json 的 ripple_cuts，以后重跑 words 照样删。spec：“起-止”，秒数，或帧号后面加 f（如 9791f-9892f）。
+    （2026-12-03 一期片子：AI 在主线上删了一句，字时间没跟着改，后面的字全比画面晚 3.4 秒、逗号也错位）"""
     try:
         x, y = [v.strip() for v in spec.split('-')]
         a, b = [job.sec(float(v[:-1])) if v.endswith('f') else float(v) for v in (x, y)]
@@ -105,18 +99,20 @@ def cut(job: Job, spec):
     d = rj(f); n = len(d['tokens'])
     if d['tokens'] and a >= d['tokens'][-1]['t1']:
         die(f'--cut 的起点 {a} 秒在口播最后一个字（{d["tokens"][-1]["t1"]} 秒）之后：帧号要写从时间线开头数的（不是达芬奇时间码 01:00:00:00 那种带起始偏移的帧号），秒数同理')
-    keep_backup(f); d.setdefault('made', round(f.stat().st_mtime, 3))   # 重做字时间的时刻：审片台拿它和字幕表比新旧，挪时间不算重做
+    keep_backup(f); d.setdefault('made', round(f.stat().st_mtime, 3))   # 重做字时间的时刻：和字幕表比新旧，挪时间不算重做
     d['tokens'] = _cut_rows(d['tokens'], a, b); wj(f, d, indent=None)
-
-    def marks(m):
-        for x in m['markers']:
-            for k in ('t', 't_end'): x[k] = _shift(x.get(k), a, b)
-            for r in x.get('touched') or []: r['a'], r['b'] = _shift(r.get('a'), a, b), _shift(r.get('b'), a, b)
-        return len(m['markers'])
-    nm = workbench.edit(job, marks) if workbench.data_file(job).exists() else 0
     job.cfg['ripple_cuts'] = cuts + [{'a': a, 'b': b, 'keep': _keep_fp(Path(job['aroll']) / '审核') if job.get('aroll') else '', 'at': time.strftime('%Y-%m-%d %H:%M:%S')}]
     job.save()
-    say(f'删掉 {a}–{b} 秒（{round(b - a, 3)} 秒）：口播字 {n} → {len(d["tokens"])} 个，后面往前挪；{nm} 条审片意见的时间跟着挪了')
+    say(f'删掉 {a}–{b} 秒（{round(b - a, 3)} 秒）：口播字 {n} → {len(d["tokens"])} 个，后面往前挪')
+
+
+def display_size(src):
+    """ffmpeg 在进入裁切滤镜前已按视频显示矩阵转正。"""
+    s = probe(src, 'stream=width,height:stream_side_data=rotation:stream_tags=rotate')
+    rotation = next((d['rotation'] for d in s.get('side_data_list', []) if 'rotation' in d),
+                    s.get('tags', {}).get('rotate', 0))
+    w, h = int(s['width']), int(s['height'])
+    return (h, w) if round(float(rotation)) % 180 == 90 else (w, h)
 
 
 def crop_for(sw, sh, W, H):
@@ -160,7 +156,7 @@ def render(job: Job):
     """按 a-roll 保留段拼出口播，裁成画幅、放大到 4K → 合成/A肉.mov（做小圆圈和检查图用，不进成片）。
     job.json 写了 "人像下移"（审核线里人像整体往下挪，2026-11-21 新10）时，同一遍再出一份 合成/A肉_人像下移<值>.mov，人挡字用它，和审核线同取景。"""
     R = Path(job['aroll']) / '审核'; S = rj(R / 'trial_keep_segments.json')['segments']
-    src = job['source']; s = probe(src); sw, sh = int(s['width']), int(s['height'])
+    src = job['source']; sw, sh = display_size(src)
     cw, ch, cx, cy = crop_for(sw, sh, job.W, job.H); fps = float(job.fps); dy = shift_of(job.cfg)
     speed, voice = aroll_speed(job)
     if voice:      # 原片按 1.2 倍的时间切、加速成 29.97 帧；声音用剪口播那份 1.2 倍速声音，和达芬奇里设 120% 的结果一致

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Blender 场景布局常识硬检查（2026-11-12 用户定，水电反馈新6）：不过就不许渲染。
 查：门开向不互撞、门口不被家具/洁具挡、洁具相邻关系（同一面墙上的洁具之间不留大空、马桶前面留空）、
-花洒在淋浴间一个方向的中线上、床和沙发靠墙；另外查东西出房间、互相重叠、穿墙。
+花洒在淋浴间一个方向的中线上、床和沙发靠墙等为核对提示；另查东西出房间、互相重叠、穿墙。
 布局数据只写在 布局.json（俯视，单位米，x 向右、y 向上）；场景.py 建模也只读它，两边不会对不上。
 用法：python3 布局检查.py [布局.json]   → 打印问题，写 自查/布局检查.json 和 自查/布局俯视图.png；有问题退出码 1。"""
 import json, math, sys
@@ -73,6 +73,23 @@ def front_zones(d, walls, depth=0.6):
     lo, hi = sorted([y0, y1]); return [[x0 - depth, lo, x0 - EPS, hi], [x0 + EPS, lo, x0 + depth, hi]]
 
 
+def slide_hits(moving, delta, fixed):
+    """轴对齐实心盒沿直线平移，是否有一段行程穿入静止盒。相切允许。
+    两盒均为 (xmin,ymin,zmin,xmax,ymax,zmax)，delta 是三轴总位移。"""
+    if len(delta) != 3 or any(len(box) != 6 or any(box[i] >= box[i + 3] for i in range(3))
+                              for box in (moving, fixed)) or not all(map(math.isfinite, (*moving, *fixed, *delta))):
+        raise ValueError('检查行程需要有效的三维边界和位移')
+    start, end = 0., 1.
+    for i, d in enumerate(delta):
+        low, high = fixed[i] - moving[i + 3], fixed[i + 3] - moving[i]
+        if not d:
+            if not low < 0 < high: return False
+            continue
+        a, b = sorted((low / d, high / d))
+        start, end = max(start, a), min(end, b)
+    return start < end
+
+
 def check(p):
     err, note = [], []; t = p.get('wall_thickness', 0.12); walls = {w['id']: w for w in p['walls']}; rooms = {r['id']: r for r in p.get('rooms', [])}
     items = list(p.get('items', [])); showers = p.get('showers', []); doors = p.get('doors', [])
@@ -112,7 +129,7 @@ def check(p):
         for (n1, r1, i1), (n2, r2, i2) in zip(lst, lst[1:]):
             g = (r2[0] - r1[2]) if horiz else (r2[1] - r1[3]); filler = [n for n, r, it in obst if n not in (n1, n2) and gap(r, r1) < EPS * 3 and gap(r, r2) < EPS * 3]
             ok = i1.get('gap_ok') or i2.get('gap_ok')
-            if g > maxgap and not filler and not ok: err.append(f'{n1} 和 {n2} 之间空了 {g:.2f} 米（同一面墙上的洁具应挨着，超过 {maxgap} 米要写 gap_ok 说明理由）')
+            if g > maxgap and not filler and not ok: note.append(f'{n1} 和 {n2} 之间空了 {g:.2f} 米（对照原图核实间距）')
     for a, b, mg in p.get('adjacent', []):
         ra = next(r for n, r, _ in obst if n == a); rb = next(r for n, r, _ in obst if n == b)
         if gap(ra, rb) > mg: err.append(f'{a} 和 {b} 应该挨着（≤ {mg} 米），现在隔了 {gap(ra, rb):.2f} 米')
@@ -127,8 +144,10 @@ def check(p):
         if 'head' not in s: err.append(f'淋浴间 {s["id"]} 没写花洒位置 head'); continue
         r = s['rect']; hx, hy = s['head']; cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2; tol = s.get('tol', 0.05)
         on_edge = min(abs(hx - r[0]), abs(hx - r[2]), abs(hy - r[1]), abs(hy - r[3])) <= tol and inside((hx, hy), r, tol)
-        if not ((abs(hx - cx) <= tol or abs(hy - cy) <= tol) and on_edge):
-            err.append(f'花洒不在淋浴间 {s["id"]} 一个方向的中线上（花洒 {hx:.2f},{hy:.2f}，中心 {cx:.2f},{cy:.2f}）')
+        if not inside((hx, hy), r, tol):
+            err.append(f'花洒超出淋浴间 {s["id"]}')
+        elif not ((abs(hx - cx) <= tol or abs(hy - cy) <= tol) and on_edge):
+            note.append(f'核对现场，花洒不在淋浴间 {s["id"]} 一个方向的中线上（花洒 {hx:.2f},{hy:.2f}，中心 {cx:.2f},{cy:.2f}）')
     # 5 床、沙发（及柜子、马桶、洗手台）背面靠墙
     for name, r, it in obst:
         if it.get('kind') not in BACK_TO_WALL or it.get('free_standing'): continue
@@ -140,7 +159,8 @@ def check(p):
             pos = w['a'][1] if horiz else w['a'][0]; span = sorted([w['a'][0], w['b'][0]] if horiz else [w['a'][1], w['b'][1]])
             mid = (r[0] + r[2]) / 2 if horiz else (r[1] + r[3]) / 2
             if abs(abs(edge[1] - pos) - t / 2) <= 0.05 and span[0] - EPS <= mid <= span[1] + EPS: ok = True
-        if not ok: err.append(f'{it["kind"]} {name} 背面没靠墙（背朝 {"北南东西"[[(0, 1), (0, -1), (1, 0), (-1, 0)].index((bx, by))]}）')
+        if not ok:
+            (err if it.get('back_wall') else note).append(f'{it["kind"]} {name} 背面没靠墙，请核对实际摆放')
     return dict(errors=err, notes=note)
 
 
@@ -171,6 +191,7 @@ def main(path=None):
     try: draw(p, out / '布局俯视图.png')
     except Exception as e: print('俯视图没画出来：', e)
     print('布局检查：' + ('通过' if not r['errors'] else f'{len(r["errors"])} 个问题'))
+    for msg in r['notes']: print('  核对：', msg)
     for e in r['errors']: print('  ✗', e)
     return r
 

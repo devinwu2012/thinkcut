@@ -15,6 +15,12 @@ TITLE_XHS = 20          # 小红书标题最多 20 字
 LIMITS = {'小红书': TITLE_XHS, '抖音': 30, '视频号': 30}
 PT_RULES = 'projects/skills/thinkcut-upload/references/各平台标题.md'
 NUM = re.compile(r'\d+(?:\.\d+)?')
+BANNED = ('真相', '秘密', '底层逻辑', '干货', '点击型', '留存型', '钩子', '背书')     # 标题里不用的空词和内部说法（各平台标题.md）
+
+
+def title_problems(text):
+    hit = [w for w in BANNED if w in str(text or '')]
+    return ['标题里有空词或内部说法：' + '、'.join(hit)] if hit else []
 
 
 def spoken_text(d, meta):
@@ -53,23 +59,23 @@ def draft(d, meta):
     doc_title = doc['标题']
     # 2026-11-21 用户定：“写封面、写标题的时候，咱们在MD文档里都有了，让他去那里找去”——文案里有的直接用，不出备选；没有的才写
     out = {'说明': ('项目文案里已经有的（标题、简介、标签、小红书标题）直接用，不出备选、不建文档；文案里没有的才照“写法要求”写一版（不出多个备选），'
-                  '不等用户过目（2026-11-22 用户定“先做出来再改”），直接写成 JSON（title、description、tags，可带 bilibili_category；文案里没有各平台标题时才可带 platform_titles.小红书），用 copy-apply 回写项目.json，同时把新写的补进项目文案；用户在审片台“上传文案”栏直接改。'
-                  '文案里连标题都没有时，才按老办法出两组标题备选：AI 先选一个写进去，其余发到审片台卡片上让用户想换再换。'),
+                  '不等用户过目（2026-11-22 用户定“先做出来再改”），直接写成 JSON（title、description、tags，可带 bilibili_category；文案里没有各平台标题时才可带 platform_titles.小红书），用 copy-apply 回写项目.json，同时把新写的补进项目文案；写好在对话里列给用户看，用户说改哪里再改。'
+                  '文案里连标题都没有时，才按老办法出两组标题备选：AI 先选一个写进去，其余在对话里列给用户，想换再换。'),
            '写法要求': {'标题': ('文案里有标题：直接用，不出备选（2026-11-21）。文案里没有标题时才出两组：常规方向、筛客/高净值方向（预算充足、改善型、在意品质的人），'
-                              '每个备选注明筛的是谁；AI 先选一个最合适的写进去，其余发到审片台“上传文案”栏的卡片上，用户想换再换（2026-11-22）'),
+                              '每个备选注明筛的是谁；AI 先选一个最合适的写进去，其余在对话里列给用户，想换再换（2026-11-22）'),
                     '简介': '写给平台搜索看的关键词版：问题词＋方案词＋产品词串成通顺的句子；数字和价格只用口播原话（见“口播里的数字”）',
                     '标签': f'{TAGS[0]}–{TAGS[1]} 个（抖音、B 站最多 10 个），不带 #，按重要度排',
                     '小红书标题': f'文案里有「小红书标题」就用；没有且主标题超过 {TITLE_XHS} 字时按原标题缩一版 {TITLE_XHS} 字以内的直接写进去（不等过目，2026-11-22），JSON 里放 platform_titles.小红书。'
-                                  f'文案里有「## {script_doc.PT_SECTION}」时不写这个：小红书标题由用户在发布栏选（没选用第一个）',
+                                  f'文案里有「## {script_doc.PT_SECTION}」时不写这个：小红书标题由用户在对话里选（没选用第一个；选了用 title-pick --user-ok 带原话记）',
                     '各平台简介': '某个平台的简介要和通用简介不同时（比如小红书写长一点），定稿 JSON 里放 platform_descriptions: {\"小红书\": \"…\"}，平台名用 抖音、快手、小红书、视频号、哔哩哔哩、Youtube；没写的平台用通用简介；数字照样只用口播原话',
                     '各平台标题': (f'按 {PT_RULES} 写进项目文案「## {script_doc.PT_SECTION}」：小红书／B 站标题 3 个（≤{TITLE_XHS} 字），抖音／视频号文案 1～2 个（≤30 字），'
-                                  '抖音主页封面两行；小红书／B 站／视频号共用的封面文字写「## 封面文字」。每条“1. 文字（N字）— 理由”。默认各平台用第一个，用户在发布栏点选、改字'),
+                                  '抖音主页封面两行；小红书／B 站／视频号共用的封面文字写「## 封面文字」。每条“1. 文字（N字）— 理由”。默认各平台用第一个，用户在对话里选、改字（title-pick --user-ok 带原话记）'),
                     '没改的部分': '用户在文档里没改的，按文档推荐或已确定的来'},
            '封面文字': cover_text(d, meta),
            '现有字段': {k: meta.get(k) for k in ('title', 'description', 'tags', 'bilibili_category')},
            '文案里的标题': doc_title or '（项目文案里没有标题）',
-           '文案里的简介': doc['简介'] or '（没写：写一版直接 copy-apply，用户在审片台“上传文案”栏改）',
-           '文案里的标签': doc['标签'] or '（没写：写一版直接 copy-apply，用户在审片台“上传文案”栏改）',
+           '文案里的简介': doc['简介'] or '（没写：写一版直接 copy-apply，汇报时给用户看，用户说改就改）',
+           '文案里的标签': doc['标签'] or '（没写：写一版直接 copy-apply，汇报时给用户看，用户说改就改）',
            '文案里的小红书标题': doc['小红书标题'] or '（没写）',
            '文案里的各平台标题': script_doc.platform_titles(script_path(d).read_text(encoding='utf-8')) if script_path(d).is_file() else None,
            '口播里的数字': sorted(set(NUM.findall(text)), key=float),
@@ -93,6 +99,7 @@ def check(fields, spoken, xhs_target=True, has_pt=False):
     if xhs_target and len(str(fields.get('title', ''))) > TITLE_XHS and not xhs and not has_pt:
         errors.append(f'标题 {len(fields["title"])} 字，小红书最多 {TITLE_XHS} 字：在 platform_titles 里给小红书单独写一个（发小红书时才需要）')
     if xhs and len(xhs) > TITLE_XHS: errors.append(f'小红书标题 {len(xhs)} 字，最多 {TITLE_XHS} 字')
+    for t in [fields.get('title')] + list((fields.get('platform_titles') or {}).values()): errors += title_problems(t)
     extra = [n for n in NUM.findall(str(fields.get('description', ''))) if n not in said]
     if extra: errors.append('简介里这些数字口播没说过：' + '、'.join(dict.fromkeys(extra)) + '（数字和价格只用口播原话）')
     # 2026-11-21：各平台单独的简介（platform_descriptions）；平台名要用蚁小二的叫法，数字照样只用口播原话
@@ -113,7 +120,7 @@ def apply(d, meta, file):
     xhs_target = not targets or any(t.get('platform') == '小红书' and t.get('enabled') for t in targets)   # 还没生成账号时按要发算
     pt = doc_titles(d)
     click = script_doc.has_click(pt)
-    if click and (fields.get('platform_titles') or {}).get('小红书'):          # 有各平台标题时小红书标题由发布栏选，不再写单独的（免得盖掉用户选的、又被当成选定）
+    if click and (fields.get('platform_titles') or {}).get('小红书'):          # 有各平台标题时小红书标题由用户选，不再写单独的（免得盖掉用户选的、又被当成选定）
         fields = {**fields, 'platform_titles': {k: v for k, v in fields['platform_titles'].items() if k != '小红书'}}
     errors = check(fields, spoken_text(d, meta), xhs_target, click)
     # 文案里写定的不许换（2026-11-21 用户：MD 里有了就用 MD 里的）：标题、简介、标签、小红书标题和文案不一样就拦
@@ -163,19 +170,23 @@ def with_titles(d, meta):
     return {**meta, 'platform_extra': extra}, res
 
 
-def pick_title(d, meta, platform, title):
-    """发布栏点选或改某个平台的标题：写进 项目.json 的 platform_extra.<平台>.title；空字＝不单独定（回到默认第一个或主标题）。
-    超过平台字数照样存（发布栏标红），上传预检会拦。返回这个平台现在用的标题和提醒。"""
+def pick_title(d, meta, platform, title, user_said=None):
+    """用户在对话里选定或改了某个平台的标题：写进 项目.json 的 platform_extra.<平台>.title；空字＝不单独定（回到默认第一个或主标题）。
+    user_said：用户在对话里说的原话（必须有，逐字记进 title_user_said；2026-12-03 起各平台用哪个标题只认用户定的，2026-12-06 起认对话里的原话）。
+    超过平台字数照样存（返回里有提醒），上传预检会拦。返回这个平台现在用的标题和提醒。"""
     from project import platforms_of
     if platform not in set(THINKCUT_PLATFORMS) | set(platforms_of(d)): raise RuntimeError(f'平台名“{platform}”不对，只能用：' + '、'.join(THINKCUT_PLATFORMS))
+    said = str(user_said or '').strip()
+    if not said: raise RuntimeError('各平台用哪个标题由用户定：在对话里把候选列给用户，用户选了或改了，用 title-pick --user-ok "用户原话" 带原话记（逐字照抄，不是 AI 的转述）')
     title = re.sub(r'\s*\n\s*', '', str(title or '')).strip()
     extra = meta.setdefault('platform_extra', {}).setdefault(platform, {})
-    if title: extra.update(title=title, title_picked=True)     # 带记号：只有发布栏点过、改过的才算“选定”
+    if title: extra.update(title=title, title_picked=True, title_user_said=said)     # 带记号：只有用户定过的才算“选定”
     else:
-        extra.pop('title', None); extra.pop('title_picked', None)
+        extra.pop('title', None); extra.pop('title_picked', None); extra.pop('title_user_said', None)
         if not extra: meta['platform_extra'].pop(platform)
     write_json(d / '项目.json', meta)
     r = resolve_titles(d, meta, [platform])[platform]
     lim = LIMITS.get(platform)
     if lim and len(r['text']) > lim: r['warn'] = f'{platform}标题 {len(r["text"])} 字，最多 {lim} 字：上传前会被拦下'
+    if title_problems(r['text']): r['warn'] = (r.get('warn', '') + '；' if r.get('warn') else '') + title_problems(r['text'])[0] + '：存草稿前会被拦下'
     return {'platform': platform, **r}

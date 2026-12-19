@@ -19,13 +19,6 @@ def tokens(text, step=0.3, start=1.0, gaps=()):
     return out
 
 
-def settle(job):
-    """替身：用户在审片台点了审核线“这一栏定了”。2026-11-22 用户定“先做出来再改”以后，整片导出只认这条页面确认，不再认 --user-ok 转述的原话；
-    真页面走 /api/settle（只收带口令的页面请求），这里直接记同一条记录。"""
-    from thinkcut import board
-    board._mark_settled(job, '审核线')
-
-
 TEXT = '开头说一句钢丝刷很重要然后再说一遍钢丝刷最后说光纤设备和网线设备结束'
 TOK = tokens(TEXT)
 T = {c: i for i, c in enumerate(TEXT)}
@@ -194,6 +187,34 @@ class JobBase(unittest.TestCase):
         self.job = Job(self.d)
 
 
+class SubtitleStyleTests(JobBase):
+    """字幕新样式（12-01：思源宋体＋Lora、导航条同款黑 45% 底、画面 75% 高度、字在框里居中）做成默认，写在配置档 剪辑.字幕*。"""
+    def draw(self, **cfg):
+        from thinkcut import subs
+        self.job.cfg.update({'subtitle_cjk': None, 'subtitle_lat': None, 'subtitle_bg': None, 'subtitle_cy': None, **cfg})
+        P = subs.Painter(self.job); size, font, lines = P.layout('换成 HomeKit 苹果家庭')
+        return P, font, P.draw(lines, size, font, [[]])
+
+    def test_config_style_box_position_and_centering(self):
+        from thinkcut.common import THINKCUT_DIR
+        fd = THINKCUT_DIR / '素材库' / '字体'
+        if not (fd / 'NotoSerifSC.ttf').is_file() or not (fd / 'Lora.ttf').is_file(): self.skipTest('素材库/字体 里没有 NotoSerifSC.ttf、Lora.ttf')
+        P, font, im = self.draw(subtitle_cjk='素材库/字体/NotoSerifSC.ttf:600', subtitle_lat='素材库/字体/Lora.ttf:600', subtitle_bg=[0, 0, 0, 115], subtitle_cy=0.75)
+        self.assertEqual(P.cy, 2160); self.assertIsNot(font.l, font.c)                      # 2880 高的 75%；英文数字另一套字体
+        a = im.getchannel('A'); box = a.point(lambda v: 255 if v == 115 else 0).getbbox()  # 只有底框是 115 透明度
+        self.assertIsNotNone(box); self.assertLessEqual(abs((box[1] + box[3]) / 2 - 2160), 2)
+        txt = im.convert('RGB').point(lambda v: 255 if v > 200 else 0).getbbox()            # 白字
+        self.assertLessEqual(abs((txt[1] + txt[3]) / 2 - (box[1] + box[3]) / 2), 12)       # 字在框里上下居中
+
+    def test_no_config_keeps_old_style_and_missing_font_falls_back(self):
+        P, font, im = self.draw()
+        self.assertEqual((P.cy, P.bg), (2604, (0, 0, 0, 150))); self.assertIs(font.l, font.c)   # 没配：冬青黑体、黑 150、formats 的高度
+        from unittest import mock
+        with mock.patch('thinkcut.subs.say') as s:
+            P, font, im = self.draw(subtitle_cjk='素材库/字体/没有这个字体.ttf:600')
+        self.assertIn('找不到', s.call_args[0][0]); self.assertIsNone(P.cjk[0])
+
+
 class JobTests(JobBase):
     def test_rerun_beats_keeps_sfx(self):
         wj(self.d / '分镜.json', {'anchors': {}, 'shots': [], 'sfx': [{'t': 5.0, 'file': 'a.mp3', 'gain_db': None, 'role': ''}]})
@@ -287,10 +308,10 @@ class JobTests(JobBase):
         self.assertEqual(len(list((out / '历史').iterdir())), 3)                                       # 历史里已有同名就加时间，不覆盖
 
     def test_export_refuses_preview_size(self):
+        self.job.cfg['review_timeline'] = 'v1_审核'; self.job.save()          # 有审核线：走登记表那道检查（没有审核线会去连达芬奇复制主线，2026-12-04）
         wj(self.d / '分镜.json', {'shots': [{'id': 'A10', 'kind': 'B', 'a': 1, 'b': 2}]})
         wj(self.d / '合成' / '渲染尺寸.json', {'items': [{'name': 'Blender_通风', 'shot': 'A10', 'file': '/x.mov', 'scale': 50}]})
-        with self.assertRaisesRegex(SystemExit, '“定稿”'): resolve.export(self.job, user_ok='用户说 OK')      # 2026-11-22 规矩变了：转述的原话不算，先被最终闸拦
-        settle(self.job)                                                                                     # 用户在审片台定了：预览分辨率照旧拦
+        with self.assertRaisesRegex(SystemExit, '--user-ok'): resolve.export(self.job)                     # 2026-12-06：整片导出要带用户在对话里说的原话，先被最终闸拦
         with self.assertRaisesRegex(SystemExit, '预览分辨率'): resolve.export(self.job, user_ok='用户说 OK')
 
     @unittest.skipUnless(shutil.which('ffmpeg'), '需要 ffmpeg')
@@ -576,7 +597,15 @@ class ResolveGuardTests(JobBase):
             with self.assertRaisesRegex(SystemExit, '是主线'): resolve.export(self.job, name='v1', **kw)
 
     def test_trial_export_does_not_balance(self):
-        self.fake(); calls = []
+        from unittest.mock import Mock
+        tl = self.fake().tls[1]; calls = []
+        tl.GetTrackCount = lambda kind: 1
+        tl.GetTrackName = lambda kind, j: resolve.NAMES['subs']
+        tl.GetIsTrackEnabled = lambda kind, j: True
+        it = Mock()
+        it.GetMediaPoolItem().GetClipProperty.return_value = str(self.d / '合成/字幕/字幕整轨.mov')
+        it.GetStart.return_value = 108000; it.GetEnd.return_value = 108030; it.GetLeftOffset.return_value = 0
+        tl.GetItemListInTrack = lambda kind, j: [it]
         class Reached(Exception): pass
         def stop(*a, **k): raise Reached()
         for k, v in (('balance_audio', lambda job, r, pm, tl, force=False: calls.append(force)), ('export_target', stop)):
@@ -587,7 +616,6 @@ class ResolveGuardTests(JobBase):
         self.assertEqual(calls, [])                                                # 试导：不平衡（以前会平衡整条审核线并重写音效表/音量表）
         self.assertEqual({f: (self.d / '合成' / f).read_bytes() for f in before}, before); self.assertFalse((self.d / '合成' / '音量.json').exists())
         self.job.cfg['免修音'] = '（测试：这里只验整片导出会平衡；没修音会被拦见 test_tools_1121 PolishGateTests）'      # 2026-11-22 新4 起整片导出要先修音
-        settle(self.job)                                                           # 2026-11-22 起整片导出要用户在审片台点过审核线“这一栏定了”
         with self.assertRaises(Reached): resolve.export(self.job, name='旧审核线', user_ok='可以了')
         self.assertEqual(calls, [False])                                           # 整片导出照旧先平衡
 

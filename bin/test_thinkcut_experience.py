@@ -63,6 +63,15 @@ class FileTests(Base):
         self.assertIn('[字幕] 字幕一行不超过 16 个字（E001）', n); self.assertNotIn('停用的这条', n)
         self.assertIn('规矩.md', n); self.assertIn('冲突时以这些经验为准', n)
 
+    def test_old_art_direction_is_optional(self):
+        X.add(IP, '引线只用竖线', '动画', src='导入：旧经验导入')
+        X.add(IP, '本片保留绿色陶瓷', '动画', src='用户指定')
+        before = X.path(IP).read_bytes()
+        msg = X.note(IP)
+        self.assertIn('旧例，仅画法可选，事实与安全照查', msg)
+        self.assertIn('[动画] 本片保留绿色陶瓷', msg)
+        self.assertEqual(X.path(IP).read_bytes(), before)
+
     def test_rules_command_prints_experience(self):
         X.add(IP, '片头不放 logo', '动画')
         r = subprocess.run([sys.executable, '-B', str(ROOT / 'bin' / 'thinkcut_config.py'), 'rules', '--ip', IP], capture_output=True, text=True, env=dict(os.environ))
@@ -105,13 +114,17 @@ class ReviewTests(Base):
         for bad in ({'items': [{'kind': '别的', 'text': 'x'}]}, {'items': [{'kind': '偏好', 'cat': '乱写', 'text': 'x'}]}, {'items': 'x'},
                     {'checks': [{'eid': 'E404', 'result': '生效'}]}):
             with self.assertRaises(ValueError): X.review_write(pd, bad)
-        r = X.decide(pd, 'C1', 'adopt'); self.assertIn('记进了我的经验', r['msg'])
+        for empty in (None, '', ' '):
+            with self.assertRaisesRegex(ValueError, '--user-ok'): X.decide(pd, 'C1', 'adopt', user_said=empty)   # 没带用户原话不记（2026-12-06）
+        self.assertEqual(X.cand_load(pd)['items'][0]['state'], '待定')
+        r = X.decide(pd, 'C1', 'adopt', user_said='气口这条记下来'); self.assertIn('记进了我的经验', r['msg'])
+        self.assertEqual(X.cand_load(pd)['items'][0]['user_said'], '气口这条记下来')
         e = X.load(IP)[0]; self.assertEqual((e['text'], e['cat'], e['src'].split('（')[0]), ('气口超过 0.3 秒一律剪掉', '口播节奏', '261130 测试项目甲'))
-        X.decide(pd, 'C3', 'adopt', text='封面标题不超过 6 个字', cat='封面')       # 改一下再采纳
+        X.decide(pd, 'C3', 'adopt', text='封面标题不超过 6 个字', cat='封面', user_said='用户：就这么定')       # 改一下再采纳
         self.assertEqual(X.load(IP)[1]['text'], '封面标题不超过 6 个字')
-        with self.assertRaises(ValueError): X.decide(pd, 'C1', 'drop')            # 定过的不能再定
-        X.decide(pd, 'C3', 'undo'); self.assertEqual(X.load(IP)[1]['state'], '已删'); self.assertEqual(X.cand_load(pd)['items'][2]['state'], '待定')
-        X.decide(pd, 'C3', 'drop')
+        with self.assertRaises(ValueError): X.decide(pd, 'C1', 'drop', user_said='用户：就这么定')            # 定过的不能再定
+        X.decide(pd, 'C3', 'undo', user_said='用户：就这么定'); self.assertEqual(X.load(IP)[1]['state'], '已删'); self.assertEqual(X.cand_load(pd)['items'][2]['state'], '待定')
+        X.decide(pd, 'C3', 'drop', user_said='用户：就这么定')
         # 再复盘一次：定过的不动，待定的整批换掉，已采纳进经验的同一句跳过
         self.assertEqual(X.review_write(pd, {'items': [{'kind': '偏好', 'cat': '字幕', 'text': '气口超过0.3秒一律剪掉'}, {'kind': '偏好', 'cat': '字幕', 'text': '新的一条'}]}), (1, 0))
         st = {x['id']: (x['state'], x['text']) for x in X.cand_load(pd)['items']}
@@ -121,7 +134,7 @@ class ReviewTests(Base):
     def test_program_issue_author_and_public(self):
         pd = project(self.t); X.review_write(pd, self.items())
         prog = self.t / '作者程序'; (prog / 'internal' / '经验').mkdir(parents=True)
-        r = X.decide(pd, 'C2', 'adopt', program=prog); self.assertIn('架构审查', r['msg'])
+        r = X.decide(pd, 'C2', 'adopt', program=prog, user_said='用户：就这么定'); self.assertIn('架构审查', r['msg'])
         got = list((prog / 'internal' / '经验' / '待审').glob('*_反馈单_*.md')); self.assertEqual(len(got), 1)
         self.assertTrue(got[0].read_text(encoding='utf-8').startswith('# 反馈单'))
         self.assertTrue((pd / '02_制作' / '反馈单' / got[0].name).is_file(), '项目里也留一份')
@@ -130,7 +143,7 @@ class ReviewTests(Base):
         # 公开版（没有 internal/）：写去隐私的草稿，不交、不发
         pd2 = project(self.t, '261201 测试项目乙'); X.review_write(pd2, self.items())
         pub = self.t / '公开版程序'; pub.mkdir()
-        r = X.decide(pd2, 'C2', 'adopt', program=pub); self.assertIn('反馈给作者', r['msg'])
+        r = X.decide(pd2, 'C2', 'adopt', program=pub, user_said='用户：就这么定'); self.assertIn('反馈给作者', r['msg'])
         text = (pd2 / X.DRAFT).read_text(encoding='utf-8')
         for bad in ('测试项目', '261130', '/Users', 'a@b.com', '测试IP'): self.assertNotIn(bad, text)
         self.assertIn('deliver 卡住时没给命令', text); self.assertIn('不会自动发送', text)
@@ -148,6 +161,10 @@ class ReviewTests(Base):
         env = dict(os.environ)
         r = subprocess.run([sys.executable, '-B', str(ROOT / 'bin' / 'thinkcut_experience.py'), 'review-write', str(pd), str(f)], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('经验候选 3 条', r.stdout)
+        r = subprocess.run([sys.executable, '-B', str(ROOT / 'bin' / 'thinkcut_experience.py'), 'review-decide', str(pd), 'C1', 'adopt'], capture_output=True, text=True, env=env)
+        self.assertNotEqual(r.returncode, 0); self.assertIn('--user-ok', r.stdout + r.stderr)
+        r = subprocess.run([sys.executable, '-B', str(ROOT / 'bin' / 'thinkcut_experience.py'), 'review-decide', str(pd), 'C1', 'adopt', '--user-ok', '这条要'], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(X.cand_load(pd)['items'][0]['user_said'], '这条要')
         r = subprocess.run([sys.executable, '-B', str(ROOT / 'bin' / 'thinkcut_experience.py'), 'list', '--project', str(pd)], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('IP：测试IP', r.stdout)
 

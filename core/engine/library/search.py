@@ -302,7 +302,7 @@ def suggest(index_dir, lines, *, exclude_projects=(), per=3, categories=None):
 
 
 def brief(item):
-    """推荐里每条候选的精简版：AI 和审片台都看这几个字段就够。"""
+    """推荐里每条候选的精简版：AI 看这几个字段就够。"""
     used = item['用在哪'][:2]
     row = {'类别': item['类别'] + ('·'+item['动画类型'] if item.get('动画类型') else ''), '项目': item['项目'], '路径': item['路径'],
            '描述': item['描述'], '理由': item['匹配理由'], '得分': item['得分'],

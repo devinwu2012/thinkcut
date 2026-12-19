@@ -1001,7 +1001,7 @@ def _scanned_ts(cache):
     return max(ts, float(cache.get('failed_ts') or 0))
 
 
-_META = {}      # 项目缓存的几个字段，按文件改动时间记住：审片台进程里反复 refresh 不用每次读整份缓存
+_META = {}      # 项目缓存的几个字段，按文件改动时间记住：同一个进程里反复 refresh 不用每次读整份缓存
 
 
 def _cache_meta(path):
@@ -1080,7 +1080,7 @@ def refresh(*, root=VIDEOS_ROOT, index_dir=INDEX_DIR, exclude=(), log=print, bui
         result['skipped'] = f'找不到放片子的文件夹（{root}），素材库没更新'
         return result
     if not (Path(index_dir)/'素材库.sqlite').exists():
-        if not build_missing:      # 还没建过库：第一次全量建要一两分钟，只在明确要建时做（build、审片台素材库面板）
+        if not build_missing:      # 还没建过库：第一次全量建要一两分钟，只在明确要建时做（build）
             result['skipped'] = '还没建素材库（python3 bin/library.py build）'
             return result
         try:

@@ -183,8 +183,8 @@ def run(job: Job):
         say('下一步：' + (f'{nxt[0]} → {nxt[1]}' if nxt else '都做完了'))
     from .check import unseen_samples       # 用户没看过样张的镜头（授权免看、或确认原话写着没看）：交片时发给用户补看；导出前没补看会被拦（2026-11-21 新21）
     for proj, shot, files, why in unseen_samples(job):
-        say(f"提醒：{proj} {shot} 的样张用户还没看过（{why}）：交片时把样张发给用户补看（{'、'.join(files)}）；把样张发到审片台“动画”栏，用户点了“可以”就算补看（对话里说的不算，2026-11-22 新1）。"
-            "不单独拦导出（2026-11-22 用户定“先做出来再改”）：用户在审片台点了审核线“定稿”就算整片看过")
+        say(f"提醒：{proj} {shot} 的样张用户还没看过（{why}）：交片时把样张发给用户补看（{'、'.join(files)}）；用户在对话里针对这几个镜头说可以，用 anim-confirm --words “原话” 记下就算补看。"
+            "不单独拦导出（2026-11-22 用户定“先做出来再改”）：用户看完审核线、带原话 export --user-ok 就算整片看过")
     bf = f('合成', '审核线建线中.json')          # review 被硬杀留下的（2026-11-22 新2：半成品被当成建好，还删了上一版）
     if bf.exists():
         try: nm = rj(bf).get('名称')

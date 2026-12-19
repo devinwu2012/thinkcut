@@ -1,11 +1,12 @@
 # 本视频项目的协作约定
 
-先读 `$AI/projects/AGENTS.md`。片子只用 thinkcut- 开头的技能：thinkcut-project（建项目、整理素材、存档）、thinkcut-edit（剪辑全流程）、thinkcut-cover（封面）、thinkcut-upload（上传蚁小二草稿）、thinkcut-feedback（反馈）。
+先读 `$AI/projects/AGENTS.md`，再读这个 IP 的规矩（`python3 $AI/bin/thinkcut_config.py rules --project .`）。片子只用 thinkcut- 开头的技能：thinkcut-project（建项目、整理素材、存档）、thinkcut-edit（剪辑全流程）、thinkcut-cover（封面）、thinkcut-upload（上传蚁小二草稿）、thinkcut-feedback（反馈）。
 
 - 本文件夹名称与项目.json 的 name 完全一致。标题、封面文字、简介、标签、素材路径和目标账号都直接填写在项目.json，不使用飞书文档。
 - 开始操作前读取项目.json；素材和目标账号未确认时不上传。
 - 新剪辑产物放02_制作下；a-roll内部的审核、交付结构保持原样。thinkcut-edit的片子DIR放02_制作/自动剪辑，不再另建散落工作目录。
 - 原始素材按A roll、B roll、音乐分类，用“内容_用途_序号”命名；先看画面、听音频或核对既有转写，不凭原文件名猜内容。01_原始素材/素材清单.json记录原名、新路径、内容、用途和摘要，素材目录.md供人查找。旧引用须核对后再改名，归档媒体与旧交付包不批量重命名。
+- 最终文案：定稿（标题、封面文字、口播正文，有简介标签也写上；不带时间戳）存 03_成片/<项目名>.md（文件名和本项目文件夹名一样，2026-11-22 用户定和成片放一起），每条片子一份；存档和封存时会检查，缺了会拦。文案里用「## 标题」「## 封面文字」「## 口播正文」三个小标题分开，各阶段用 project.py script DIR --part 标题|封面|口播 按用途取。
 - 确认后的成片、三种封面和SRT放03_成片；不覆盖用户手调，不重新生成既有字幕。
 - 最终视频文件名为YYMMDD_项目名加原扩展名，例如261018_项目名.mov，按UTC+8导出完成日期命名。封存交付包沿用此名；复制或上传时不更新时间。
 - 定稿收尾：project.py register-final 登记成片、字幕、工程和最终时间线 → archive 存档 → archive-stills 出对比图人看确认 → seal 封存；上传读取封存交付包（thinkcut-upload）。

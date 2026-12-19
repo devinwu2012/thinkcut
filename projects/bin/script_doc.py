@@ -189,14 +189,14 @@ def platform_titles(text):
 
 
 def has_click(pt):
-    """文案里有各平台标题、而且小红书／B 站这一组有候选：这时小红书标题由发布栏选（没选用第一个），copy-apply 不再要求、也不再写单独的小红书标题。
-    审片台改简介标签（board.set_upload）和 copy-apply 都用这一个判断。"""
+    """文案里有各平台标题、而且小红书／B 站这一组有候选：这时小红书标题由用户选（没选用第一个），copy-apply 不再要求、也不再写单独的小红书标题。
+    copy-apply 用这一个判断。"""
     return bool(pt and pt.get('点击'))
 
 
 def resolve_titles(pt, meta, platforms):
-    """每个平台这次上传用哪个标题：{平台: {'text', 'source', 'pick'}}（上传和审片台发布栏共用这一份规则）。
-    source：选定（发布栏点的或改的：项目.json 的 platform_extra.<平台>.title，带 title_picked 记号）／默认第一个（文案里有这组候选、还没点过）／
+    """每个平台这次上传用哪个标题：{平台: {'text', 'source', 'pick'}}（上传和 title-pick 共用这一份规则）。
+    source：选定（用户在对话里选的或改的，title-pick 记的：项目.json 的 platform_extra.<平台>.title，带 title_picked 记号）／默认第一个（文案里有这组候选、还没点过）／
     主标题（老项目没有这一节、或这个平台不在两组里，如快手、YouTube）。pick：和这组第几个候选一样（从 0 数），改过字对不上是 None。
     没带记号的 platform_extra.<平台>.title（以前 copy-apply 自动缩的小红书标题）：这组有候选时不算数（用第一个）；没有候选时照旧上传它，source 记 单独写的。"""
     pt = pt or {}; extra = meta.get('platform_extra') or {}; out = {}
@@ -239,7 +239,7 @@ def _fmt(name, value):
 
 
 def section_body(path, name):
-    """「## name」小节里原样的文字（审片台给人改口播正文用，带 ### 小标题和 > 备注）；没有这个小节返回 None。"""
+    """「## name」小节里原样的文字（改口播正文用，带 ### 小标题和 > 备注）；没有这个小节返回 None。"""
     lines = Path(path).read_text(encoding='utf-8').split('\n'); span = _span(lines, name)
     return None if span is None else '\n'.join(lines[span[0] + 1:span[1]]).strip('\n')
 
@@ -257,7 +257,7 @@ def _span(lines, name):
 
 
 def set_section(path, name, value):
-    """审片台改字（2026-11-22）：只换「## name」这一节标题下面的字，文案其余部分一字不动；写完再读一遍核对，对不上就恢复原文件并报错。
+    """改一节的字（2026-11-22）：只换「## name」这一节标题下面的字，文案其余部分一字不动；写完再读一遍核对，对不上就恢复原文件并报错。
     没有这一节时：整份没有 ## 小标题（老的纯口播文案）不改，要先整理成标准写法；这一类写在别的小节里（老写法 标题：xxx）也不改；
     都没有才新加一节，放在「## 口播正文」前面（没有它就放最后）。name 是 标题／封面文字／口播正文／简介／标签／小红书标题。返回写进去的字。"""
     if name not in PARTS + EXTRA: raise ValueError(f'不认识的小节：{name}')

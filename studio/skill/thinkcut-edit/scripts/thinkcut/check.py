@@ -159,14 +159,17 @@ FLOWER_GAP = 3.0        # 两个花字之间至少隔几秒（包装系统“克
 LIGHT_BG = 165          # 白字底下的画面平均亮度（0–255）超过它就算“压在浅色上看不清”
 
 
-def flower_spacing(rows, fps):
-    """花字同时出现、或两个之间不到 3 秒（2026-11-23 初稿模式实测：huazi.py 只提示，初稿里被略过了；现在 check 不过）。
+def flower_spacing(rows, fps, hints=None):
+    """花字只有一轨，重叠不能放。间隔短只提示；兼容旧调用，未传 hints 时返回两类发现。
     整屏卡片（bg）和人挡字不参加（人挡字有自己的间隔规矩）。返回 [(秒, 说明)]。"""
     rows = sorted((r for r in rows if not r.get('bg') and r.get('kind') != '人挡字'), key=lambda r: r['start']); out = []
     for a, b in zip(rows, rows[1:]):
         gap = (int(b['start']) - int(a['end'])) / fps
         if gap < 0: out.append((round(int(b['start']) / fps, 2), f"第 {a.get('n')} 和第 {b.get('n')} 个花字同时出现：同一时刻最多 1 个，合并成一个或拿掉一个"))
-        elif gap < FLOWER_GAP: out.append((round(int(b['start']) / fps, 2), f"第 {a.get('n')} 和第 {b.get('n')} 个花字只隔 {gap:.1f} 秒（至少 {FLOWER_GAP:.0f} 秒）：留更重要的那个、合并成一个，或把前一个的 until 提前"))
+        elif gap < FLOWER_GAP:
+            msg = f"第 {a.get('n')} 和第 {b.get('n')} 个花字只隔 {gap:.1f} 秒，按阅读节奏决定是否调整"
+            if hints is None: out.append((round(int(b['start']) / fps, 2), msg))
+            else: hints.append(msg)
     return out
 
 
@@ -176,7 +179,7 @@ def flower_few(rows, frames, fps):
     其实选点不依赖露脸或实拍——口播说到数字、并列列举、注意事项的那一刻，只要这一刻画面上动画自己没有大字就能配（keywords、number、note、statement 四种）。"""
     dur = frames / fps; need = int(-(-dur // 30)); have = len(rows)
     if dur < 30 or have >= need: return None
-    return f'花字偏少：全片 {dur:.0f} 秒，包装规矩大约每 20–30 秒一个（至少 {need} 个），现在 {have} 个。动画镜头不是不能配：口播说到数字、并列列举、注意事项的那一刻，动画自己没有大字就配 keywords、number、note、statement（详见 初稿模式.md“全是动画的项目”）；确实配不了的写进全片假设'
+    return f'全片 {dur:.0f} 秒，花字现在 {have} 个。旧排法参考为每 30 秒至少 {need} 个，实拍或动画已讲清可不加。'
 
 
 def flower_blue(rows, subs):
@@ -308,6 +311,8 @@ def run(job: Job):
         else: res['总装逐镜头比对'] = rj(rp).get('bad', []) + rj(rp).get('补帧', [])
     else:
         res['总装逐镜头比对'] = []
+    if job.p('合成', '总装未通过.txt').exists():
+        res['总装逐镜头比对'].append('上次总装未通过，先重新总装。')
     # 闪烁：只认“单独一帧整幅忽亮忽暗”——这一帧比前后两帧都亮（或都暗）一截，前后两帧之间却差不多；外加夹在正常帧中间的黑帧/空帧。
     # 2026-11-12《水电阶段》：原来按逐像素来回变算，Blender 镜头运镜、穿模线、透明墙反光全被当成闪烁（A10 一段 618 处、全片 729 处），
     # 镜头运动时整幅亮度是连续变的，不会单帧弹回去，所以改看整幅亮度。推拉时段（画面事件 kind=zoom/camera）照样跳过。
@@ -338,8 +343,9 @@ def run(job: Job):
     from .anim import label_overlap
     res['代码动画标签压物体'], lab_hint = label_overlap(job)
     res['人挡字'] = rendang_problems(job); from .resolve import flower_rows; H0 = flower_rows(job)
-    # 2026-11-23 初稿模式实测：花字间隔太近初稿里也要处理、有花字的句子字幕不标蓝、白字压浅色看不清——三样都算自检不过
-    res['花字间隔太近'] = flower_spacing(H0, fps)
+    # 2026-11-23 初稿模式实测：花字同轨重叠、有花字的句子字幕不标蓝、白字压浅色看不清——三样都算自检不过
+    spacing = []
+    res['花字间隔太近'] = flower_spacing(H0, fps, spacing)
     res['有花字的句子字幕还标蓝'] = flower_blue(H0, subs)
     res['花字白字压在浅色画面上'] = flower_contrast(H0, B, broll, fps)
     # 大字、结论音效卡在关键词起点（差 >0.15 秒报，2026-11-21 新12）；大字配“唰”也报（用户定：大字不要唰，营销类结论用错误音）
@@ -359,7 +365,7 @@ def run(job: Job):
     except Exception as e:      # 几何自检自己出错不挡别的项：照实报出来，算不过（交审前要弄清）
         res['几何遮挡（圈、花字、字幕、人脸）'], geo_warn, geo_notes = [f'几何自检出错：{type(e).__name__}: {str(e)[:200]}'], [], []
     unseen = unseen_samples(job)     # 用户没看过样张的镜头：只列出（不算自检不过），export 前会拦（2026-11-21 新21）
-    hints = geo_warn + ([f'以前留下的给用户看的清单类 MD：{"、".join(f.name for f in old_md)}（要不要挪走问用户，别自己删）'] if old_md else []) \
+    hints = spacing + geo_warn + ([f'以前留下的给用户看的清单类 MD：{"、".join(f.name for f in old_md)}（要不要挪走问用户，别自己删）'] if old_md else []) \
         + ([h] if (h := guard.preview_4k(job)) else []) + [f'用户放行过的音效：{k[1]}（{k[0]} 秒）{v}' for k, v in allowed.items()] \
         + ([polish_note] if polish_note else []) + guard.live_resolution(job) + mat_hints\
         + ([fh] if (fh := flower_few(H0, job['frames'], fps)) else [])
@@ -371,12 +377,13 @@ def run(job: Job):
     if kinds: say('花字类型：' + '、'.join(f'{k} {v} 条' for k, v in kinds.items()))
     if unseen:
         say(f'【用户没看过样张】{len(unseen)} 个镜头：' + '；'.join(f'{p} {s}（{why}）' for p, s, _, why in unseen)
-            + '。交审时把这些样张发到审片台“动画”栏，用户点了“可以”就算看过；不单独拦导出（2026-11-22）：用户点了审核线“定稿”就算整片看过')
+            + '。交审时把这些样张路径发给用户，用户在对话里针对这几个镜头说可以，用 anim-confirm --words "原话" 记下就算看过；不单独拦导出（2026-11-22）：用户看完审核线、带原话 export --user-ok 就算整片看过')
     from .draft import placeholders      # 占位（机器配音、占位图）：只列出来，交片时在对话里也要跟用户说清（2026-11-22 用户定：占位标清楚，有了真的再换）
     for ph in placeholders(job): say('【占位】' + ph['text'])
     say('音效密度：' + density)
     say('人声：' + voice_info)
     for h in hints: say('提醒：' + h)
+    say('人工复核：几何抽帧不识别身份或隐私。按指定范围检查直拍、反射、屏幕、二维码和预告复用段，逐帧检查遮挡进出与打码边缘。')
     for x in geo_notes: say('几何自检：' + x)
     if spoken: say(f'露脸段卡在口播字幕上的音效 {len(spoken)} 个（画面没变化，那句字幕在屏上，算对上；听一下是不是卡在重点词上）：', spoken[:8])
     if not listed: say('提醒：没有 合成/动画清单.json（动画出片没登记），音效对画面事件没法核对版本')

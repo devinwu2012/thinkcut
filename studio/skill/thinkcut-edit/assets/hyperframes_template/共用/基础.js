@@ -24,22 +24,34 @@
       D.dur.toFixed(3) + " 秒（成片 " + D.a + "–" + D.b + " 秒）：结尾的动作会被截掉，把动作挪进镜头里或改镜头起止");
     tl.set({}, {}, D.dur); return tl;
   };
-  // 标签（2026-11-21 新14，用户：“为什么不直接就一个引线上去，还得拐个弯？明明直接上去更直观，拐个弯更容易重叠”）：
-  //   字放在目标点正上方，引线一条竖线直上直下，不拐弯。D.label(tl, {x, y, text, from, to, up})
-  //   x、y：目标点（设计稿像素，画面区左上角是 0,0）；from、to：这个镜头里第几秒出现、消失（可写 D.at('卡点')，to 不写到镜头结尾）；up：引线长（默认 120）。
-  //   同一画面要标两个东西时，第二个比第一个晚出现（先后出现，不同时弹出来，见 动画风格.md）。
-  //   这个镜头盖了实拍的那几段（出片.py 填进 D.covered，镜头里的秒）标签自动藏起来（新15）。
+  // 可选标注。leader:false 只放文字。track 是镜头内按时间递增的 [秒,x,y]，坐标为设计稿像素。
+  // 默认保持旧样式，盖实拍区间隐藏。
   D.covered = D.covered || [];
   D.label = function (tl, o) {
-    const up = o.up == null ? 120 : o.up, from = o.from || 0, to = o.to == null ? D.dur : o.to;
-    if (!(to - from >= 0.7)) throw new Error("标签「" + o.text + "」出现到消失只有 " + (to - from).toFixed(2) + " 秒：from 要早于 to（标签至少停 2.5 秒，见 动画风格.md）");
+    const up = o.up == null ? 120 : o.up, from = o.from ?? 0, to = o.to == null ? D.dur : o.to;
+    if (![from,to,o.x,o.y,up].every(Number.isFinite) || from < 0 || to <= from || to > D.dur + 1 / D.fps)
+      throw new Error("标签「" + o.text + "」位置或时间越界，from 要早于 to");
+    const fade = Math.min(1, (to - from) / 1.4);
+    const track = o.track || [];
+    track.forEach((p,i) => {
+      if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite) ||
+          p[0] < from || p[0] > to || (i && p[0] <= track[i-1][0]))
+        throw new Error("标注轨迹时间或坐标错误：" + o.text);
+    });
     const mk = (cls) => { const e = document.createElement("div"); e.className = cls; return e; };
     const g = mk("brand-label"), ring = mk("ring"), line = mk("line"), text = mk("text");
     Object.assign(g.style, { left: o.x + "px", top: o.y + "px" }); line.style.height = Math.max(0, up - 13) + "px";
     text.style.bottom = up + 6 + "px"; text.textContent = o.text;
-    g.appendChild(ring); g.appendChild(line); g.appendChild(text); (o.parent || design).appendChild(g);
-    tl.fromTo(g, { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power2.out" }, from);
-    tl.to(g, { opacity: 0, duration: 0.3, ease: "power2.in" }, to - 0.3);
+    if (o.leader !== false) { g.appendChild(ring); g.appendChild(line); }
+    g.appendChild(text); (o.parent || design).appendChild(g);
+    track.forEach(([t,x,y],i) => {
+      const at = i ? track[i-1][0] : from;
+      const pos = { x:x-o.x, y:y-o.y };
+      if (t === at) tl.set(g, pos, t);
+      else tl.to(g, { ...pos, duration:t-at, ease:"none" }, at);
+    });
+    tl.fromTo(g, { opacity: 0 }, { opacity: 1, duration: 0.4 * fade, ease: "power2.out" }, from);
+    tl.to(g, { opacity: 0, duration: 0.3 * fade, ease: "power2.in" }, to - 0.3 * fade);
     D.covered.forEach(([c0, c1]) => {
       if (c1 <= from || c0 >= to) return;
       tl.set(g, { visibility: "hidden" }, Math.max(c0, from));

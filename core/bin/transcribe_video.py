@@ -389,6 +389,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin')); import thinkcut_broker      # noqa: E402
-    thinkcut_broker.hook(__file__)     # 后台 AI：设了代办文件夹才交给代办（2026-11-30 起不设）；对话里不该跑的停下
     main()

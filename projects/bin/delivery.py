@@ -48,7 +48,7 @@ def cover_brief(d, meta):
         'skill': str(AI_ROOT / 'cover/skill/thinkcut-cover/SKILL.md'),
         'line1': lines[0], 'line2': lines[1], **({'line3': lines[2]} if len(lines) == 3 else {}), 'sub': sub,
         'work_directory': str(work), 'delivery_directory': str(d / '03_成片/封面'),
-        'instruction': '按 thinkcut-cover Skill 制作。文字逐字使用上述字段' + ('' if sub else '（没有副标题：init 不给 --sub）') + '；scene/subject 按本期素材确定。3:4 出 3 个方向，AI 先挑一个把 4:3 及 16:9 出齐，发到审片台让用户事后选（2026-11-22 起不等用户先确认 3:4）（横版复用竖版画）。完成后用cover-register登记；不自动生图。'
+        'instruction': '按 thinkcut-cover Skill 制作。文字逐字使用上述字段' + ('' if sub else '（没有副标题：init 不给 --sub）') + '；scene/subject 按本期素材确定。3:4 出 3 个方向，把图片路径发给用户在对话里选；用户选定、说出全部比例后再出 4:3、16:9（横版复用竖版画）。完成后用cover-register登记；不自动生图。'
     }
     write_json(work / '封面任务.json', brief)
     (work / '封面任务.md').write_text(

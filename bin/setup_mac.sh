@@ -30,7 +30,7 @@ if [[ -f "$ROOT/bin/legacy_names.sh" ]]; then
   source "$ROOT/bin/legacy_names.sh"
   for pair in ${THINKCUT_LEGACY_SKILLS:-}; do link "${pair%%=*}" "$ROOT/${pair#*=}"; done
 fi
-# 辅助技能（2026-11-28：后台 AI 也带，见 studio/skill/thinkcut-edit/scripts/thinkcut/aitools.py 的 HELPER_SKILLS）：不在程序里，是你自己装的；
+# 辅助技能（2026-11-28）：不在程序里，是你自己装的；
 # 哪边有就给另一边补个链接，Claude 和 Codex 两边一样。两边都没有只提醒，不算失败（有 HyperFrames 镜头才用得上）。
 for name in hyperframes hyperframes-cli; do
   src=""

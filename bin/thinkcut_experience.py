@@ -8,18 +8,20 @@
     - 来源：990101 某期题目（2026-11-30）
     - 依据：用户原话“气口不干净”
     - 回查：2026-12-02 261202 某某：生效
-状态：启用（AI 每次开工读）／停用（留着不读）／已删（首页“我的经验”里能恢复）。
+状态：启用（AI 每次开工读）／停用（留着不读）／已删（文件里还在，改回启用就恢复）。
 
-收尾复盘（项目里）：审片台点“复盘”→ 后台 AI 读这个项目的 反馈记录.md、对话、各栏意见和改动，写出经验候选
+收尾复盘（项目里）：用户在对话里说复盘 → AI 读这个项目的 反馈记录.md、对话和改动，写出经验候选
 <项目>/02_制作/复盘/经验候选.json（review-write 命令，检查格式），每条分 偏好（只影响自己，采纳后写进 经验.md）和 程序问题（bug、缺功能）；
-用户在审片台逐条点 采纳／改一下再采纳／不要。程序问题采纳后：作者这台（程序文件夹里有 internal/）写成反馈单交进 internal/经验/待审/；
+AI 在对话里把候选逐条念给用户，用户说采纳／改一下再采纳／不要，AI 用 review-decide --user-ok "用户原话" 带原话记（2026-12-06 起，不带原话不记）。程序问题采纳后：作者这台（程序文件夹里有 internal/）写成反馈单交进 internal/经验/待审/；
 别人电脑上（公开版）写一份去掉片名、路径、邮箱的“反馈给作者”草稿放在项目里，发不发用户自己定，程序不自动发任何东西。
-回查：复盘时 AI 顺带标出已采纳的经验这次 生效／又出问题／没用到，审片台读到时写进那条经验的“回查”记录。
+回查：复盘时 AI 顺带标出已采纳的经验这次 生效／又出问题／没用到，review-show 时写进那条经验的“回查”记录。
 
 命令（给 AI 和人用；只用 Python 3.9 标准库）：
   python3 bin/thinkcut_experience.py list [--ip 名字 | --project 项目文件夹] [--all]     看经验（默认只看启用的）
   python3 bin/thinkcut_experience.py review-write <项目文件夹> <候选.json>                 复盘：交经验候选（检查格式，用户定过的不动）
   python3 bin/thinkcut_experience.py review-show <项目文件夹>                              看这个项目的经验候选和用户定了没有
+  python3 bin/thinkcut_experience.py review-decide <项目文件夹> <C编号> adopt|drop|undo --user-ok "用户原话" [--text 改过的规矩] [--cat 类别]
+                                                                                           记用户对一条候选的决定（必须带用户原话）
   python3 bin/thinkcut_experience.py export [--ip 名字] [--out 文件]                       导出（只导启用的，去掉片名、来源、路径、邮箱）
   python3 bin/thinkcut_experience.py import <文件> [--ip 名字]                             导入别人的经验（同一句不重复加）
 """
@@ -84,7 +86,7 @@ def parse(text):
 def render(ip, entries):
     lines = [f'# 我的经验（IP：{ip}）', '',
              '> ThinkCut 读写这份文件：一条一节，标题行“## 编号 类别 · 启用／停用／已删”，下面第一行是规矩（一句能照做的话），再下面是来源、依据、回查。'
-             '可以手改，格式照这个。后台 AI 每次开工读“启用”的条目，和 规矩.md、技能说明冲突时以这里为准。程序更新不碰这份文件。', '']
+             '可以手改，格式照这个。AI 每次开工读“启用”的条目，和 规矩.md、技能说明冲突时以这里为准。程序更新不碰这份文件。', '']
     for e in entries:
         lines += [f"## {e['id']} {e['cat']} · {e['state']}", e['text']]
         if e.get('src'): lines.append(f"- 来源：{e['src']}")
@@ -136,7 +138,7 @@ def add(ip, text, cat='其他', src='', why='', state='启用'):
 
 
 def edit(ip, eid, text=None, cat=None, state=None):
-    """改一条：规矩文字、类别、状态（启用／停用／已删；已删＝首页里能恢复，文件里还在）。"""
+    """改一条：规矩文字、类别、状态（启用／停用／已删；已删＝文件里还在，改回启用就恢复）。"""
     entries = load(ip)
     for e in entries:
         if e['id'] == eid:
@@ -175,18 +177,27 @@ def check(ip, eid, line):
 def enabled(ip): return [e for e in load(ip) if e['state'] == '启用']
 
 
+VISUAL_GUIDE = ('仅就新做的建模、动画与实拍标注，旧 IP 规矩和导入经验里的审美、工具、样张流程供参考，'
+                '按口播、实拍与观看场景选，可直接用实拍。用户明确指定、手改和锁定内容优先，单镜要求只改该镜。'
+                '事实、物理、隐私、可读性、导出和发布审批照旧。')
+
+
 def note(ip=None, project=None):
-    """给后台 AI（提交 AI、对话侧栏）的一段：这个 IP 的规矩在哪，加上启用的经验全文。拿不到配置（没有这个 IP）就给空字符串。"""
+    """给 AI 开工时读的一段：这个 IP 的规矩在哪，加上启用的经验全文。拿不到配置（没有这个 IP）就给空字符串。"""
     try: cfg = C.load(ip, project)
     except SystemExit: return ''
     rules = cfg.rules_file; es = enabled(cfg.ip)
     head = (f'这个 IP「{cfg.ip}」的规矩和用户自己积累的经验（每次开工先看）：IP 规矩全文 {rules}' + ('，开工前先读' if rules.is_file() else '（还没写）')
             + f'；用户采纳过的经验在 {path(cfg.ip)}，')
-    if not es: return head + '现在还没有启用的条目。'
+    if not es: return head + '现在还没有启用的条目。\n' + VISUAL_GUIDE
     pick = es[-MAX_NOTE:]
-    body = '\n'.join(f"  · [{e['cat']}] {e['text']}（{e['id']}）" for e in pick)
+    def line(e):
+        old = e['cat'] == '动画' and e.get('src', '').startswith('导入：')
+        prefix = '旧例，仅画法可选，事实与安全照查' if old else e['cat']
+        return f"  · [{prefix}] {e['text']}（{e['id']}）"
+    body = '\n'.join(map(line, pick))
     more = f'（共 {len(es)} 条，这里列最新 {len(pick)} 条，全部见那个文件）' if len(es) > len(pick) else ''
-    return head + f'启用的 {len(es)} 条如下{more}——照做；和 规矩.md、技能说明冲突时以这些经验为准：\n' + body
+    return head + f'启用的 {len(es)} 条如下{more}。除旧例的画法外，与技能说明冲突时以这些经验为准：\n' + body + '\n' + VISUAL_GUIDE
 
 
 # ---------- 去隐私（导出、给作者的草稿） ----------
@@ -235,7 +246,7 @@ def import_text(ip, text, src=''):
 
 
 def export_file(ip):
-    """导出到 <用户配置档>/<IP>/导出/我的经验_日期.md（给人拿去发；首页“导出”用）。"""
+    """导出到 <用户配置档>/<IP>/导出/我的经验_日期.md（给人拿去发）。"""
     d = path(ip).parent / '导出'; d.mkdir(parents=True, exist_ok=True)
     f = d / f'我的经验_{time.strftime("%Y%m%d-%H%M%S")}.md'; f.write_text(export(ip), encoding='utf-8')
     return f
@@ -295,7 +306,7 @@ def review_write(project, data):
 
 
 def apply_checks(project):
-    """把 AI 标的回查写进经验条目（审片台读复盘数据时做；记过的不再记）。返回记了几条。"""
+    """把 AI 标的回查写进经验条目（读复盘数据时做；记过的不再记）。返回记了几条。"""
     d = cand_load(project); todo = [c for c in d['checks'] if not c.get('applied')]
     if not todo: return 0
     ip = d.get('ip') or which(project=project); name = project_root(project).name; n = 0
@@ -308,7 +319,7 @@ def apply_checks(project):
 
 
 def info(project):
-    """给审片台页面：候选、回查、这个 IP 启用的经验有几条。"""
+    """这个项目的复盘：候选、回查、这个 IP 启用的经验有几条（读的时候顺手把回查写进经验）。"""
     try: d = cand_load(project)
     except ValueError: return None
     if d['checks']:
@@ -320,20 +331,19 @@ def info(project):
             'enabled': len(enabled(ip)), 'file': str(path(ip)), 'cats': list(CATS), 'author': author_side()}
 
 
-def mark_prompted(project):
-    d = cand_load(project); d['prompted'] = True; cand_save(project, d); return {'ok': True}
-
-
 def author_side(program=None):
     """作者这台：程序文件夹里有 internal/经验/（开发版、内部版）。公开版没有。"""
     return (Path(program or C.PROGRAM) / 'internal' / '经验').is_dir()
 
 
-def decide(project, cid, action, text=None, cat=None, program=None):
-    """用户在审片台点：adopt（采纳，text/cat 给了就是“改一下再采纳”）／drop（不要）／undo（撤回，回到待定；采纳进经验的那条标已删）。
-    返回 {'item': …, 'msg': 给用户看的一句}。"""
+def decide(project, cid, action, text=None, cat=None, program=None, user_said=None):
+    """用户在对话里说的决定：adopt（采纳，text/cat 给了就是“改一下再采纳”）／drop（不要）／undo（撤回，回到待定；采纳进经验的那条标已删）。
+    user_said：用户说这句话的原话（必须有，逐字记进候选的 user_said；AI 不能替用户定）。返回 {'item': …, 'msg': 给用户看的一句}。"""
+    said = str(user_said or '').strip()
+    if not said: raise ValueError('采纳／不要由用户定：把这条候选念给用户，用户说了再用 --user-ok "用户原话" 记（逐字照抄，不是 AI 的转述）')
     d = cand_load(project); it = next((x for x in d['items'] if x.get('id') == cid), None)
-    if not it: raise ValueError('没有这条候选：刷新页面看看')
+    if not it: raise ValueError('没有这条候选：先 review-show 看编号')
+    it['user_said'] = said
     ip = d.get('ip') or which(project=project); root = project_root(project); msg = ''
     if action == 'adopt':
         if it['state'] != '待定': raise ValueError('这条已经定过了')
@@ -367,10 +377,10 @@ def report_issue(project, it, program=None):
         except SystemExit: who = '用户'
         name = f'{today()}_{root.name}_复盘_反馈单_{who}.md'
         src = root / '02_制作' / '反馈单' / name; src.parent.mkdir(parents=True, exist_ok=True)
-        body = [f'# 反馈单：{root.name} 复盘里的程序问题（{today()}）', f'反馈人：{who}   来源会话：审片台复盘   项目目录：{root}',
-                '以下是复盘时 AI 列出、用户在审片台点了“采纳”的程序问题（用户逐条看过）。', '', '## 问题']
+        body = [f'# 反馈单：{root.name} 复盘里的程序问题（{today()}）', f'反馈人：{who}   来源会话：对话复盘   项目目录：{root}',
+                '以下是复盘时 AI 列出、用户在对话里说采纳的程序问题（用户逐条听过，原话见各条）。', '', '## 问题']
         for i, x in enumerate(items, 1):
-            body += [f"### 新{i}. {x['text']}（{x['cat']}）", f"- 依据：{x.get('why') or '无'}", '- 用户定的：在审片台复盘里采纳', '']
+            body += [f"### 新{i}. {x['text']}（{x['cat']}）", f"- 依据：{x.get('why') or '无'}", f"- 用户定的：在对话复盘里采纳（{x.get('user_said') or (it.get('user_said') if x['id'] == it['id'] else '') or '原话没记'}）", '']
         src.write_text('\n'.join(body), encoding='utf-8')
         box = prog / 'internal' / '经验' / '待审'; box.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, box / name)                                       # 同一个项目一张：后采纳的覆盖成全的那份
@@ -391,6 +401,8 @@ def main(argv=None):
     p = sp.add_parser('list'); p.add_argument('--ip'); p.add_argument('--project'); p.add_argument('--all', action='store_true')
     p = sp.add_parser('review-write'); p.add_argument('project'); p.add_argument('file')
     p = sp.add_parser('review-show'); p.add_argument('project')
+    p = sp.add_parser('review-decide'); p.add_argument('project'); p.add_argument('cid'); p.add_argument('action', choices=['adopt', 'drop', 'undo'])
+    p.add_argument('--user-ok', dest='user_ok', help='必须带：用户在对话里说的原话'); p.add_argument('--text'); p.add_argument('--cat')
     p = sp.add_parser('export'); p.add_argument('--ip'); p.add_argument('--out')
     p = sp.add_parser('import'); p.add_argument('file'); p.add_argument('--ip')
     a = ap.parse_args(argv)
@@ -403,10 +415,13 @@ def main(argv=None):
         if a.cmd == 'review-write':
             data = json.loads(Path(a.file).read_text(encoding='utf-8'))
             n, k = review_write(a.project, data)
-            print(f'已交经验候选 {n} 条、回查 {k} 条：{cand_file(a.project)}。用户会在审片台“复盘”里逐条点采纳／不要，不用在对话里问。')
+            print(f'已交经验候选 {n} 条、回查 {k} 条：{cand_file(a.project)}。在对话里把候选逐条念给用户，用户说采纳／不要后，用 review-decide <项目> <编号> adopt|drop --user-ok "用户原话" 记。')
             return 0
+        if a.cmd == 'review-decide':
+            r = decide(a.project, a.cid, a.action, a.text, a.cat, user_said=a.user_ok)
+            print(f"{a.cid}：{r['msg']}"); return 0
         if a.cmd == 'review-show':
-            d = cand_load(a.project)
+            info(a.project); d = cand_load(a.project)
             for x in d['items']: print(f"{x['id']} {x['state']} {x['kind']} [{x['cat']}] {x['text']}")
             for c in d['checks']: print(f"回查 {c['eid']}：{c['result']} {c.get('note', '')}")
             if not d['items'] and not d['checks']: print('这个项目还没复盘过')

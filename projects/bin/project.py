@@ -95,7 +95,7 @@ def platform_gaps(accounts, targets=None, platforms=None):
 
 def write_json(path, value):
     path = Path(path)
-    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, prefix='.' + path.name, suffix='.tmp', delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, prefix='.' + path.name, suffix='.tmp', delete=False) as f:
         tmp = Path(f.name)
         f.write(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
     try:
@@ -105,7 +105,7 @@ def write_json(path, value):
 
 
 def read_json(path):
-    return json.loads(Path(path).read_text())
+    return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
 HEARTBEAT = 60               # 传文件时每隔几秒报一次“还在传”
@@ -243,7 +243,7 @@ def check_materials(d):
             raise RuntimeError('素材序号须为正整数。')
         path = asset_path(d, item.get('path', ''))
         expected = f'{item["content"]}_{item["purpose"]}_{sequence:02d}' + Path(item['original_name']).suffix
-        if not Path(item['original_name']).suffix or path.parent != folder / category or path.name != expected:
+        if not Path(item['original_name']).suffix or folder / category not in path.parents or path.name != expected:
             raise RuntimeError('素材路径或文件名与清单不一致：' + item['path'])
         relative = str(path.relative_to(d))
         if relative in registered:
@@ -378,11 +378,11 @@ def used_numbers(root, skip=None):
     return {n for place in places if place.is_dir() for n in (project_number(x.name) for x in place.iterdir() if x.is_dir() and x.name != skip) if n}
 
 
-def free_name(name, root, skip=None, also=()):
+def free_name(name, root, skip=None):
     """项目编号（名字开头 6 位 YYMMDD）不能和同目录已有项目重复（2026-11-17 用户定）：
-    撞号就按日期往后顺延一天（261130 → 261201），直到没被占用。also＝另外也算用过的编号（首页传回收站里删掉的片子的编号）。返回 (可用的名字, 被占用的原编号或 None)。"""
+    撞号就按日期往后顺延一天（991130 → 991201），直到没被占用。返回 (可用的名字, 被占用的原编号或 None)。"""
     from datetime import timedelta
-    n = project_number(name); used = used_numbers(root, skip) | set(also)
+    n = project_number(name); used = used_numbers(root, skip)
     if not n or n not in used: return name, None
     try: day = datetime.strptime(n, '%y%m%d')
     except ValueError: raise RuntimeError(f'项目编号 {n} 已被占用，而且不是一个真实日期，没法自动顺延；请换一个编号。') from None
@@ -398,26 +398,30 @@ def backup_dblist(why):
     return backup
 
 
-def finish(directory, back=False, library=True):
-    """做完的项目整个移进同目录的 finish 文件夹（back=True 是移回来接着做）。同一块盘上只是换位置，不复制、不删除。
-    library=False：这条片子没登记过达芬奇库（首页新建、还没开项的），不碰库列表、不用退出达芬奇（首页用，2026-11-24）。"""
+def finish(directory, back=False):
+    """做完的项目整个移进同目录的 finish 文件夹（back=True 是移回来接着做）。同一块盘上只是换位置，不复制、不删除。"""
     import resolve_library
     d, meta = load(directory); inside = d.parent.name == FINISHED
     if back and not inside: raise RuntimeError(f'这个项目不在 {FINISHED} 里，不用移回。')
     if not back and inside: raise RuntimeError(f'这个项目已经在 {FINISHED} 里了。')
     target = (d.parent.parent if back else d.parent / FINISHED) / d.name
     if target.exists(): raise RuntimeError(f'目标位置已有同名文件夹，不覆盖：{target}')
-    if library and resolve_library.resolve_running():
+    if resolve_library.resolve_running():
         raise RuntimeError('达芬奇开着：它退出时会覆盖库列表。先保存并退出达芬奇，再移动项目。')
     notes = []
     if not back:
         if not meta['assets'].get('video'): notes.append('项目.json 里还没登记成片')
         if not any(d.rglob('交付包')): notes.append('还没有封存的交付包')
         if not script_path(d).is_file(): notes.append(f'缺最终文案 {SCRIPT_DIR}/{d.name}.md')
-    backup = backup_dblist('移动') if library else None
+    backup = backup_dblist('移动')
     target.parent.mkdir(exist_ok=True)
     d.rename(target)
-    state = resolve_library.register(target, running=False) if library else '没登记过，不用改'
+    try:
+        state = resolve_library.register(target, running=False)
+    except BaseException:
+        target.rename(d)
+        if backup: (resolve_library.PREFS / 'dblist.conf').write_bytes(backup.read_bytes())
+        raise
     return {'项目': meta['name'], '原位置': str(d), '新位置': str(target), '达芬奇库列表': state, '库列表备份': str(backup) if backup else '原来没有库列表',
             '提醒': notes + ['项目里记的绝对路径（达芬奇工程里的素材链接、自动剪辑的 job.json 等）还指着原位置；要接着改这条片子，先用 reopen 移回来。'] if not back else ['已移回原来的根目录，项目里记的路径恢复可用。']}
 
@@ -453,10 +457,10 @@ def _in_library_list(d):
     return False
 
 
-def rename(directory, new_name, user_ok=False, library=True):
+def rename(directory, new_name, user_ok=False):
     """改项目编号/名称，一次做完：文件夹名、项目.json 的 name、项目说明里的旧名、其它文案标题行里的旧名、口播文案文件名、达芬奇库列表（删旧登记、登记新路径）。
     文件夹改名之后任何一步出错，都恢复原样再报错（2026-11-20 审查）。
-    library=False：这条片子没登记过达芬奇库（首页新建、还没开项的），不碰库列表、不用退出达芬奇（首页用，2026-11-24）。"""
+    没登记过达芬奇库的片子（老版本网页首页建的）：不碰库列表、达芬奇开着也能改。"""
     import resolve_library
     d, meta = load(directory); old = d.name; target = d.parent / new_name
     if Path(new_name).name != new_name or new_name in ('', '.', '..') or ':' in new_name:
@@ -466,9 +470,10 @@ def rename(directory, new_name, user_ok=False, library=True):
     n = project_number(new_name)
     if n and n in used_numbers(d.parent, skip=old):
         raise RuntimeError(f'编号 {n} 已被另一个项目占用；下一个没被占用的是 {free_name(new_name, d.parent, skip=old)[0][:6]}。')
-    if library and resolve_library.resolve_running():
+    library = True
+    if resolve_library.resolve_running():
         if _in_library_list(d): raise RuntimeError('达芬奇开着：它退出时会覆盖库列表。先保存并退出达芬奇，再改名。')
-        library = False      # 没登记过达芬奇库的项目（首页新建、还没开项）：不碰库列表，达芬奇开着也能改（2026-11-29 QA走查：文稿定稿后 AI 按标题改名被拦，达芬奇平时都开着）
+        library = False      # 没登记过达芬奇库的项目（老版本网页首页建的、还没开项）：不碰库列表，达芬奇开着也能改（2026-11-29 QA走查：文稿定稿后 AI 按标题改名被拦，达芬奇平时都开着）
     lst = resolve_library.PREFS / 'dblist.conf'
     for line in lst.read_text(encoding='utf-8').splitlines() if library and lst.exists() else []:
         part = line.split(':')
@@ -503,6 +508,20 @@ def rename(directory, new_name, user_ok=False, library=True):
             if new_text != text:
                 originals[doc] = text; doc.write_text(new_text, encoding='utf-8'); changed.append(str(doc.relative_to(target)))
             if replace_old_name(new_text, old, new_name) != new_text: mentions.append(str(doc.relative_to(target)))
+        # 只跟随当前工程数据中的完整路径。历史备份、用户正文、达芬奇库与封存包保持原样。
+        root = target / '02_制作' / '自动剪辑'
+        names = {'job.json', '分镜.json', '分镜规格.json', '字幕表.json', '字幕表_全部.json', '动画清单.json',
+                 '渲染尺寸.json', '审核线引用.json', '音效表.json', '花字表.json', '总装检查.json'}
+        for doc in root.rglob('*.json'):
+            if doc.name not in names or doc.is_symlink() or any(k in str(doc.relative_to(root)) for k in ('备份', '快照', '历史', '旧版', '缓存')): continue
+            if target not in doc.resolve().parents: raise RuntimeError(f'引用文件在项目外：{doc}')
+            text = doc.read_bytes().decode('utf-8')
+            if str(d) not in text: continue
+            updated = text.replace('"' + str(d) + '/', '"' + str(target) + '/').replace('"' + str(d) + '"', '"' + str(target) + '"')
+            if updated == text: continue
+            originals[doc] = text
+            write_json(doc, json.loads(updated))
+            changed.append(str(doc.relative_to(target)))
         removed = resolve_library.unregister(old, resolve_library.folder(d)) if library else 0
         state = resolve_library.register(target, running=False) if library else '没登记过，不用改'
     except BaseException as exc:
@@ -514,7 +533,7 @@ def rename(directory, new_name, user_ok=False, library=True):
             if backup: lst.write_bytes(backup.read_bytes())
             else: lst.unlink(missing_ok=True)
         if library: undo('达芬奇库列表', restore_list)
-        for doc, text in originals.items(): undo('文档 ' + doc.name, lambda doc=doc, text=text: doc.write_text(text, encoding='utf-8'))
+        for doc, text in originals.items(): undo('文档 ' + doc.name, lambda doc=doc, text=text: doc.write_bytes(text.encode('utf-8')))
         if moved_script: undo('口播文案文件名', lambda: renamed_to.rename(script))
         undo('项目.json 的 name', lambda: (target / '项目.json').write_bytes(original_json))
         undo('文件夹名', lambda: target.rename(d))
@@ -527,7 +546,7 @@ def rename(directory, new_name, user_ok=False, library=True):
 
 
 def initialize(d, adopt=False, register=True, ip=None):
-    """register=False：不登记达芬奇项目库（审片台首页“新建片子”用：程序自己建文件夹，达芬奇的事等 AI 来做，2026-11-24）。"""
+    """register=False：不登记达芬奇项目库（老版本网页首页建的片子就是这样，测试用它造这种片子）。"""
     d = Path(d).expanduser()
     if d.exists() and not adopt:
         raise RuntimeError('目录已存在；维护已有项目请用 adopt。')
@@ -626,17 +645,18 @@ def upload(d, meta, execute=False, again=None, schedule=None):
 def final_gate(d):
     """上传前的闸（2026-11-22 用户定“先做出来再改”：前面都按 AI 的判断先做成初稿、不问，只在整片导出和上传前留闸）：
     这条片子走了剪辑（有 02_制作/自动剪辑/job.json）时，成片必须是用户确认过才导出的——job.json 的 export_ok
-    （thinkcut-edit export 记的：用户在审片台点过审核线“这一栏定了”；这条规矩之前导出的老片子记的是用户说 OK 的原话，也认）。
+    （thinkcut-edit export --user-ok 记的：用户在对话里说可以导出的原话 user_said；2026-11-22～12-05 网页审片时期记的 via 也认）。
     没有就停，AI 不能替用户确认。没走剪辑的项目（没有 job.json）不查，返回 None。返回给回执记的一句依据。"""
     job = d / '02_制作' / '自动剪辑' / 'job.json'
     if not job.is_file(): return None
     try: ok = read_json(job).get('export_ok') or {}
     except (ValueError, OSError): ok = {}
-    basis = str(ok.get('via') or ok.get('user_said') or '').strip()
+    said, via = str(ok.get('user_said') or '').strip(), str(ok.get('via') or '').strip()
+    basis = (f'{via}：{said}' if via and via != said else said) if said else via
     if not basis:
         raise RuntimeError('这个项目的成片还没有用户确认过的导出记录（02_制作/自动剪辑/job.json 没有 export_ok）：'
-                           '先请用户在达芬奇里看完审核线、在审片台审片栏点“定稿”，再用 thinkcut-edit 的 export 导出成片，然后存档、上传。'
-                           'AI 不能替用户点，对话里转述的话也不算（2026-11-22 用户定：先做出来再改，闸留在导出和上传前）。')
+                           '先请用户在达芬奇里看完审核线，用户在对话里说可以导出后，AI 用 export --user-ok 带原话导出，然后存档、上传。'
+                           'AI 不能替用户说，没有用户原话不导、不传（2026-11-22 用户定：先做出来再改，闸留在导出和上传前）。')
     return f"{basis}（{ok.get('at') or '时间没记'}，时间线 {ok.get('timeline') or '没记'}）"
 
 
@@ -649,7 +669,7 @@ def _upload(d, meta, execute=False, again=None, schedule=None):
     meta, used = copywriting.with_titles(d, meta)
     if any(r['source'] != '主标题' for r in used.values()):
         print('各平台标题：' + '；'.join(f"{p}「{r['text']}」（{r['source']}）" for p, r in used.items()), file=sys.stderr)
-    confirmed_by = final_gate(d)      # 成片是用户在审片台确认后导出的才往下走（预检也查）
+    confirmed_by = final_gate(d)      # 成片是用户在对话里说可以后导出的才往下走（预检也查）
     if confirmed_by: print('成片的用户确认：' + confirmed_by, file=sys.stderr)
     if not meta.get('materials_confirmed'):
         raise RuntimeError('项目.json 的 materials_confirmed 尚未设为 true。')
@@ -691,7 +711,7 @@ def _upload(d, meta, execute=False, again=None, schedule=None):
     if field_sources.get('limit_problems'):
         raise RuntimeError('这些资料超出平台上限，尚未上传文件：\n- ' + '\n- '.join(field_sources.pop('limit_problems')) +
                            '\n改 项目.json：标题、话题整体改短改少；只有个别平台超的，在 platform_extra 里给那个平台单独写（如 {"小红书": {"title": "…"}}）；'
-                           '文案里有各平台标题的，请用户在审片台发布栏给那个平台换一个或改短（title-pick）。')
+                           '文案里有各平台标题的，请用户在对话里给那个平台换一个或改短（title-pick --user-ok 带原话记）。')
     signature = {k: meta[k] for k in ('name', 'title', 'description', 'tags', 'targets', 'assets')}
     signature['file_hashes'] = files
     signature['delivery_package'] = meta['delivery_package']
@@ -853,6 +873,7 @@ def main():
             p.add_argument('--file', required=True); p.add_argument('--ratio', required=True, choices=['3:4', '4:3', '16:9'])
         if name == 'title-pick':
             p.add_argument('--platform', required=True, help='平台名：抖音、快手、小红书、视频号、哔哩哔哩、Youtube'); p.add_argument('--title', default='', help='这个平台用的标题；不写＝不单独定（回到默认第一个或主标题）')
+            p.add_argument('--user-ok', dest='user_ok', metavar='用户原话', help='必须带：用户在对话里选定或改这个平台标题时说的原话（逐字照抄），记进 项目.json')
         if name == 'copy-apply':
             p.add_argument('--file', required=True, help='用户在文档里确认的定稿 JSON（title、description、tags，可带 bilibili_category）')
     a = ap.parse_args()
@@ -904,14 +925,14 @@ def main():
                     raise RuntimeError('项目还没有目标账号，--fill-missing 用不上：直接跑 accounts。')
                 command(['yxer-safe', 'doctor'])
                 rows = command(['yxer-safe', 'accounts', 'list', '--all', '--json'])['data']
-                # 默认（2026-10-24）：竖版视频 B 站 16:9、其余 3:4；抖音、视频号加 4:3 横版
+                # 默认（2026-10-24）：竖版视频 B 站、YouTube 16:9、其余 3:4；抖音、视频号加 4:3 横版
                 # 2026-11-01 用户：“这个不要问，每次都是全部平台全部分发” → 能用的账号默认全部启用
                 # 2026-11-21：--fill-missing 只给 项目.json 里一条都没有的平台追加（用户关掉的平台也算有，不动）
                 have = {t.get('platform') for t in meta['targets']}
                 cfg = thinkcut_config.load(project=d); plats = tuple(cfg.get('发布.平台'))
                 if cfg.get('发布.只发这些平台', False): rows = [r for r in rows if r.get('platformName') in plats]      # 默认不限（能用的账号全启用）
                 new = [dict(enabled=True, platform=r['platformName'], account_id=str(r['id']), account_name=r['platformAccountName'],
-                            cover='16:9' if r['platformName'] == '哔哩哔哩' else '3:4', **({'horizontal_cover': '4:3'} if r['platformName'] in ('抖音', '视频号') else {}))
+                            cover='16:9' if r['platformName'].lower() in ('哔哩哔哩', 'youtube') else '3:4', **({'horizontal_cover': '4:3'} if r['platformName'] in ('抖音', '视频号') else {}))
                        for r in rows if r.get('status') == 1 and r['platformName'] not in have]
                 meta['targets'] = meta['targets'] + new
                 write_json(d / '项目.json', meta)
@@ -940,14 +961,14 @@ def main():
                 check_final_video_name(meta['assets']['video'], meta['name'])
                 check_script(d)
                 check_materials(d)
-                for line in filter(None, (name_title_warning(meta),)): print(line, file=sys.stderr)      # 2026-11-24 用户定：文案只在审片台“文案”栏写，不再提醒和 Claude 文档对一遍
+                for line in filter(None, (name_title_warning(meta),)): print(line, file=sys.stderr)      # 2026-11-24 用户定：不再提醒和 Claude 文档对一遍
                 archive(d, switch=a.switch); return
             if a.cmd == 'upload':
-                for line in filter(None, (name_title_warning(meta),)): print(line, file=sys.stderr)      # 2026-11-24 用户定：文案只在审片台“文案”栏写，不再提醒和 Claude 文档对一遍
+                for line in filter(None, (name_title_warning(meta),)): print(line, file=sys.stderr)      # 2026-11-24 用户定：不再提醒和 Claude 文档对一遍
                 upload(d, meta, a.execute, a.again, a.schedule); return
             if a.cmd in ('titles', 'title-pick'):
                 import copywriting
-                out = copywriting.pick_title(d, meta, a.platform, a.title) if a.cmd == 'title-pick' else copywriting.resolve_titles(d, meta)
+                out = copywriting.pick_title(d, meta, a.platform, a.title, a.user_ok) if a.cmd == 'title-pick' else copywriting.resolve_titles(d, meta)
                 print(json.dumps(out, ensure_ascii=False, indent=2)); return
             if a.cmd in ('copy-draft', 'copy-apply'):
                 import copywriting
@@ -962,10 +983,9 @@ def main():
                 check_final_video_name(meta['assets']['video'], meta['name'])
             if a.cmd == 'check' and name_title_warning(meta): print(name_title_warning(meta), file=sys.stderr)
         print(json.dumps({'project': str(d), 'name': meta['name'], 'mode': meta['delivery']}, ensure_ascii=False, indent=2))
-        if a.cmd == 'init':      # 2026-11-24 用户定：建完项目的下一步是在审片台“文案”栏写文案（写稿 → 和 AI 一起改 → 定稿 → AI 出初稿）
-            skill = Path(os.environ.get('THINKCUT_SKILL') or ROOT.parent / 'studio' / 'skill' / 'thinkcut-edit')
-            print(f'下一步：打开审片台写文案——python3 "{skill}/scripts/thinkcut_edit.py" workbench "{d}"（这时只有文稿栏能用：用户在页面里写标题、封面文字、口播正文，'
-                  '点“提交 AI”和 AI 一起改，点“定稿”后 AI 按初稿模式接着做；打开后挂 --wait 等。标题还没定可以先用工作名建项目，定稿后再 rename）')
+        if a.cmd == 'init':      # 2026-12-06 用户定：不再用网页，文案在对话里和用户一起写
+            print(f'下一步：在对话里和用户一起写文案（标题、封面文字、口播正文），用户定稿后存成 {d / SCRIPT_DIR / (d.name + ".md")}，'
+                  '再按初稿模式接着做。标题还没定可以先用工作名建项目，定稿后再 rename')
     except (RuntimeError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print('停止：' + str(exc), file=sys.stderr); return 1
     except (AttributeError, IndexError, TypeError) as exc:
@@ -983,5 +1003,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin')); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办（2026-11-26）
     sys.exit(main())

@@ -6,7 +6,6 @@
 
 每个文件或文件夹挪到它所在那块盘的回收站 /Volumes/<盘>/#recycle/ThinkCut/对话挪走/<原名>_<时间>（程序自己调 trash(p, box) 可换子文件夹）（同一块盘只是换位置、不复制），
 能在访达里拖回来。回收站不在、不在同一块盘：停下不挪。环境变量 THINKCUT_RECYCLE_ROOT 可指定回收站（测试用）。
-后台 AI 跑它时交给审片台代办（回收站在项目文件夹以外，AI 自己写不了；代办只收项目里的路径）。
 """
 import json
 import os
@@ -49,5 +48,4 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parent)); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办
     sys.exit(main(sys.argv[1:]))

@@ -70,21 +70,11 @@ class ReviewServerTests(unittest.TestCase):
         self.assertEqual(code,400);self.assertIn('partially overlaps',result['error']);self.assertUnchanged()
         self.assertFalse((self.run/'review_state_backups').exists())
 
-    def test_old_page_address_says_merged_into_shenpiantai(self):
-        # 2026-11-22 用户定：单独的审核网页并进审片台“口播剪辑”栏；直接打开后台地址只说一句并指到审片台
+    def test_old_page_address_says_no_web_page(self):
+        # 2026-12-06 用户定：不再用网页，剪口播在对话里做；直接打开后台地址只说一句
         code,page=self.request('/');page=page.decode()
-        self.assertEqual(code,200);self.assertIn('已并入审片台',page);self.assertNotIn('<script',page);self.assertNotIn('saveResolve',page)
-        (self.run/'审片台.json').write_text(json.dumps({'film_dir':'/x','url':'http://127.0.0.1:8765/'}))
-        code,page=self.request('/');self.assertIn('href="http://127.0.0.1:8765/#%E6%96%87%E6%A1%88"',page.decode())
-        (self.run/'审片台.json').write_text(json.dumps({'url':'javascript:alert(1)'}))
-        self.assertNotIn('javascript:',self.request('/')[1].decode())
+        self.assertEqual(code,200);self.assertIn('剪口播没有网页了',page);self.assertNotIn('<script',page);self.assertNotIn('saveResolve',page);self.assertNotIn('href',page)
         for gone in ('/source.mp4','/review_editor.html'):self.assertEqual(self.request(gone)[0],404)
-
-    def test_page_info_gives_preview_lengths_for_the_shenpiantai_page(self):
-        self.assertNotIn('segment_seconds',self.request('/editor-page-info')[1])
-        with patch('review_v2_server.CONFIG',{'source':'/x.mov'}),patch('review_v2_server.TOTAL',3974),patch('review_v2_server.verify_source'):
-            info=self.request('/editor-page-info')[1]
-        self.assertAlmostEqual(info['segment_seconds'],12.012);self.assertAlmostEqual(info['source_duration'],3974/(30000/1001))
 
     def test_removed_legacy_routes_are_refused(self):
         for path in ('/review','/text-review'):

@@ -14,7 +14,7 @@ from .common import Job, ASSETS, die, rj, wj, say, run
 CAP = Path(__file__).resolve().parents[1] / 'tools' / 'cap.mjs'   # 无头 Chrome 截图程序（连同 chrome.mjs）。老代码动画模板 2026-11-21 下线，重出老片子还要用的只有它
 BLENDER_TEMPLATE = ASSETS / 'blender_template'
 HF_TEMPLATE = BLENDER_TEMPLATE.parent / 'hyperframes_template'
-RELATION = ('关系', '对比', '档位')          # 这几类镜头做动画前必须先确认逻辑草图
+RELATION = ('关系', '对比', '档位')          # 可选草图
 IMAGES = ('.jpg', '.jpeg', '.png', '.webp')   # 样张/草图确认要带的图片
 DIRECTOR = ('讲什么', '口播要点', '画面', '运镜', '工程', '不涉及布局')   # 分镜规格.json 每个镜头可写的导演分镜字段
 # 地图（2026-11-21《装修最后那点细节》新3）：标准地图要审图号，改淡、裁切、放大都算编辑要送审；那条片子做了 3 版才改成距离圈。
@@ -27,9 +27,9 @@ MAP_HINT = ('标准地图要有审图号，改淡、裁切、放大、换色都�
 
 
 def map_words(d):
-    """镜头的 画面/讲什么 里提到的地图类词（同一个半句里前面有否定的不算），没有返回空列表。"""
+    """镜头的 画面、讲什么、口播要点、运镜里提到的地图类词（同一个半句里前面有否定的不算），没有返回空列表。"""
     import re
-    text = ' '.join(str(d.get(k) or '') for k in ('画面', '讲什么'))
+    text = ' '.join(str(d.get(k) or '') for k in ('画面', '讲什么', '口播要点', '运镜', '视觉'))
     def said(w):      # 这个词有没有哪一处不在否定的半句里（半句＝往前到上一个逗号、句号、分号、冒号、括号、箭头）
         return any(not re.search(MAP_NOT, re.split(r'[，。；：,;:！!？?（）()→\n]', text[:m.end()])[-1]) for m in re.finditer(w, text))
     return [w for w in MAP_WORDS if said(w)]
@@ -59,8 +59,10 @@ def _spec_director(film: Path):
     sp = Path(film) / '分镜规格.json'
     if not sp.exists(): return {}
     out = {}
-    for s in rj(sp).get('shots', []):
+    spec = rj(sp)
+    for s in spec.get('shots', []):
         info = {k: s[k] for k in DIRECTOR if k in s}
+        if '视觉' in s or '视觉' in spec: info['视觉'] = s.get('视觉', spec.get('视觉'))
         if info: out[s['id']] = info
     return out
 
@@ -169,43 +171,12 @@ def confirm(job: Job, kind, project, shots, files, words, checks=None, label=Non
     return rec
 
 
-BOARD_HINT = '让用户在审片台“动画”栏点“可以”（样张）／“选这个”（草图）'
-
-
-def board_clicks(job: Job, kind, project: Path, shot):
-    """审片台（<片子目录>/审片工作台/审片台.json）上用户对这个镜头的样张/草图点过的“可以”“选这个”，而且点的那一版的代码指纹和现在一样、
-    当时已记进 合成/确认记录.json（事件里 anim.ok）。返回 [(项编号, 事件)]。只读这个文件，不改（审片台页面归 board.py 管）。"""
-    f = job.dir / '审片工作台' / '审片台.json'
-    if not f.exists(): return []
-    try: d = rj(f)
-    except (ValueError, OSError): return []
-    now = fingerprint(job, project, [shot]); out = []
-    for it in d.get('items', []):
-        if it.get('column') != '动画' or it.get('撤回'): continue
-        vers = {v.get('v'): v for v in it.get('versions', [])}
-        for e in it.get('events', []):
-            a = (vers.get(e.get('v')) or {}).get('anim') or {}
-            if (e.get('type') == 'user' and e.get('action') in ('可以', '选这个') and (e.get('anim') or {}).get('ok') and a.get('kind') == kind
-                    and shot in a.get('shots', []) and Path(a.get('project', '')).resolve() == Path(project).resolve() and (a.get('fingerprints') or {}).get(shot) == now):
-                out.append((it.get('id'), e))
-    return out
-
-
 def confirm_cmd(job: Job, kind, project, shots, files, words, checks=None, label=None, pick=None, waive=False):
-    """命令行 anim-confirm（2026-11-22 261122 反馈单 新1，Q177 复发：把用户一句笼统的“都可以出”当成具体确认）。
-    样张、草图不再收对话里的原话：只认审片台上用户点的（board.py 在用户点时已经自动记进 确认记录.json），这里只核对、不另记；没点过就停，
-    提示让用户在审片台点。照旧走命令行的：授权免看（--免看，只样张，Q129）、标签位置、地图。"""
-    if waive or kind not in ('样张', '草图'):
-        return confirm(job, kind, project, shots, files, words, checks, label, pick, waive)
-    project = Path(project).resolve(); shots = [s for s in shots if s]
-    if not project.is_dir(): die(f'动画工程文件夹不存在：{project}（--project 写工程文件夹的完整路径；写错了会记成一条对不上的确认）')
-    if not shots: die('要写镜头（--shots）')
-    got = {s: board_clicks(job, kind, project, s) for s in shots}; miss = [s for s in shots if not got[s]]
-    if miss:
-        die(f"{'、'.join(miss)} 的{kind}确认不收对话里的原话（2026-11-22 新1：用户一句笼统的话被当成了具体确认）：{BOARD_HINT}，点了自动记上。"
-            f"样张默认只给 AI 自查、不发审片台，用户在达芬奇里看主线就行；用户点名要先看几帧时，才加 THINKCUT_ASK_USER=1 出样张（或 workbench --publish 动画 --anim {kind} --project … --shots …）发到审片台让他点；用户事先说过“这条不用等我确认”的样张用 --免看")
-    say('审片台上用户已经点过，确认记录里已有，不用再记：' + '；'.join(f"{s}（{got[s][-1][0]}，{got[s][-1][1].get('at')} 点了{got[s][-1][1].get('action')}）" for s in shots))
-    return [e for s in shots for _, e in got[s]]
+    """命令行 anim-confirm：样张、草图、标签位置、地图都记用户在对话里说的原话（--words，逐字照记进 合成/确认记录.json）。
+    2026-11-22 新1（Q177：一句笼统的“都可以出”被当成具体确认）那时改成只认审片台上点的；2026-12-06 用户定不再用审片台网页，
+    又回到记原话——原话要是用户看了这几个镜头的样张／草图之后、针对它们说的，AI 不能拿笼统的话或自己的转述来记。"""
+    if not shots or not [s for s in shots if s]: die('要写镜头（--shots）')
+    return confirm(job, kind, project, shots, files, words, checks, label, pick, waive)
 
 
 def _confirmed(job, kind, project, shot, fp, fp_shot=None):
@@ -233,25 +204,31 @@ def gate(job: Job, project: Path, shots, full: bool, split=False):
     """渲染前的检查。full=False（出样张/静帧）：镜头说明齐全、关系类有草图确认、有布局就要过布局检查；
     full=True（整段渲染，不管多大分辨率）：再加上每个镜头都有对得上当前代码的样张确认、标签位置没有拿不准的。返回问题列表（空=都齐）。
     2026-11-22 用户定“先做出来再改”：其中“等用户确认”的三类（草图没选、样张没点可以、标签位置拿不准）不再拦渲染——require 只拦其余的硬问题，
-    这三类照样列出来当“初稿·未确认”（split=True 时分开返回 (硬问题, 未确认)）；用户最后在审片台点审核线“这一栏定了”才是确认（draft.export_gate）。"""
+    这三类照样列出来当“初稿·未确认”（split=True 时分开返回 (硬问题, 未确认)）；用户最后看完审核线、在对话里说可以导出才是确认（draft.export_gate）。"""
     project = Path(project); bad = []; soft = []; doc = shots_doc(project, job.dir)
     def out(): return ([x for x in bad if x not in soft], soft) if split else bad
     if doc is None:
-        bad = ['分镜规格.json 里这些镜头没写导演分镜：每个动画镜头要写 "讲什么" 和 "口播要点"（写法见 references/分镜规格.md）']; return out()
+        bad = ['分镜规格.json 里这些镜头没写导演分镜：写画面或口播要点（写法见 references/分镜规格.md）']; return out()
     fp = fingerprint(job, project, shots)
+    compiled = {sh['id']: sh for sh in rj(job.p('分镜.json'))['shots']} if job.p('分镜.json').exists() else {}
     for s in shots:
         d = doc[0].get(s)
-        if not d or not d.get('口播要点'): bad.append(f'{s} 在 分镜规格.json 里没写口播要点（"口播要点": [原话要点, …]）'); continue
-        if not d.get('讲什么'): bad.append(f'{s} 在 分镜规格.json 里没写 "讲什么"（讲关系/对比/档位的要先确认逻辑草图，不写就没法判断）'); continue
-        if d['讲什么'] in RELATION:
+        if str((d or {}).get('视觉', '')).strip() != compiled.get(s, {}).get('视觉', ''):
+            bad.append(f'{s} 视觉描述已变，先重跑 beats 核对分镜')
+        if not d or not (d.get('口播要点') or str(d.get('画面') or '').strip()):
+            bad.append(f'{s} 没写口播要点或画面，无法核对镜头内容')
+            continue
+        if d.get('讲什么') in RELATION and d.get('口播要点'):
             sk = [r for r in _records(job)['items'] if r['kind'] == '草图' and r['project'] == project.name and s in r['shots']]
-            if not sk: bad.append(f'{s} 讲{d["讲什么"]}，要先出 2–3 张不同画法的逻辑草图，发到审片台“动画”栏让用户选（workbench --publish 动画 --kind 多选一 --anim 草图，见 references/动画做法.md）；用户选定才能出样张'); soft.append(bad[-1])
+            if not sk: bad.append(f'{s} 讲{d["讲什么"]}，可用草图核对关系，也可直接出样张自查'); soft.append(bad[-1])
             elif not any(set(d['口播要点']) <= {x.get('要点') for x in r.get('对照', [])} for r in sk):   # 草图确认之后又加了要点（2026-11-13 审查）
-                bad.append(f'{s} 的口播要点在草图确认之后加过或改过，草图要按现在的要点重新逐条对照、重新发到审片台让用户选（workbench --publish 动画 --kind 多选一 --anim 草图 --check …）'); soft.append(bad[-1])
+                bad.append(f'{s} 的口播要点在草图确认之后加过或改过，草图按现在的要点重新逐条对照，用户要选时再给草图'); soft.append(bad[-1])
     for s, mw in map_unconfirmed(job, {s: doc[0].get(s) for s in shots}, project.name):      # 2026-11-21 新3：地图类画面先停下说规则
         bad.append(f'{s} 的画面要用地图（分镜规格里写到“{"、".join(mw)}”）：' + MAP_HINT)
     if (project / '布局.json').exists():
         r = subprocess.run(['python3', '-B', str(project / '布局检查.py')], cwd=project, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        for msg in r.stdout.splitlines():
+            if msg.strip().startswith('核对：'): say(msg.strip())
         if r.returncode: bad.append('布局检查没过：\n' + r.stdout.strip())
     elif project.joinpath('场景.py').exists() and not (doc[1].get('不涉及布局') or any(doc[0].get(s, {}).get('不涉及布局') for s in shots)):
         bad.append('Blender 工程没有 布局.json；场景不是房间的，在 分镜规格.json 这个镜头里写 "不涉及布局": "原因"')
@@ -259,21 +236,21 @@ def gate(job: Job, project: Path, shots, full: bool, split=False):
         for s in shots:
             if not _confirmed(job, '样张', project, s, fp, fingerprint(job, project, [s])):
                 old = [r for r in _records(job)['items'] if r['kind'] == '样张' and r['project'] == project.name and s in r['shots']]
-                bad.append(f'{s} 没有样张确认' + ('（确认之后动画代码或镜头起止改过，要重新出样张给用户看）' if old else '') + '：样张默认只给 AI 自查（不发审片台），用户在达芬奇里看主线就是确认；用户点名要先看几帧时，才加 THINKCUT_ASK_USER=1 出样张发到审片台“动画”栏，他点“可以”就记上了；对话里说的不算（2026-11-22 新1）'); soft.append(bad[-1])
+                bad.append(f'{s} 没有样张确认' + ('（确认之后动画代码或镜头起止改过，要重新出样张给用户看）' if old else '') + '：样张默认只给 AI 自查，用户在达芬奇里看主线就是确认；用户点名要先看几帧时，把样张路径发给他，他针对这几个镜头说可以，用 anim-confirm --kind 样张 --words "原话" 记下'); soft.append(bad[-1])
         lp = project / '标签定位.json'
         for k, v in (rj(lp).items() if lp.exists() else []):
-            if v.get('unsure'): bad.append(f'标签“{k}”位置拿不准（{v.get("why")}），位置样张给用户选了再定（anim-confirm --kind 标签位置）'); soft.append(bad[-1])
+            if v.get('unsure'): bad.append(f'标签“{k}”位置拿不准（{v.get("why")}），先自查对位和可读性，用户要求时再给位置样张'); soft.append(bad[-1])
     return out()
 
 
 def require(job, project, shots, full):
     """出样张、整段出片前真正拦的：只拦硬问题（没写导演分镜、要用地图、布局检查没过）。等用户确认的（草图、样张、标签位置）不拦，
-    打印成“初稿·未确认”——按 AI 自己的判断先做出来，用户在审片台事后看（2026-11-22 用户定：“按照AI的想法直接做就行了，不用来问我，等做完了我边看边改”）。"""
+    打印成“初稿·未确认”——按 AI 自己的判断先做出来，用户在达芬奇里事后看。"""
     hard, soft = gate(job, project, shots, full, split=True)
     if hard: die('还不能渲染：\n- ' + '\n- '.join(hard))
     if soft:
         say('【初稿·未确认】下面这些以前要等用户确认，现在不拦、按 AI 的判断先做（画法自己选最能讲清口播要点的一种，标签位置自己定；'
-            '样张默认只给 AI 自查、不发审片台，用户在达芬奇里看主线；用户点名要先看几帧时才加 THINKCUT_ASK_USER=1 发到审片台“动画”栏）：\n- ' + '\n- '.join(x.split('：')[0].split('，要先')[0] for x in soft))
+            '样张默认只给 AI 自查，用户在达芬奇里看主线；用户点名要先看几帧时才加 THINKCUT_ASK_USER=1 出样张拼图发给他看）：\n- ' + '\n- '.join(x.split('：')[0].split('，要先')[0] for x in soft))
 
 
 # ───────────────────────── 出片登记：动画清单、渲染尺寸、画面事件 ─────────────────────────
@@ -300,14 +277,23 @@ def register(job: Job, project, kind, shots, scale, files, events=None, size=Non
 def render_size_problems(job: Job):
     """给 export 用：成片里用到的动画镜头有没有还是预览分辨率的。返回问题列表（空=可以导出）。"""
     rs = job.p('合成', '渲染尺寸.json')
-    if not rs.exists(): return []
     B = rj(job.p('分镜.json')) if job.p('分镜.json').exists() else {'shots': []}; used = {s['id'] for s in B['shots'] if s['kind'] == 'B'}
     lst = job.p('合成', '动画清单.json'); projs = {p['name']: p for p in (rj(lst)['projects'] if lst.exists() else [])}
     def how(i):     # 出 4K 的命令：只有导出前才出 4K，平时默认都是半尺寸（2026-11-21 Q159 复发）
         p = projs.get(i['name'], {})
         if p.get('kind') == 'code': return f'thinkcut_edit.py anim-render {shlex.quote(str(job.dir))} --4k'
         return f"cd {shlex.quote(str(p.get('dir') or i['name']))} && python3 出片.py --shot {i['shot']} --4k"      # 片子文件夹名里有空格，路径加引号
-    bad = [f"{i['shot']}（{i['name']}）还是 {i['scale']}% 预览分辨率渲的：{i['file']}；出 4K：{how(i)}" for i in rj(rs)['items'] if i.get('scale', 100) != 100 and i.get('shot') in used]
+    items = rj(rs)['items'] if rs.exists() else []
+    bad = [f"{i['shot']}（{i['name']}）还是 {i['scale']}% 预览分辨率渲的：{i['file']}；出 4K：{how(i)}" for i in items if i.get('scale', 100) != 100 and i.get('shot') in used]
+    registered = rj(lst).get('shots', {}) if lst.exists() else {}
+    for sid in used:
+        shot = registered.get(sid, {})
+        if shot.get('scale', 100) != 100 and not any(i.get('shot') == sid and i.get('scale', 100) != 100 for i in items):
+            bad.append(f'{sid} 动画清单仍指向预览版，请核实 4K 登记')
+    for i in items:
+        if i.get('shot') not in used or i.get('scale', 100) != 100: continue
+        if i.get('w') and i.get('h') and (i['w'], i['h']) != (job.W, job.H):
+            bad.append(f"{i['shot']} 登记为全尺寸但只有 {i['w']}×{i['h']}，核对实际出片")
     # 登记表是 100% 不等于审核线里就是 100%：重渲登记后没重新总装，B肉 还是旧的（2026-11-13 审查）
     newer = newer_than_broll(job, used)
     if newer: bad.append('这些镜头登记的出片比 合成/B肉.mp4 新（重渲后没重新总装，审核线里还是旧画面）：' + '、'.join(newer) + '。先 anim-assemble → pip → review，用户看过再导')
@@ -468,13 +454,13 @@ def _clip(job, src, t_in, n, out):
 
 def _pictures(job, files, fit, n, out):
     """一张或几张图 → n 帧（几张平分），每张按画面区摆：完整＝整张放进画面区（空的地方动画底色），裁满＝铺满画面区、居中裁。"""
-    from PIL import Image
+    from PIL import Image, ImageOps
     x, y, w, h = job.fmt['card']; tmp = Path(tempfile.mkdtemp(prefix='thinkcut_pic_')); parts = []
     if n < len(files): die(f'{out.stem}：{len(files)} 张图，镜头只有 {n} 帧')
     try:
         for k, f in enumerate(files):
             m = n * (k + 1) // len(files) - n * k // len(files)
-            im = Image.open(f).convert('RGB'); s = (max if fit == '裁满' else min)(w / im.width, h / im.height)
+            im = ImageOps.exif_transpose(Image.open(f)).convert('RGB'); s = (max if fit == '裁满' else min)(w / im.width, h / im.height)
             im = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
             if fit == '裁满': l, u = (im.width - w) // 2, (im.height - h) // 2; im = im.crop((l, u, l + w, u + h))
             cv = Image.new('RGB', (job.W, job.H), BG); cv.paste(im, (x + (w - im.width) // 2, y + (h - im.height) // 2)); cv.save(tmp / f'{k}.png')
@@ -531,6 +517,19 @@ class _Reader:
 
 
 def assemble(job: Job, out=None):
+    # 总装检查可能还留着上次成功的记录。保护拦截、异常或中断都保留本次标记。
+    target = job.p('合成', 'B肉.mp4')
+    if out and Path(out).resolve() != target.resolve():
+        return _assemble(job, out)
+    pending = job.p('合成', '总装未通过.txt')
+    pending.parent.mkdir(parents=True, exist_ok=True)
+    pending.write_text('总装尚未通过，先排查失败原因再重新总装。', encoding='utf-8')
+    result = _assemble(job, out)
+    pending.unlink(missing_ok=True)
+    return result
+
+
+def _assemble(job: Job, out=None):
     """逐帧拼接：每段解码成裸画面、缩放进 4K 画布，严格按帧数送进同一个编码器（少了补最后一帧并报出来，多了截掉），不靠 concat 和时间戳。
     先做好实拍/图片镜头和盖实拍的片段（prepare_live）；盖实拍的那几帧用实拍顶替动画。拼完逐镜头比对首/中/尾帧（shot_compare），对不上就停。"""
     W, H = job.W, job.H; total = job['frames']; out = Path(out or job.p('合成', 'B肉.mp4'))
@@ -566,11 +565,11 @@ def assemble(job: Job, out=None):
     if enc.returncode: die('总装编码失败')
     got = _ffprobe_frames(tmp)
     if got != total: die(f'总装出了 {got} 帧，成片是 {total} 帧')
-    os.replace(tmp, out); say(f'→ {out}（{got} 帧）')
-    rep = shot_compare(job, out); rep['补帧'] = short; rep['镜头起止'] = [[p['shot'], p['start'], p['frames']] for p in ps]
+    rep = shot_compare(job, tmp); rep['file'] = str(out); rep['补帧'] = short; rep['镜头起止'] = [[p['shot'], p['start'], p['frames']] for p in ps]
     if cov: rep['盖实拍'] = {sid: [[k0, k1, str(f)] for k0, k1, f, *_ in cs] for sid, cs in cov.items()}
     wj(job.p('合成', '总装检查.json'), rep)
     if rep['bad'] or short: die('总装比对没过：\n- ' + '\n- '.join(rep['bad'] + short) + '\n详见 合成/总装检查.json')
+    os.replace(tmp, out); say(f'→ {out}（{got} 帧）')
     say(f"逐镜头比对通过：{len(rep['shots'])} 个镜头首/中/尾帧都对得上，没有错帧")
     return rep
 
@@ -628,14 +627,14 @@ def blender_new(job: Job, name):
     d = job.dir / f'Blender_{name}'
     if d.exists(): die(f'{d} 已存在，不覆盖')
     shutil.copytree(BLENDER_TEMPLATE, d, ignore=shutil.ignore_patterns('__pycache__', '自查', '出片', '缓存', '镜头.json'))
-    say(f'已复制 Blender 出片模板 → {d}\n先在 分镜规格.json 给这个工程的镜头写 讲什么、口播要点、画面、运镜，并写 "工程": "{d.name}"；再写 布局.json（房间布局）、改 场景.py；做法见 references/动画做法.md 第 6–7 节')
+    say(f'已复制 Blender 出片模板 → {d}\n先在 分镜规格.json 给这个工程的镜头写画面或口播要点，并写 "工程": "{d.name}"；再写 布局.json（房间布局）、改 场景.py；做法见 references/动画做法.md 第 6–7 节')
 
 
 def hf_new(job: Job, name):
     d = job.dir / f'HF_{name}'
     if d.exists(): die(f'{d} 已存在，不覆盖')
     shutil.copytree(HF_TEMPLATE, d, ignore=shutil.ignore_patterns('__pycache__', '样张', '出片', '缓存', 'index.html', 'index.html.lock', 'node_modules', '.hyperframes', 'renders'))
-    say(f'已复制 HyperFrames 网页动画模板 → {d}\n先在 分镜规格.json 给这个工程的镜头写 讲什么、口播要点、画面、运镜，并写 "工程": "{d.name}"；'
+    say(f'已复制 HyperFrames 网页动画模板 → {d}\n先在 分镜规格.json 给这个工程的镜头写画面或口播要点，并写 "工程": "{d.name}"；'
         f'每个镜头复制 镜头/示例.html 改名成 镜头号.html；做法见 references/动画做法.md 的“HyperFrames 工程”一节')
 
 
@@ -797,7 +796,7 @@ def _first_frame_check(path):
 
 
 def stills(job: Job, times, out_prefix=None):
-    """抽静帧（样张、自查）。关系类镜头还没确认逻辑草图时也拦（先草图后样张）。"""
+    """抽静帧（样张、自查）。草图与样张未确认只提醒。"""
     build(job); fps = float(job.fps); ts = [float(t) for t in times]
     hit = [s['id'] for s in anim_shots(job) if any(s['a'] <= t < s['b'] for t in ts)]
     if hit: require(job, adir(job), hit, full=False)
@@ -810,7 +809,7 @@ def stills(job: Job, times, out_prefix=None):
 
 
 def open_file(path):
-    """在用户的 Mac 上用“预览”打开图片（2026-11-21 新4：Claude 里点不开样张）。测试时 THINKCUT_NO_OPEN=1 不开（和审片工作台同一个开关）。"""
+    """在用户的 Mac 上用“预览”打开图片（2026-11-21 新4：Claude 里点不开样张）。测试时 THINKCUT_NO_OPEN=1 不开。"""
     if os.environ.get('THINKCUT_NO_OPEN') or sys.platform != 'darwin': return False
     with contextlib.suppress(Exception): return subprocess.run(['open', '-a', 'Preview', str(path)], timeout=10, stdin=subprocess.DEVNULL).returncode == 0
     return False
@@ -849,22 +848,14 @@ def still_sheet(job: Job, items, out, project=None):
         dr.text((x + 4, y + 8), f'{sid}  第 {t:g} 秒', fill=(255, 255, 255), font=font); sheet.paste(im, (x, y + bar))
     out = Path(out); out.parent.mkdir(parents=True, exist_ok=True); sheet.save(out, quality=90)
     words = still_words(project, job.dir, items)
-    # 2026-11-22 审片台：样张自动发到审片台“动画”栏，用户在页面上点“可以”就是确认（记进 合成/确认记录.json）；页面开着就不再弹“预览”，没开照旧弹
-    # 子助手、AI 自查出的样张（环境变量 THINKCUT_SELF_CHECK=1）：不发到审片台、不弹“预览”，用户只看 AI 自己看过的
-    # 2026-12-03 用户：“样章给我审的太多了，我之前动画都做了还审什么样章啊？”——默认只给 AI 自查，不发审片台；
-    # 用户点名要先看几帧（或真要他拍板）才加 THINKCUT_ASK_USER=1 发过去。THINKCUT_SELF_CHECK 照旧认（＝不发）
-    pub, live, own = None, False, bool(os.environ.get('THINKCUT_SELF_CHECK')) or not os.environ.get('THINKCUT_ASK_USER')
-    if not own:
-        try:
-            from . import board
-            pub, live = board.publish_stills(job, items, project, words)
-        except Exception as e: say(f'样张没发到审片台（照旧在“预览”里弹出）：{e}')
-    opened = False if live or own else open_file(out)
-    if own: say('自查样张：没发到审片台、没弹“预览”（默认只给 AI 自查：动画直接做进主线，用户在达芬奇里看）。AI 看过没问题就接着出片；用户点名要先看几帧时才加 THINKCUT_ASK_USER=1 再出一次（会发到审片台“动画”栏等他点）')
-    if pub:
-        say(f"样张已发到审片台“动画”栏：{pub['id']}（第 {len(pub['versions'])} 版）。用户在页面上点“可以”就是确认，自动记进 合成/确认记录.json，不用再 anim-confirm；"
-            + (f'页面开着，没弹“预览”。读结果：workbench {job.dir} --list' if live else f'审片台页面没开着，跑 workbench {job.dir} --column 动画 打开给用户看'))
-    say(f"样张拼图（{len(items)} 张）：{out}" + ('，已在“预览”里打开' if opened else ('' if live else '；没能自动打开：AI 用 open 打开这张图给用户看'))
+    # 默认只给 AI 自查，不弹“预览”；
+    # 用户点名要先看几帧（或真要他拍板）才加 THINKCUT_ASK_USER=1：在“预览”里弹出拼图，AI 把路径和下面那段话发给用户，用户在对话里回。
+    # 子助手、AI 自查出的样张（环境变量 THINKCUT_SELF_CHECK=1）照旧不弹
+    own = bool(os.environ.get('THINKCUT_SELF_CHECK')) or not os.environ.get('THINKCUT_ASK_USER')
+    opened = False if own else open_file(out)
+    if own: say('自查样张：没弹“预览”（默认只给 AI 自查：动画直接做进主线，用户在达芬奇里看）。AI 看过没问题就接着出片；用户点名要先看几帧时才加 THINKCUT_ASK_USER=1 再出一次给他看')
+    say(f"样张拼图（{len(items)} 张）：{out}" + ('，已在“预览”里打开' if opened else ('' if own else '；没能自动打开：AI 用 open 打开这张图给用户看'))
+        + ('' if own else '\n用户在对话里针对这几个镜头说可以后，用 anim-confirm --kind 样张 --words "用户原话" 记下')
         + '\n—— 请把下面这段原样转述给用户 ——\n' + words)
     return out, words
 

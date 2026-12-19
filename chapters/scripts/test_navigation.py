@@ -94,7 +94,7 @@ class Checks(unittest.TestCase):
         path = self.root / "project.json"
         segs = [{**x, "label": f"标签{i}"} for i, x in enumerate(self.p["segments"])]
         nav.write(path, {**self.p, "segments": segs, "style": {"background_mode": "dim"}})
-        nav.confirm(path)
+        nav.confirm(path, "用户：可以")
         with self.assertRaisesRegex(ValueError, "文件名请改成 .mov"):
             nav.render(path, self.root / "nav.mp4")
         self.assertFalse((self.root / "nav.mp4").exists())
@@ -131,7 +131,7 @@ class Checks(unittest.TestCase):
         self.assertIn("## 1. 第一部分：选择平台（00:01–00:03，1 个小问题）", text)
         self.assertIn("| 1/1 | 如何找到你的目标观众？ | 00:01–00:03 | 先明确你希望服务谁。 |", text)
         self.assertIn("待确认", text)
-        nav.confirm(path)
+        nav.confirm(path, "可以")
         self.assertTrue(nav.confirmed(self.p, self.root))
         self.assertIn("已确认", (self.root / nav.OUTLINE).read_text(encoding="utf-8"))
         self.assertIsNone(nav.draft_note(self.p, self.root))                       # 确认过：不再提醒
@@ -140,98 +140,22 @@ class Checks(unittest.TestCase):
         reworded = copy.deepcopy(self.p); reworded["segments"][1]["question"] = "换了一个说法"
         self.assertFalse(nav.confirmed(reworded, self.root))
 
-    def _board_case(self, labels=("选平台", "定方向")):
-        """标准位置：<片子>/02_制作/自动剪辑/导航/project.json，审片台在 自动剪辑/审片工作台/。"""
-        nav_dir = self.root / "片子" / "02_制作" / "自动剪辑" / "导航"
-        nav_dir.mkdir(parents=True)
-        p = fixture(nav_dir)
-        p["segments"][0]["label"], p["segments"][1]["label"] = labels
-        nav.write(nav_dir / "project.json", p)
-        return nav_dir / "project.json", nav_dir.parent / nav.BOARD
-
-    @staticmethod
-    def _card(look, v=1, click=None, at="2026-11-22 19:00:00"):
-        ev = [{"type": "publish", "v": n, "at": "2026-11-22 13:0%d:00" % n, "note": ""} for n in range(1, v + 1)]
-        if click:
-            ev.append({"type": "user", "v": click[1], "action": click[0], "at": at, "who": "用户（审片台页面）", "text": click[2] if len(click) > 2 else ""})
-        return {"id": "导1", "column": "导航文字", "versions": [{"v": n, "title": "请确认导航短标签", "look": look if n == v else "旧的", "kind": "改字", "note": "", "files": []} for n in range(1, v + 1)], "events": ev}
-
-    def test_confirm_only_from_board(self):
-        # 2026-11-22 261122 反馈单 新1（Q177 第二次复发）：标准项目的片子 confirm 只认审片台上用户点的，不收对话里的原话
-        path, board = self._board_case()
-        with self.assertRaisesRegex(ValueError, "没找到审片台数据.*--publish 导航文字"):
-            nav.confirm(path)                                                           # 标准项目的片子没起审片台：不能按老办法确认
-        board.mkdir()
-        with self.assertRaisesRegex(ValueError, "还没有发过要用户确认的卡片"):
-            nav.confirm(path)
-        self.assertFalse((path.parent / nav.CONFIRMED).exists())
-        def put(items, labels=None):
-            (board / "审片台.json").write_text(json.dumps({"items": items, "edits": []}, ensure_ascii=False), encoding="utf-8")
-            (board / "标记.json").write_text(json.dumps({"nav_labels": labels or {}}, ensure_ascii=False), encoding="utf-8")
-        put([self._card("短标签：选平台／定方向")])                                        # 发了卡片、用户没点
-        with self.assertRaisesRegex(ValueError, "第 1 版用户还没点“可以”"):
-            nav.confirm(path)
-        put([self._card("短标签：选平台／定方向", click=("写要求", 1, "分太多了，4 段就行"))])  # 用户写了要求（261122 就是这样）
-        with self.assertRaisesRegex(ValueError, "最后是写要求：分太多了"):
-            nav.confirm(path)
-        put([self._card("短标签：选平台／定方向", v=2, click=("可以", 1))])                # 点的是旧版：新版没看过
-        with self.assertRaisesRegex(ValueError, "第 2 版用户还没点"):
-            nav.confirm(path)
-        put([self._card("短标签：平台／方向", click=("可以", 1))])                         # 点了可以，但卡片上不是现在这些字
-        with self.assertRaisesRegex(ValueError, "没有这些标签：选平台／定方向"):
-            nav.confirm(path)
-        put([self._card("短标签：选平台／定方向", click=("可以", 1))], labels={"platform": "挑平台"})   # 用户在页面上改了字，还没照改
-        with self.assertRaisesRegex(ValueError, "第 1 段改成了「挑平台」，project.json 里还是「选平台」"):
-            nav.confirm(path)
-        put([self._card("短标签：选平台／定方向", click=("可以", 1))])
-        rec = nav.confirm(path)
-        self.assertIn("用户对导航文字栏 导1 第 1 版点了可以", rec["basis"])
-        self.assertEqual(rec["labels"], ["选平台", "定方向"])
-        self.assertTrue(nav.confirmed(nav.read(path), path.parent))
-        # 用户自己改的字算看过：卡片上没写也行
-        p = nav.read(path); p["segments"][0]["label"] = "挑平台"; path.write_text(json.dumps(p, ensure_ascii=False), encoding="utf-8")
-        put([self._card("短标签：定方向", click=("可以", 1))], labels={"platform": "挑平台"})
-        self.assertIn("点了可以", nav.confirm(path)["basis"])
-
-    def test_confirm_by_settled_column(self):
-        # 新1：用户点了导航文字栏“这一栏定了”也算，但点了之后这一栏变了（标签改了、卡片换版）就不算
-        path, board = self._board_case()
-        board.mkdir()
-        items = [self._card("请确认", click=("可以", 1))]
-        sig = lambda labels, its=items: nav._h([[it["id"], it["versions"][-1]["v"], it["events"][-1].get("action"), None, it["events"][-1].get("text")] for it in its] + [[]] + [labels])
-        good = {"导航文字": {"at": "2026-11-22 20:20:00", "sig": sig([["platform", "选平台"], ["direction", "定方向"]]), "who": "用户（审片台页面）"}}
-        (board / "标记.json").write_text("{}", encoding="utf-8")
-        (board / "审片台.json").write_text(json.dumps({"items": items, "edits": [], "settled": good}, ensure_ascii=False), encoding="utf-8")
-        self.assertIn("这一栏定了", nav.confirm(path)["basis"])
-        stale = {"导航文字": {**good["导航文字"], "sig": sig([["platform", "选平台"], ["direction", "别的字"]])}}
-        (board / "审片台.json").write_text(json.dumps({"items": [], "edits": [], "settled": stale}, ensure_ascii=False), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "之后这一栏变了"):
-            nav.confirm(path)
-
-    def test_settled_sig_same_as_board(self):
-        # 新1：“这一栏定了”是否还有效，和审片台 board.col_sig 用同一个算法；找得到口播自动剪辑就拿真代码对一遍，防两边各改各的
-        for home in (nav.ROOT.parent / "studio",):
-            scripts = home / "skill/thinkcut-edit/scripts"
-            if (scripts / "thinkcut/board.py").is_file():
-                break
-        else:
-            self.skipTest("没有 studio/（口播自动剪辑）")
-        sys.path.insert(0, str(scripts))
-        try:
-            from thinkcut import board as B
-        finally:
-            sys.path.remove(str(scripts))
-        from types import SimpleNamespace
-        path, board = self._board_case()
-        board.mkdir()
-        items = [self._card("短标签：选平台／定方向", v=2, click=("写要求", 2, "再短点")), {**self._card("别的"), "id": "导2"}]
-        (board / "审片台.json").write_text(json.dumps({"items": items, "edits": [{"id": "x", "column": "导航文字", "new": "y"}]}, ensure_ascii=False), encoding="utf-8")
-        (board / "标记.json").write_text(json.dumps({"nav_labels": {"direction": "定方向"}}, ensure_ascii=False), encoding="utf-8")
-        real = B.col_sig(SimpleNamespace(dir=board.parent), "导航文字")
-        d = nav.read(board / "审片台.json"); d["settled"] = {"导航文字": {"at": "t", "sig": real}}
-        (board / "审片台.json").write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-        basis, why = nav.board_evidence(nav.read(path), board)
-        self.assertTrue(basis and "这一栏定了" in basis, why)
+    def test_confirm_needs_the_users_words(self):
+        # 2026-12-06 审片台下线：confirm 必须带用户在对话里看过短标签之后说的原话（--user-ok），逐字记进确认记录；字一改要重新确认
+        path = self.root / "project.json"
+        p = copy.deepcopy(self.p); p["segments"][0]["label"], p["segments"][1]["label"] = "选平台", "定方向"
+        nav.write(path, p)
+        for empty in (None, "", "   "):
+            with self.assertRaisesRegex(ValueError, "(?s)要带用户的原话.*选平台／定方向.*--user-ok"):
+                nav.confirm(path, empty)
+        self.assertFalse((self.root / nav.CONFIRMED).exists())
+        said = "选平台、定方向这两段字可以"
+        rec = nav.confirm(path, f"  {said} ")
+        self.assertEqual((rec["basis"], rec["user_said"], rec["labels"]), ("对话", said, ["选平台", "定方向"]))
+        self.assertEqual(nav.read(self.root / nav.CONFIRMED)["user_said"], said)
+        self.assertTrue(nav.confirmed(nav.read(path), self.root))
+        r = subprocess.run([sys.executable, "-B", str(Path(nav.__file__)), "confirm", str(path)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertNotEqual(r.returncode, 0); self.assertIn("--user-ok", r.stderr + r.stdout)
 
     def test_short_labels_layout(self):
         # 2026-11-14 定稿样式：进度条按大章节分段，每段下面写短标签
@@ -243,7 +167,7 @@ class Checks(unittest.TestCase):
         self.assertGreaterEqual(chapters[0]["max_chars"], 3)
         path = self.root / "project.json"
         nav.write(path, self.p)
-        nav.confirm(path)
+        nav.confirm(path, "可以")
         self.assertIn("| 1 | 选平台 | %d | 00:01–00:03 |" % chapters[0]["max_chars"], (self.root / nav.OUTLINE).read_text(encoding="utf-8"))
         changed = copy.deepcopy(self.p); changed["segments"][1]["label"] = "方向"
         self.assertFalse(nav.confirmed(changed, self.root))
@@ -663,7 +587,7 @@ def integration(root):
             project["style"] = dict(font_title_path=os.environ["NAV_TEST_FONT_BOLD"],
                                     font_question_path=os.environ["NAV_TEST_FONT_REGULAR"])
         nav.write(case / "project.json", project)
-        nav.confirm(case / "project.json")
+        nav.confirm(case / "project.json", "可以")
         nav.render(case / "project.json", case / "output")
         translucent = name in ("labels-dim", "labels-clear", "focus-dim")
         info = nav.probe(case / ("output/navigation-full.mov" if translucent else "output/navigation-full.mp4"))
@@ -685,7 +609,7 @@ def integration(root):
     if os.environ.get("NAV_TEST_FONT_REGULAR"):
         project["style"] = dict(font_title_path=os.environ["NAV_TEST_FONT_BOLD"], font_question_path=os.environ["NAV_TEST_FONT_REGULAR"])
     nav.write(case / "project.json", project)
-    nav.confirm(case / "project.json")
+    nav.confirm(case / "project.json", "可以")
     try:
         nav.render(case / "project.json", case / "output")
         raise AssertionError("overflowing title was accepted")

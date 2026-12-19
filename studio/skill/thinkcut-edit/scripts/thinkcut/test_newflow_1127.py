@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """261114 新流程口播反馈单（2026-11-27）离线回归：
 新1 剪口播交付后一条命令修音（aroll-polish：主线副本上做，不要动画项目、主线不动）；
-新2 修音后分段响度补齐、底噪提示；新3 审片台口播精剪栏跟着命令点名的剪口播工程。"""
+新2 修音后分段响度补齐、底噪提示。"""
 import subprocess, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np                                                       # noqa: E402
-from thinkcut import resolve, voice, workbench, koubo                    # noqa: E402
+from thinkcut import resolve, voice                                      # noqa: E402
 from thinkcut.common import Job, wj, rj                                  # noqa: E402
 from thinkcut.test_tools_1121 import FakeResolve, FTL, quiet, speech, FPS   # noqa: E402
 
@@ -111,105 +111,7 @@ class ArollPolishTests(unittest.TestCase):
             self.assertEqual([i.n for i in main.tracks['audio'][-1]['items']], [out2.name])
 
 
-class ChosenArollTests(unittest.TestCase):
-    def test_serve_on_a_new_cut_shows_it_and_leaves_job_json_alone(self):
-        with tempfile.TemporaryDirectory() as t:
-            root, new = delivered(t)
-            old = root / '02_制作' / '占位口播_AI剪辑'; (old / '审核').mkdir(parents=True)
-            for f in ('review_v2_state.json', 'project_runtime.json'): wj(old / '审核' / f, {})
-            film = root / '02_制作' / '自动剪辑'; film.mkdir()
-            wj(film / 'job.json', {'format': '3:4', 'frames': 100, 'main_timeline': 'v2', 'source': '/x', 'project': 'p', 'aroll': str(old)})
-            job, said = quiet(workbench.open_film, new)                     # edit_project.py serve --project-dir <新剪口播工程>
-            self.assertEqual(workbench.aroll_of(job), new.resolve())
-            self.assertEqual(rj(film / 'job.json')['aroll'], str(old))       # 动画项目不动
-            self.assertIn('init', said)
-            self.assertEqual(workbench.aroll_of(quiet(workbench.open_film, film)[0]), new.resolve())   # 之后直接开项目也还是新剪的
-            quiet(workbench.open_film, old)                                  # 点名旧的就换回旧的
-            self.assertEqual(workbench.aroll_of(Job(film)), old.resolve())
-
-
-class PlaceholderToRealTests(unittest.TestCase):
-    """261114（2026-11-27 用户）：项目先用占位口播做了动画，后来剪好了真口播，审片台口播精剪栏还是占位的灰人形。"""
-    def project(self, t, src='/y/A-roll占位_TTS.mov', deliver=True):
-        root, real = delivered(t)
-        if not deliver: (real / '审核' / 'latest_delivery.json').unlink()
-        ph = root / '02_制作' / '占位口播_AI剪辑'
-        wj(ph / '审核' / 'project_runtime.json', {'source': src, 'fps': [30000, 1001]}); wj(ph / '审核' / 'review_v2_state.json', {})
-        film = root / '02_制作' / '自动剪辑'; film.mkdir()
-        wj(film / 'job.json', {'format': '3:4满屏', 'fps': '30000/1001', 'frames': 100, 'main_timeline': 'v2_主线', 'source': src, 'project': 'p',
-                               'aroll': str(ph), 'review_timeline': '审核线_v2_占位口播', 'subtitle_keywords': ['泡沫砖']})
-        # 真口播的字：“真的”在成片 2 秒起（原片 5 秒处，前面剪掉 3 秒）；占位口播的旧字时间说在 0 秒
-        wj(real / '审核' / 'trial_keep_segments.json', {'segments': [{'src_in': 150, 'src_out': 300, 'tl_in': 60}], 'retained_token_ids': [1, 2]})
-        wj(real / '审核' / 'character_alignment.json', {'tokens': [{'id': 1, 'unit_id': 0, 'text': '真', 'start_ms': 5005, 'end_ms': 5200},
-                                                                   {'id': 2, 'unit_id': 0, 'text': '的', 'start_ms': 5200, 'end_ms': 5400}]})
-        wj(film / '口播字时间.json', {'fps': '30000/1001', 'tokens': [{'u': 0, 'c': '真', 't0': 0.0, 't1': 0.2}, {'u': 0, 'c': '的', 't0': 0.2, 't1': 0.4}]})
-        return film, ph, real.resolve()
-
-    def test_switching_aroll_recomputes_word_times(self):
-        with tempfile.TemporaryDirectory() as t:
-            film, ph, real = self.project(t)
-            quiet(workbench.follow_real, Job(film))
-            tok = rj(film / '口播字时间.json')['tokens']
-            self.assertEqual([x['c'] for x in tok], ['真', '的']); self.assertAlmostEqual(tok[0]['t0'], 2.0, places=1)
-            self.assertEqual(rj(next(film.glob('口播字时间.备份_*.json')))['tokens'][0]['t0'], 0.0)    # 旧的留备份
-
-    def test_stale_subtitle_table_does_not_add_commas(self):
-        with tempfile.TemporaryDirectory() as t:
-            film, ph, real = self.project(t)
-            subs = film / '合成' / '字幕' / '字幕表.json'; subs.parent.mkdir(parents=True)
-            wj(subs, [{'start': 0, 'end': 3, 'text': '真'}, {'start': 6, 'end': 12, 'text': '的'}])      # 旧口播的换条处：“真，的”
-            import os, time as _t
-            os.utime(subs, (_t.time() - 60, _t.time() - 60))
-            self.assertEqual(workbench.script(Job(film))[1][0]['text'], '真的。')
-            os.utime(subs, None)                                             # 字幕表比字时间新：照旧补逗号
-            self.assertEqual(workbench.script(Job(film))[1][0]['text'], '真，的。')
-
-    def test_placeholder_is_recognised(self):
-        with tempfile.TemporaryDirectory() as t:
-            _, ph, real = self.project(t)
-            self.assertTrue(workbench.placeholder_aroll(ph)); self.assertFalse(workbench.placeholder_aroll(real))
-            wj(ph / '审核' / 'project_runtime.json', {'source': '/y/口播.mov', 'placeholder': {'kind': '机器配音'}})
-            self.assertTrue(workbench.placeholder_aroll(ph))
-
-    def test_desk_shows_the_real_cut_before_it_is_delivered(self):
-        with tempfile.TemporaryDirectory() as t:
-            film, ph, real = self.project(t, deliver=False)
-            job = Job(film)
-            self.assertEqual(workbench.aroll_of(job), real)
-            self.assertFalse(quiet(workbench.follow_real, job)[0])          # 没交付：init 读不到交付记录，动画项目先不换
-            self.assertEqual(rj(film / 'job.json')['aroll'], str(ph))
-
-    def test_delivered_real_cut_takes_over_the_project(self):
-        with tempfile.TemporaryDirectory() as t:
-            film, ph, real = self.project(t)
-            wj(film / '审片工作台' / '口播工程.json', {'aroll': str(ph)})
-            job = Job(film)
-            changed, said = quiet(workbench.follow_real, job)
-            self.assertTrue(changed); self.assertIn('换成了', said)
-            j = rj(film / 'job.json')
-            self.assertEqual((j['aroll'], j['main_timeline']), (str(real), 'v4_主线_1127-1211_e67a'))
-            self.assertEqual(j['subtitle_keywords'], ['泡沫砖']); self.assertNotIn('review_timeline', j)       # 手填的带过来；占位口播的审核线不带
-            self.assertEqual(len(list(film.glob('job.备份_*.json'))), 1)
-            self.assertEqual(job['aroll'], str(real)); self.assertEqual(workbench.aroll_of(job), real)
-            self.assertEqual(rj(film / '审片工作台' / '口播工程.json')['aroll'], str(real))
-            self.assertFalse(quiet(workbench.follow_real, job)[0])          # 再调不再 init
-            self.assertEqual(len(list(film.glob('job.备份_*.json'))), 1)
-
-    def test_other_process_switched_first_only_reloads(self):
-        with tempfile.TemporaryDirectory() as t:
-            film, ph, real = self.project(t)
-            stale = Job(film); quiet(workbench.follow_real, Job(film))      # 首页那边先换了
-            self.assertTrue(quiet(workbench.follow_real, stale)[0])         # 在跑的服务：只重读
-            self.assertEqual(stale['aroll'], str(real)); self.assertEqual(len(list(film.glob('job.备份_*.json'))), 1)
-
-    def test_real_project_is_left_alone(self):
-        with tempfile.TemporaryDirectory() as t:
-            film, ph, real = self.project(t, src='/y/口播_第一次.mov')       # 当前用的不是占位：两条都是真口播，不替用户挑
-            self.assertFalse(quiet(workbench.follow_real, Job(film))[0])
-            self.assertEqual(rj(film / 'job.json')['aroll'], str(ph)); self.assertEqual(workbench.aroll_of(Job(film)), ph)
-
-
-# ---------------- 2026-12-01 修音进主线：重剪后自动重修、主线没修音时审片台顶上提醒 ----------------
+# ---------------- 2026-12-01 修音进主线：重剪后自动重修 ----------------
 CORE_BIN = Path(__file__).resolve().parents[5] / 'core' / 'bin'
 
 
@@ -277,26 +179,6 @@ class RepolishAfterDeliver1201Tests(unittest.TestCase):
 
 
 old_run = subprocess.run
-
-
-class PolishBanner1201Tests(unittest.TestCase):
-    """审片台顶上：现在的主线没有对得上的修音就提醒“主线还是相机原声（没修音），电视上听会偏小”，点“重新修音”。"""
-    def test_banner_appears_and_disappears(self):
-        with tempfile.TemporaryDirectory() as t:
-            root, a = delivered(t); n = round(40 * FPS); main = 'v4_主线_1127-1211_e67a'
-            film = root / '02_制作' / '自动剪辑'; film.mkdir()
-            wj(film / 'job.json', {'format': '3:4', 'fps': '30000/1001', 'frames': n, 'main_timeline': main, 'source': '/x/原片.mov', 'project': 'p', 'aroll': str(a)})
-            need = lambda: workbench.polish_need(Job(film))
-            self.assertEqual(need(), main)                                   # 没修过音
-            wj(a / '修音' / 'job.json', {'main_timeline': main, 'frames': n, 'voice_polish': {'file': '/x/p.wav'}})
-            self.assertEqual(need(), '')                                     # 修音记录对得上现在的主线
-            d = rj(a / '审核' / 'latest_delivery.json'); d.update(timeline='v4_主线_1130-2201_b1c2', frames=n - 300); wj(a / '审核' / 'latest_delivery.json', d)
-            self.assertEqual(need(), 'v4_主线_1130-2201_b1c2')               # 口播重剪、新主线还没修：又提醒
-            wj(a / '修音' / 'job.json', {'main_timeline': 'v4_主线_1130-2201_b1c2', 'frames': n - 300, 'voice_polish': {'file': '/x/p2.wav'}})
-            self.assertEqual(need(), '')                                     # 自动重修后消失
-            html = (Path(__file__).resolve().parents[2] / 'assets' / '审片工作台' / 'index.html').read_text(encoding='utf-8')
-            self.assertIn('主线还是相机原声（没修音），电视上听会偏小', html); self.assertIn("repolish:'/api/voice/repolish'", html)
-            self.assertIn('/api/voice/repolish', (Path(__file__).parent / 'workbench.py').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

@@ -19,6 +19,21 @@ SAME = "横版和竖版不是同一张画"          # 2026-11-21 另生横版底
 def quiet(out): return all(SAME in w for l in out.splitlines() if "警告：" in l for w in l.split("警告：", 1)[1].split("；"))
 
 with tempfile.TemporaryDirectory() as t:
+    d = Path(t)
+    for i in range(5):
+        im = Image.new('RGB', (1250, 950), '#ccc')
+        ImageDraw.Draw(im).rectangle((420 + i * 30, 350, 690, 610), fill='#c8491f')
+        exif = im.getexif(); exif[274] = 6 if i == 2 else 1
+        im.save(d / f'{i}.jpg', exif=exif)
+    r = run(d, 'init', '--style', 'photo', '--layout', 'grid', '--line1', '五个设计', '--line2', '怎么选？', '--circle', '怎么选？',
+            '--sources', *sorted(d.glob('*.jpg')), *sum([['--cell', s] for s in ['吊柜', '抽屉', '餐桌', '水槽', '门板']], []))
+    check(r.returncode == 0 and run(d, 'render', '--ratios', 'all').returncode == 0, '五张独立照片跨比例高清重排')
+    qc = json.loads((d / '_制作文件/qc_3x4_4x3_16x9.json').read_text())
+    check(len(qc) == 3 and len({tuple(q['sources']) for q in qc}) == 1 and all(min(Image.open(q['file']).size) == 2160 for q in qc), '三比例同图同序、短边 2160')
+    (d / '2.jpg').write_bytes(b'changed')
+    check('原图已变' in run(d, 'render').stderr, '换了单图要重新核对')
+
+with tempfile.TemporaryDirectory() as t:
     d = Path(t) / "job"; (d / "_制作文件").mkdir(parents=True)
     for f in ("spec.json", "bg_portrait.png", "bg_landscape.png"):
         shutil.copy(sample / f, d / "_制作文件" / f)

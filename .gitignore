@@ -12,7 +12,7 @@
 /发版记录.jsonl
 # 配置档里这台机器自己的那份（片子放别处、默认 IP 换人），不进存档、发版不碰
 /profiles/本机.json
-# Mac 程序外壳的构建产物（bash bin/build_app.sh）
+# 构建产物（以前 Mac 程序外壳 bin/build_app.sh 出的，2026-12-06 外壳下线）
 /build/
 
 # 钥匙，绝不进存档

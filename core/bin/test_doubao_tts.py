@@ -166,7 +166,7 @@ class BuildTest(unittest.TestCase):
         tts.build(self.root, self.script.read_text(), '文案', self.args(), key_loader=lambda: 'k' * 36, opener=self.opener, log=self.lines.append)
         first_done = next(i for i, l in enumerate(self.lines) if '已合成' in l or '用上次合成好的' in l)
         self.assertIn('共 14 字', self.lines[0]); self.assertTrue(all('预计第' in l for l in self.lines[1:3])); self.assertGreater(first_done, 2)
-        self.assertTrue(any('--kind 试听' in l and '不用自己转 mp3' in l for l in self.lines))
+        self.assertTrue(any('给用户试听' in l and '机器配音占位' in l for l in self.lines)); self.assertFalse(any('workbench' in l for l in self.lines))   # 2026-12-06 审片台下线：在对话里发路径
 
     def test_build_makes_source_movie_and_placeholder_record(self):
         mov = self.build()

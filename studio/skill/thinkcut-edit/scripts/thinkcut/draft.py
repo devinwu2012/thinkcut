@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 # 初稿模式（2026-11-22 用户定“先做出来再改”）：接到新片子任务，口播剪辑、动画、审核线、封面、上传文案五项按 AI 的判断一口气做成初稿，
-# 发到审片台，用户边看边改；中间不停下来问。用户原话：“每次我一发这个新的任务的时候，他就直接这五项一起做……按照AI的想法直接做就行了，
+# 在对话里告诉用户、用户在达芬奇里边看边改；中间不停下来问。用户原话：“每次我一发这个新的任务的时候，他就直接这五项一起做……按照AI的想法直接做就行了，
 # 不用来问我，等做完了我边看边改……我需要它像一个剪辑师一样，先给我做出来”。
-# 这里放：占位（机器配音、生成图）记在哪和怎么列、占位图怎么生成、只留的最终闸（整片导出前用户在审片台点过审核线“这一栏定了”）、五项做到哪。
+# 这里放：占位（机器配音、生成图）记在哪和怎么列、占位图怎么生成、只留的最终闸（整片导出要带用户在对话里说可以导出的原话）、五项做到哪。
+# 2026-12-06 用户定：不再用审片台网页，用户在对话里说、在达芬奇里看；所有闸都认用户在对话里说的原话（逐字记下），AI 不带原话过不了闸。
 import json, os, subprocess, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -10,7 +11,7 @@ from .common import Job, die, ip_config, rj, say, wj
 
 MACHINE = '机器配音'
 PH_DIR = ('实拍', '占位图')
-# 生图和封面同一种做法：Codex 自带的生图工具（2026-11-21 用户定：Codex 只用于生图）。测试、别的生图工具用环境变量 THINKCUT_IMAGE_GEN 换成别的命令
+# 生图和封面同一种做法：Codex 自带的生图工具。测试、别的生图工具用环境变量 THINKCUT_IMAGE_GEN 换成别的命令
 # （按空格分开的命令，后面会接上“工作目录、任务单路径”两个参数）。
 CODEX = ['codex', 'exec', '--skip-git-repo-check', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort="high"']
 GEN_TIMEOUT = 15 * 60
@@ -54,7 +55,7 @@ def placeholder_shots(job: Job):
 
 
 def placeholders(job: Job):
-    """这条片子现在有哪些占位：[{kind: 机器配音|占位图, where: 哪里, text: 给用户看的一句话, shots: […]}]。审片台、status、check 都用它。"""
+    """这条片子现在有哪些占位：[{kind: 机器配音|占位图, where: 哪里, text: 给用户看的一句话, shots: […]}]。status、check 都用它。"""
     out = []
     mv = machine_voice(job)
     if mv:
@@ -97,12 +98,9 @@ def animation_notes(spec):
     """分镜规格里“该做动画却写了占位图”的提醒（beats、status 都打印；不拦——有的镜头确实要真实场景）。"""
     shots = [s for s in spec.get('shots') or [] if isinstance(s, dict)]
     hits = [(s.get('id'), w) for s in shots if (w := should_animate(s))]
-    notes = [f"镜头 {sid} 讲到“{w}”却写了占位图：讲结构、尺寸、位置、原理、步骤、对错对比的镜头要做动画（HyperFrames 或 Blender，见 动画成片.md），"
-             '只有需要真实场景、真实质感、真人的镜头才用占位图。确实该用图的不用改' for sid, w in hits]
-    pics = [s for s in shots if any(k in s for k in ('占位图', '实拍', '图片', '文字卡'))]
-    if shots and len(pics) == len(shots) and any('占位图' in s for s in shots):
-        notes.append(f'全片 {len(shots)} 个镜头没有一个动画镜头：像剪辑师一样，该做动画的做动画（初稿模式.md「什么时候做动画」）；'
-                     '确实整条都不需要动画的，把原因写成全片假设（thinkcut_edit.py assume DIR "没做动画，因为…"）')
+    notes = [f"镜头 {sid} 讲到“{w}”，请核对占位图能否说明关系，按需改用实拍标注或示意。" for sid, w in hits]
+    if shots and all('占位图' in s for s in shots):
+        notes.append(f'全片 {len(shots)} 个镜头都是占位图，核实素材来源与画面依据。')
     return notes
 
 
@@ -139,7 +137,7 @@ def text_cards(job: Job, shots):
 
 
 def assumptions(job: Job):
-    """全片层面的假设（画幅、没做动画的原因等，不属于哪一张卡片的）：job.json 的 assumptions，审片台审核线栏头下面和占位说明排在一起。"""
+    """全片层面的假设（画幅、没做动画的原因等，不属于哪一张卡片的）：job.json 的 assumptions，status 和占位说明排在一起列出，汇报时告诉用户。"""
     xs = job.get('assumptions') if hasattr(job, 'get') else None
     return [str(x) for x in xs if str(x).strip()] if isinstance(xs, list) else []
 
@@ -149,7 +147,7 @@ def assume_cmd(job: Job, text=None, clear=False):
     xs = [] if clear else assumptions(job)
     if text and text.strip() and text.strip() not in xs: xs.append(text.strip())
     if text or clear: job.cfg['assumptions'] = xs; job.save()
-    say('全片假设（审片栏栏头下方显示）：' + ('；'.join(xs) if xs else '没有'))
+    say('全片假设（status 会列出，汇报时告诉用户）：' + ('；'.join(xs) if xs else '没有'))
     return xs
 
 
@@ -281,66 +279,55 @@ def overview(job: Job, cols=4, cell=480):
     return out
 
 
-# ───────────────────────── 最终闸：整片导出前，用户在审片台点过审核线“这一栏定了” ─────────────────────────
-GATE_WORDS = ('整片导出只认用户在审片台上的确认（2026-11-22 用户定“先做出来再改”：前面都不问、先做成初稿，只在导出、上传前留闸）：'
-              '请用户在达芬奇里看完审核线，在审片台审片栏点栏头的“定稿”。AI 不能替用户点，对话里转述的“可以了”也不算。')
+# ───────────────────────── 最终闸：整片导出要带用户在对话里说可以导出的原话 ─────────────────────────
+GATE_WORDS = ('整片导出要用户在对话里点头（闸只认对话里用户自己的话）：'
+              '在对话里告诉用户审核线的名字，请用户在达芬奇里从头看完；用户说可以导出后，AI 用 export --user-ok "用户原话" 带原话导出（逐字照抄，不是 AI 的转述）。'
+              'AI 不能替用户说，用户没说就不导。')
 
 
-def export_gate(job: Job, name=None):
-    """整片导出前：审片台“审核线”栏用户点过“这一栏定了”，而且之后内容没变（换了审核线、换轮、有新意见都算变）。
-    返回记进导出记录的 {via, column, at}；没有就停。只读审片台数据，不改。"""
-    from . import board
-    review = job.get('review_timeline')
-    if name and review and name != review:
-        die(f'要导出的「{name}」不是审片台上用户定的那条审核线（现在是「{review}」）：用户定的是哪一条就导哪一条。' + GATE_WORDS)
-    try: info = board.settle_info(job).get('审核线') or {}
-    except Exception as e:      # 审片台数据读不了：不能当成确认过
-        die(f'读不了审片台的确认记录（{type(e).__name__}：{e}）。' + GATE_WORDS)
-    if info.get('state') == 'ok':
-        return {'via': '审片台：用户点了审片栏“定稿”', 'column': '审核线', 'at': info.get('at')}
-    why = info.get('why') or ''
-    had = (board.load(job).get('settled') or {}).get('审核线')
-    die(('用户之前点过“定稿”，但之后审核线这一栏的内容变了（换了审核线、换轮或有新意见），要重新点。' if had else '用户还没在审片台点审片栏“定稿”。')
-        + (f'现在还不能点的原因：{why}。' if why else '') + GATE_WORDS + '只想试导几秒用 --seconds（最多 30 秒）。')
+def export_gate(job: Job, name=None, user_ok=None):
+    """整片导出前：必须带用户在对话里说可以导出的原话（--user-ok，去掉空白后不能是空的）。
+    返回记进导出记录的 {via: '对话', user_said: 原话}；没有就停。"""
+    said = str(user_ok or '').strip()      # 原话照记，只去掉两头空白
+    if not said:
+        die('整片导出要带用户的原话：--user-ok "用户在对话里说的原话"。' + GATE_WORDS + '只想试导几秒用 --seconds（最多 30 秒）。')
+    return {'via': '对话', 'user_said': said}
 
 
 # ───────────────────────── 五项初稿做到哪 ─────────────────────────
 def five(job: Job):
     """新片子任务的五项（口播剪辑、动画、审核线、封面、上传文案）初稿各做到哪：[(项, 做了没, 说明/下一步)]。status 打印它。"""
-    from . import board
     d = job.dir; root = next((q for q in d.parents if (q / '项目.json').is_file()), None)
-    try: items = board.live(board.load(job)['items'])
-    except Exception: items = []
-    cols = {c: [x for x in items if x['column'] == c] for c in board.COLUMNS}
     out = []
     mv = machine_voice(job)
     out.append(('口播剪辑', bool(job.get('main_timeline')), '机器配音占位（没有口播录像）' if mv else f"主线 {job.get('main_timeline', '')}"))
     shots = [s for s in (rj(job.p('分镜.json'))['shots'] if job.p('分镜.json').exists() else []) if s['kind'] == 'B']
     ph = placeholder_shots(job); lack = [x['id'] for x in ph if not all(x['有'])]
-    b = job.p('合成', 'B肉.mp4').exists()
+    b = job.p('合成', 'B肉.mp4').exists() and not job.p('合成', '总装未通过.txt').exists()
     out.append(('动画和画面', b and not lack, (f"{len(shots)} 个画面镜头" + (f"，其中 {len(ph)} 个是占位图" if ph else '')) if b and not lack else
                 (f"占位图还缺：{'、'.join(lack)} → placeholder-images" if lack else '还没总装：写分镜 → beats → 出动画／占位图 → anim-assemble')))
     rv = job.get('review_timeline')
-    out.append(('审核线', bool(rv), f'{rv}（审片台审片栏）' if rv else '还没建：check → review（建好自动打开审片台）'))
-    covers = sorted((root / '03_成片' / 'cover').glob('*.*')) if root and (root / '03_成片' / 'cover').is_dir() else []
-    out.append(('封面', bool(cols['封面'] or covers), f"审片台“封面”栏 {len(cols['封面'])} 项" + (f"，03_成片/封面 {len(covers)} 张" if covers else '') if (cols['封面'] or covers) else
-                '还没做：thinkcut-cover 出 3 个方向、AI 先挑一个出齐三种比例 → workbench --publish 封面'))
+    out.append(('审核线', bool(rv), f'{rv}（达芬奇里，在对话里告诉用户这个名字）' if rv else '还没建：check → review（建好在对话里告诉用户审核线名字）'))
+    covers = [f for folder in ('封面', 'cover') for f in (root / '03_成片' / folder).glob('*')
+              if f.is_file() and f.suffix.lower() in ('.jpg', '.jpeg', '.png', '.webp')] if root else []
+    out.append(('封面', bool(covers), f"03_成片/封面 {len(covers)} 张" if covers else
+                '还没做：thinkcut-cover 出 3 个方向，把图片路径发给用户在对话里选，用户选定再出横版'))
     desc = tags = None
     if root:
         try: meta = rj(root / '项目.json'); desc, tags = meta.get('description'), meta.get('tags')
         except (ValueError, OSError): pass
-    out.append(('上传文案', bool(desc and tags), '简介、标签已写进 项目.json（审片台发布栏能直接改）' if desc and tags else
-                '还没写：AI 写一版简介和标签 → project.py copy-apply 写进 项目.json（不用等用户过目，他在发布栏直接改）'))
+    out.append(('上传文案', bool(desc and tags), '简介、标签已写进 项目.json（在对话里给用户看，用户说改就改）' if desc and tags else
+                '还没写：AI 写一版简介和标签 → project.py copy-apply 写进 项目.json（不用等用户过目，汇报时给他看）'))
     return out
 
 
 def report(job: Job):
     """status 末尾打印：五项初稿、占位、最终闸现在的状态。"""
     rows = five(job)
-    say('\n【初稿五项】（2026-11-22 用户定：接到新任务五项一起做成初稿、发到审片台，中间不问；做完挂 workbench --wait 等用户边看边改）')
+    say('\n【初稿五项】（2026-11-22 用户定：接到新任务五项一起做成初稿，中间不问；做完在对话里告诉用户审核线名字和文件路径，用户在达芬奇里边看边改）')
     for name, ok, note in rows: say(f"{'✓' if ok else '·'} {name}：{note}")
     left = [n for n, ok, _ in rows if not ok]
-    say('初稿还差：' + ('、'.join(left) if left else '都有了（确认审片台开着、workbench --wait 挂着）'))
+    say('初稿还差：' + ('、'.join(left) if left else '都有了（在对话里告诉用户：审核线名字、封面和文案在哪，问他看完的意见）'))
     for p in placeholders(job): say(f"占位：{p['text']}")
     for x in assumptions(job): say(f'全片假设：{x}')
     if job.p('分镜规格.json').exists():
@@ -349,8 +336,6 @@ def report(job: Job):
         except (ValueError, OSError): pass
     for x in resolve_notes(job): say('达芬奇：' + x)
     say('自查：AI 没法真的把整条从头播一遍听——做 check、subs-check 总览、占位图总览、每条花字和下划线出现后抽一帧看；汇报里写明“没有真听”')
-    try:
-        from . import board
-        ok = board.settle_info(job).get('审核线', {}).get('state') == 'ok'
-    except Exception: ok = False
-    say('最终闸：' + ('用户已在审片台点了审片栏“定稿”，可以整片导出' if ok else '用户还没在审片台点审片栏“定稿”——整片 4K 导出、上传存草稿前会被拦（AI 不能替用户点）'))
+    ok = job.get('export_ok') if hasattr(job, 'get') else None
+    say('最终闸：' + (f"已按用户原话导出过（{ok.get('user_said')}，{ok.get('at')}）" if isinstance(ok, dict) and ok.get('user_said') else
+                      '整片 4K 导出要带用户在对话里说可以导出的原话（export --user-ok "原话"）；没有就不导，上传存草稿也会被拦'))

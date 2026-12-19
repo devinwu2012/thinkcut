@@ -140,7 +140,7 @@ f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); print("held", flush=
 
 
 class GuardWaits(unittest.TestCase):
-    """2026-12-01 子任务并行：后台 AI 起的护栏（--wait 秒）写操作拿不到写入锁时排队等（不是被拒），等的时候写 THINKCUT_DV_WAIT_FILE；等到时限才拒。"""
+    """2026-12-01：带 --wait 秒起的护栏，写操作拿不到写入锁时排队等（不是被拒），等的时候写 THINKCUT_DV_WAIT_FILE；等到时限才拒。"""
 
     def run_waiter(self, d, py, wait, hold):
         env = {**os.environ, 'FAKE_DV_LOG': str(d / 'log'), 'THINKCUT_RESOLVE_LOCK': str(d / 'lock'), 'THINKCUT_DV_WAIT_FILE': str(d / '等达芬奇.json'),

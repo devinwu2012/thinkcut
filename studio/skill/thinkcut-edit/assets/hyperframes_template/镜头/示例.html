@@ -37,7 +37,7 @@
       ["#r1", "#r2", "#r3"].forEach((id, i) => {
         tl.fromTo(id, { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, 0.3 + i * 0.5);
       });
-      // 标签：字在目标点正上方、一条竖线引上去（THINKCUT.label，不要自己画折线）；两个标签先后出现，不同时弹出来
+      // 示例采用竖线和错时出现，也可传 leader:false 或按实物自绘
       THINKCUT.label(tl, { x: 360, y: 760, text: "左边", from: 1.9, to: 4.6 });
       THINKCUT.label(tl, { x: 720, y: 760, text: "右边", from: 2.6, to: 5.3 });
       // 下面三句每个镜头最后都要有：把时间轴补到镜头结尾，交给 HyperFrames（这一句必须原样写在镜头文件里，它的检查认这个写法），停在第 0 秒

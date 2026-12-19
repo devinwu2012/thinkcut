@@ -55,8 +55,8 @@ def infer_work_dir(model, project_dir=None):
 
 
 def _dv_wait(handle):
-    """后台 AI 里（THINKCUT_DV_WAIT＝最多等几秒）拿不到达芬奇写入锁就排队等，等的时候写 THINKCUT_DV_WAIT_FILE（2026-12-01 子任务并行；和 thinkcut resolve.dv_wait 同一个做法）。
-    不在后台 AI 里、或等到时限：照旧抛出 BlockingIOError。"""
+    """设了 THINKCUT_DV_WAIT（最多等几秒）时拿不到达芬奇写入锁就排队等，设了 THINKCUT_DV_WAIT_FILE 就在等的时候写这个文件（2026-12-01；和 thinkcut resolve.dv_wait 同一个做法）。
+    没设（平常在对话里跑）、或等到时限：照旧抛出 BlockingIOError。"""
     import fcntl,time,json as _j
     try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
     except BlockingIOError:

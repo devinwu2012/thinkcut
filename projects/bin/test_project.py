@@ -67,6 +67,17 @@ class ProjectTests(unittest.TestCase):
         target.write_bytes(b'changed')
         with self.assertRaises(RuntimeError): p.check_materials(self.d)
 
+    def test_nested_broll_must_be_registered(self):
+        img = self.d / '01_原始素材/B roll/截图/凭证_说明_01.png'
+        img.parent.mkdir(); img.write_bytes(b'image')
+        with self.assertRaises(RuntimeError): p.check_materials(self.d)
+        row = dict(category='B roll', content='凭证', purpose='说明', sequence=1, original_name='src.png',
+                   path=str(img.relative_to(self.d)), sha256=p.digest(img))
+        p.write_json(self.d / '01_原始素材/素材清单.json', dict(schema_version=1, items=[row]))
+        self.assertEqual(p.check_materials(self.d)['files'], 1)
+        img.write_bytes(b'other')
+        with self.assertRaises(RuntimeError): p.check_materials(self.d)
+
     def test_broll_accepts_images_and_music_includes_sound_effects(self):
         rows = []
         for category, content, purpose, suffix in [('B roll', '楼板缝裂口', '解释漏烟位置', '.jpg'),
@@ -104,18 +115,20 @@ class ProjectTests(unittest.TestCase):
             with self.assertRaises(RuntimeError): p.upload(self.d, self.meta, execute=True)
             cmd.assert_not_called()
 
-    def test_upload_needs_the_users_board_confirmation_behind_the_export(self):
+    def test_upload_needs_the_users_words_behind_the_export(self):
         """2026-11-22 用户定“先做出来再改”：前面不问，只在导出和上传前留闸。走了剪辑的片子（有 自动剪辑/job.json），
-        成片没有“用户在审片台确认后导出”的记录（export_ok）就不上传，预检也拦；有了才放行。没走剪辑的项目不查。"""
+        成片没有“用户在对话里说可以后带原话导出”的记录（export_ok）就不上传，预检也拦；有了才放行。没走剪辑的项目不查。"""
         self.fixture()
         self.assertIsNone(p.final_gate(self.d))                                   # 没有 job.json：不查
         job = self.d / '02_制作' / '自动剪辑' / 'job.json'; job.parent.mkdir(parents=True)
         p.write_json(job, {'review_timeline': 'v1_卡点审核'})
         with patch.object(p, 'command') as cmd:
             for execute in (False, True):
-                with self.assertRaisesRegex(RuntimeError, '(?s)没有 export_ok.*定稿.*AI 不能替用户点'): p.upload(self.d, self.meta, execute=execute)
+                with self.assertRaisesRegex(RuntimeError, '(?s)没有 export_ok.*用户在对话里说可以导出后，AI 用 export --user-ok 带原话导出.*AI 不能替用户说'): p.upload(self.d, self.meta, execute=execute)
             cmd.assert_not_called()
-        p.write_json(job, {'export_ok': {'timeline': 'v1_卡点审核', 'via': '审片台：用户点了审核线“这一栏定了”', 'at': '2026-11-23 10:00:00'}})
+        p.write_json(job, {'export_ok': {'via': '对话', 'user_said': '看完了，导吧', 'timeline': 'v1_卡点审核', 'at': '2026-12-06 10:00:00'}})   # export --user-ok 记的
+        self.assertIn('对话：看完了，导吧（2026-12-06 10:00:00，时间线 v1_卡点审核）', p.final_gate(self.d))
+        p.write_json(job, {'export_ok': {'timeline': 'v1_卡点审核', 'via': '审片台：用户点了审核线“这一栏定了”', 'at': '2026-11-23 10:00:00'}})   # 审片台时期导出的
         self.assertIn('审片台：用户点了审核线“这一栏定了”（2026-11-23 10:00:00，时间线 v1_卡点审核）', p.final_gate(self.d))
         p.write_json(job, {'export_ok': {'timeline': '审核线', 'user_said': 'OK 导出吧', 'at': '2026-11-20 10:00:00'}})   # 这条规矩之前导出的老片子
         self.assertIn('OK 导出吧', p.final_gate(self.d))
@@ -360,13 +373,31 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '不是一个真实日期'): p.free_name('261399 丁', root)
         code, out, _ = self.run_cli('init', '261130 丙', '--root', str(root))
         self.assertEqual(code, 0); self.assertIn('原编号 261130 已被占用，改用 261202', out)
-        self.assertIn('下一步：打开审片台写文案', out); self.assertIn('thinkcut_edit.py" workbench "' + str(root / '261202 丙'), out)   # 2026-11-24：建完项目先去审片台“文案”栏写文案
+        self.assertIn('下一步：在对话里和用户一起写文案', out); self.assertNotIn('workbench', out)   # 2026-12-06：审片台下线，文案在对话里写
         self.assertEqual(p.read_json(root / '261202 丙' / '项目.json')['name'], '261202 丙')
         self.assertFalse((root / '261130 丙').exists())
         (root / '261202 已有文件夹').mkdir()
         code, _, err = self.run_cli('adopt', str(root / '261202 已有文件夹'))
         self.assertEqual(code, 1); self.assertIn('先把文件夹改名为「261203 已有文件夹」再 adopt', err)
         self.assertFalse((root / '261202 已有文件夹' / '项目.json').exists())
+
+    def test_rename_active_paths_and_history(self):
+        d = self.d
+        active = d / '02_制作/自动剪辑/job.json'
+        active.parent.mkdir(parents=True, exist_ok=True)
+        data = {'path': str(d / '01_原始素材/图.jpg'), 'text': '旧话 ' + str(d), 'other': str(d) + '同名/图.jpg'}
+        p.write_json(active, data)
+        p.write_json(active.with_name('job.备份.json'), data)
+        new = d.parent / '991219 新标题'
+        p.rename(d, new.name, user_ok=True)
+        job = new / active.relative_to(d)
+        self.assertEqual(p.read_json(job), dict(data, path=str(new / '01_原始素材/图.jpg')))
+        self.assertEqual(p.read_json(job.with_name('job.备份.json')), data)
+
+    def test_finish_registration_error_rolls_back(self):
+        with patch('resolve_library.resolve_running', return_value=False), patch('resolve_library.register', side_effect=RuntimeError('登记失败')):
+            with self.assertRaisesRegex(RuntimeError, '登记失败'): p.finish(self.d)
+        self.assertTrue((self.d / '项目.json').exists())
 
     def test_rename_does_everything_in_one_command(self):
         # 2026-11-17 反馈单 新2
@@ -410,9 +441,9 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(code, 1); self.assertIn('finish 里已有同名项目', err); self.assertFalse((root / '261206 做完的').exists())
 
     def test_rename_unregistered_project_while_resolve_is_open(self):
-        # 2026-11-29 QA走查：首页新建的项目没登记达芬奇库，文稿定稿后 AI 按标题改名被“达芬奇开着”拦住（达芬奇平时都开着）。没登记过的不用退出达芬奇；登记过的照旧拦
+        # 2026-11-29 QA走查：老版本网页首页建的项目没登记达芬奇库，文稿定稿后 AI 按标题改名被“达芬奇开着”拦住（达芬奇平时都开着）。没登记过的不用退出达芬奇；登记过的照旧拦
         import resolve_library
-        root = Path(self.temp.name).resolve() / '根'; d, _ = p.initialize(root / '261129 首页新建的', register=False); lst = resolve_library.PREFS / 'dblist.conf'
+        root = Path(self.temp.name).resolve() / '根'; d, _ = p.initialize(root / '991129 没登记的', register=False); lst = resolve_library.PREFS / 'dblist.conf'
         before = lst.read_text(encoding='utf-8') if lst.exists() else ''
         self.assertFalse(p._in_library_list(d))
         with patch.object(resolve_library, 'resolve_running', return_value=True): out = p.rename(d, '261129 装修最后那点细节')
@@ -1022,6 +1053,12 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(self.run_cli('accounts', str(self.d), '--fill-missing')[1].count('补上了：没有'), 1)   # 再跑一次什么也不加
             self.assertEqual(p.read_json(self.d / '项目.json')['targets'], after)
 
+    def test_youtube_landscape_default(self):
+        rows = [dict(id=1, platformName='Youtube', platformAccountName='测试', status=1)]
+        with patch.object(p, 'command', return_value={'ok': True, 'data': rows}):
+            self.assertEqual(self.run_cli('accounts', str(self.d))[0], 0)
+        self.assertEqual(p.read_json(self.d / '项目.json')['targets'][0]['cover'], '16:9')
+
     def test_accounts_fill_missing_needs_existing_targets(self):
         with patch.object(p, 'command', side_effect=AssertionError('不该调用')):
             code, _, err = self.run_cli('accounts', str(self.d), '--fill-missing')
@@ -1134,21 +1171,24 @@ class ProjectTests(unittest.TestCase):
         r = copywriting.resolve_titles(self.d, self.meta, ['小红书', '哔哩哔哩', '抖音', '视频号', '快手'])
         self.assertEqual({k: v['source'] for k, v in r.items()}, {'小红书': '默认第一个', '哔哩哔哩': '默认第一个', '抖音': '默认第一个', '视频号': '默认第一个', '快手': '主标题'})
         self.assertEqual((r['小红书']['text'], r['视频号']['text'], r['小红书']['pick']), ('装灯前，先去现场试一遍', '装灯这一步，很多人都省了，结果装完才后悔', 0))
-        # 发布栏点选：B 站选第 2 个；小红书自己改字；视频号的文案进它的“标题”格（用户 2026-12-03 选第 1 种）
-        out = copywriting.pick_title(self.d, self.meta, '哔哩哔哩', '灯装上才发现不对？')
+        # 用户在对话里选：B 站选第 2 个；小红书自己改字；视频号的文案进它的“标题”格（用户 2026-12-03 选第 1 种）。没带用户原话不记（2026-12-06）
+        for empty in (None, '', '  '):
+            with self.assertRaisesRegex(RuntimeError, '--user-ok'): copywriting.pick_title(self.d, self.meta, '哔哩哔哩', '灯装上才发现不对？', empty)
+        self.assertNotIn('哔哩哔哩', p.read_json(self.d / '项目.json').get('platform_extra', {}))
+        out = copywriting.pick_title(self.d, self.meta, '哔哩哔哩', '灯装上才发现不对？', 'B站用第二个')
         self.assertEqual((out['source'], out['pick']), ('选定', 1))
-        out = copywriting.pick_title(self.d, self.meta, '小红书', '装灯之前一定要先去现场把每盏灯的效果都试一遍')
+        out = copywriting.pick_title(self.d, self.meta, '小红书', '装灯之前一定要先去现场把每盏灯的效果都试一遍', '小红书改成这句')
         self.assertIn('最多 20 字', out['warn']); self.assertIsNone(out['pick'])
         meta = p.read_json(self.d / '项目.json')
-        self.assertEqual(meta['platform_extra']['哔哩哔哩']['title'], '灯装上才发现不对？')
+        self.assertEqual((meta['platform_extra']['哔哩哔哩']['title'], meta['platform_extra']['哔哩哔哩']['title_user_said']), ('灯装上才发现不对？', 'B站用第二个'))
         up, used = copywriting.with_titles(self.d, meta)
         self.assertEqual({k: up['platform_extra'][k]['title'] for k in ('小红书', '哔哩哔哩', '抖音', '视频号')},
                          {'小红书': '装灯之前一定要先去现场把每盏灯的效果都试一遍', '哔哩哔哩': '灯装上才发现不对？', '抖音': '装灯这一步，很多人都省了，结果装完才后悔', '视频号': '装灯这一步，很多人都省了，结果装完才后悔'})
         self.assertNotIn('title', up['platform_extra'].get('快手', {})); self.assertNotIn('抖音', meta['platform_extra'])   # 默认值只进这次上传的副本
-        copywriting.pick_title(self.d, meta, '小红书', '')                                                       # 清空＝回到第一个
+        copywriting.pick_title(self.d, meta, '小红书', '', '小红书还是用第一个')                                  # 清空＝回到第一个
         meta = p.read_json(self.d / '项目.json'); self.assertNotIn('小红书', meta['platform_extra'])
         self.assertEqual(copywriting.resolve_titles(self.d, meta, ['小红书'])['小红书']['source'], '默认第一个')
-        with self.assertRaisesRegex(RuntimeError, '平台名'): copywriting.pick_title(self.d, meta, 'B站', 'x')
+        with self.assertRaisesRegex(RuntimeError, '平台名'): copywriting.pick_title(self.d, meta, 'B站', 'x', '用这个')
         # 主标题超过 20 字也不用再写「小红书标题」：小红书有各平台标题的候选
         tags = ['装修', '灯光', '射灯', '筒灯', '现场', '试灯', '别墅', '大平层', '全案', '设计']
         self.assertEqual(copywriting.check({'title': '装灯之前，先去现场试一遍灯光效果到底怎么样', 'description': '跑3次现场', 'tags': tags}, '跑3次现场', True, True), [])
@@ -1178,11 +1218,9 @@ class ProjectTests(unittest.TestCase):
         p.write_json(f, {'title': '装灯之前，先去现场试一遍灯光效果到底怎么样', 'description': '跑3次现场', 'tags': tags})
         with self.assertRaisesRegex(RuntimeError, '小红书最多 20 字'): copywriting.apply(self.d, self.meta, f)       # 小红书组空：照旧要单独的小红书标题
         self.assertFalse(script_doc.has_click(copywriting.doc_titles(self.d)))
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin'))
-        import thinkcut_broker as br
-        for pol in (br.chat_policy, br.task_policy):
-            with self.assertRaisesRegex(ValueError, '发布栏亲手点'): pol({'script': 'project.py', 'argv': ['title-pick', str(self.d), '--platform', '小红书', '--title', 'x']})
-        self.assertIsNone(br.task_policy({'script': 'project.py', 'argv': ['titles', str(self.d)]}))
+        code, _, err = self.run_cli('title-pick', str(self.d), '--platform', '小红书', '--title', 'x')       # 命令行不带 --user-ok：不记
+        self.assertEqual(code, 1, err); self.assertIn('--user-ok', err)
+        self.assertNotIn('title_user_said', p.read_json(self.d / '项目.json')['platform_extra']['小红书'])
 
     def test_upload_uses_platform_titles(self):
         # 上传：各平台的“标题”格用选定的（没选用第一个），快手照旧主标题；超过平台上限照现有预检拦下
@@ -1507,13 +1545,13 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_no_more_claude_doc_sync_reminder(self):
-        # 2026-11-24 用户定：“可以，只留文案栏”——文案只在审片台“文案”栏写，上传、存档前不再提醒“和 Claude 文档对一遍”（取代 261122 反馈单新2）
+        # 文案只在项目文案里写，上传、存档前不再提醒“和 Claude 文档对一遍”
         src = Path(p.__file__).read_text(encoding='utf-8')
         self.assertFalse(hasattr(p, 'doc_sync_reminder')); self.assertNotIn('先对一遍', src); self.assertEqual(src.count('name_title_warning(meta),)'), 2)   # 项目名和标题不一样的提醒照旧
 
 
 class SetSectionTests(unittest.TestCase):
-    """审片台改字（2026-11-22）：script_doc.set_section 只换对应小节，其余一字不动；改不了的写法说清楚、不动文件。"""
+    """改字（2026-11-22）：script_doc.set_section 只换对应小节，其余一字不动；改不了的写法说清楚、不动文件。"""
     SRC = "# 片名\n\n> 说明\n\n## 标题\n\n旧标题\n\n## 封面文字\n\n```text\n第一行\n第二行\n```\n\n## 口播正文\n\n### 开头\n第一段。\n> 备注\n第二段。\n"
 
     def setUp(self):
@@ -1543,6 +1581,18 @@ class SetSectionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '别的小节'): self.sd.set_section(self.md, '标题', 'x')
         self.assertEqual(self.md.read_text(encoding='utf-8'), lab)
         with self.assertRaises(ValueError): self.sd.set_section(self.md, '别的', 'x')
+
+
+class DocRulesAsCodeTests(unittest.TestCase):
+    """2026-12-06：以前只写在说明里的规矩，改成程序拦（说明里删掉那几句）。"""
+    def test_title_banned_words(self):
+        import copywriting
+        tags = ['a%d' % i for i in range(8)]
+        errs = copywriting.check({'title': '装修的真相：三个干货', 'description': '讲装修', 'tags': tags}, '', False, True)
+        self.assertTrue(any('真相' in e and '干货' in e for e in errs), errs)
+        errs = copywriting.check({'title': '装灯之前先试灯', 'description': '讲装修', 'tags': tags, 'platform_titles': {'小红书': '这个钩子很强'}}, '', True, True)
+        self.assertTrue(any('钩子' in e for e in errs), errs)
+        self.assertEqual(copywriting.title_problems('装灯之前先试灯'), [])
 
 
 if __name__ == '__main__':

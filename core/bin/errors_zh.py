@@ -16,7 +16,7 @@ KNOWN = [
     (r'Cut partially overlaps a spoken word|Cannot separate two spoken words', '有一处删除切到了半个字', '在网页里把整个词一起选中再删'),
     (r'Retained words lack reliable alignment', '有保留的字没有可靠的时间点', '让 Codex 检查对齐结果（审核/align.log）'),
     (r'Cannot repair alignment|Alignment repair did not converge', '有字的时间点无法修复', '让 Codex 查看对齐结果，必要时重新运行对齐'),
-    (r'Review already exists', '这个片子已经生成过审核，不会覆盖你的修改', '直接打开审片台“口播剪辑”栏继续修改；AI 选错了删改、用户还没在页面上改过时，改好 review_decisions.json 后运行 edit_project.py reopen 回退再 finish，不用另开项目文件夹'),
+    (r'Review already exists', '这个片子已经生成过审核，不会覆盖你的修改', '在对话里问用户要怎么改；AI 选错了删改、用户还没在页面上改过时，改好 review_decisions.json 后运行 edit_project.py reopen 回退再 finish，不用另开项目文件夹'),
     (r'No reviewed speech remains|Cannot delete every spoken word', '所有口播都被删掉了', '至少保留一些文字'),
     (r'Package predates|prepare again|changed after preparation', '交付包已过期', '再点一次“保存到达芬奇”'),
     (r'No space left|Permission denied|Read-only file system', '磁盘空间不足或没有写入权限', '检查 NAS 剩余空间和这个文件夹的权限'),

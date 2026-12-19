@@ -5,7 +5,7 @@
   python3 bin/test_all.py              全部（约 5 分钟）
   python3 bin/test_all.py cover chapters  只跑这几块（根目录写 .）
 
-不连达芬奇、不调付费接口、不弹出浏览器窗口（界面端到端检查 bin/test_e2e_ui.py 用无头 Chrome 在后台点真页面，没装 Chrome 或 node 时自动跳过）；要先放好 素材库/字体/ 和 素材库/音效素材/，装好 requirements/dev.txt。
+不连达芬奇、不调付费接口、不弹出浏览器窗口；要先放好 素材库/字体/ 和 素材库/音效素材/，装好 requirements/dev.txt。
 全过返回 0，有没过的返回 1。跑完还查一遍：测试有没有在程序文件夹里留下没存档的文件（留了也算没过）。
 """
 import os
@@ -27,7 +27,7 @@ def label(name): return '根目录' if name == '.' else name
 def test_commands(repo, name):
     py = sys.executable
     if name == '.':
-        cmds = [c for c in ([py, 'bin/test_placeholder.py'], ['bash', 'bin/test_sync_env.sh'], [py, 'bin/test_release.py'], [py, 'bin/test_merge_once.py'], [py, 'bin/test_thinkcut_config.py'], [py, 'bin/test_thinkcut_experience.py'], [py, 'bin/test_thinkcut_app.py'], [py, 'bin/test_legacy_names.py'], [py, 'bin/test_e2e_ui.py'], [py, 'bin/test_design.py'], [py, 'bin/test_davinci_mcp.py'], [py, 'bin/test_broker_sandbox.py'], [py, 'bin/test_davinci_timelines.py']) if (repo / c[1]).exists()]
+        cmds = [c for c in ([py, 'bin/test_placeholder.py'], ['bash', 'bin/test_sync_env.sh'], [py, 'bin/test_release.py'], [py, 'bin/test_merge_once.py'], [py, 'bin/test_thinkcut_config.py'], [py, 'bin/test_thinkcut_experience.py'], [py, 'bin/test_legacy_names.py'], [py, 'bin/test_davinci_mcp.py'], [py, 'bin/test_davinci_timelines.py']) if (repo / c[1]).exists()]
     elif (repo / 'bin' / 'run_tests.sh').exists(): cmds = [['bash', 'bin/run_tests.sh']]
     elif (repo / 'bin' / 'test_project.py').exists(): cmds = [[py, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'bin/test_project.py']]
     else: cmds = []
@@ -46,7 +46,7 @@ def run_tests(dev, say=print, folders=FOLDERS):
     """跑测试：返回没过的 [(文件夹, 命令, 输出末尾)]。测试输出放本机临时文件，跑完删。"""
     before = set(leftovers(dev))      # 开跑前就有的改动（正在改的程序）不算测试留下的
     base = {k: v for k, v in os.environ.items() if k != 'THINKCUT_NO_OPEN'}
-    base.update({'PYTHONUTF8': '1', 'PYTHONDONTWRITEBYTECODE': '1', 'THINKCUT_APP_FLAVOR': 'release', 'THINKCUT_NO_KEYCHAIN': '1', 'THINKCUT_TEST_FULL': '1', 'THINKCUT_AI_PATH': ''})      # 也不碰真的 AI 命令行（2026-11-26 AI 引擎）      # 测试不碰真的钥匙串      # 测试在开发版跑，但测的是正式版的读法（开发版会把片子文件夹换成试验田）
+    base.update({'PYTHONUTF8': '1', 'PYTHONDONTWRITEBYTECODE': '1', 'THINKCUT_APP_FLAVOR': 'release', 'THINKCUT_NO_KEYCHAIN': '1', 'THINKCUT_TEST_FULL': '1', 'THINKCUT_AI_PATH': ''})      # 也不碰真的 AI 命令行      # 测试不碰真的钥匙串      # 测试在开发版跑，但测的是正式版的读法（开发版会把片子文件夹换成试验田）
     failed = []
     fonts = Path(os.environ.get('THINKCUT_FONT_DIR') or dev / '素材库' / '字体')
     missing = [f for f in FONTS if not (fonts / f).is_file()] if 'studio' in folders and (dev / 'studio/skill/thinkcut-edit/assets/包装系统/rendang.py').is_file() else []      # 只查真有人挡字程序的（发版测试里的假仓库没有）
@@ -55,7 +55,7 @@ def run_tests(dev, say=print, folders=FOLDERS):
         failed.append(('studio', '缺人挡字字体', f'{fonts} 里没有 ' + '、'.join(missing) + '。先跑 bash bin/fetch_fonts.sh（按 sha256 下载核对），或从使用版拷 素材库/字体/'))
     for name in folders:
         repo = dev / name; cmds = test_commands(repo, name)
-        env = {**base, 'THINKCUT_NO_OPEN': '1'} if name == 'studio' else base      # 只有它的测试会真去开浏览器；口播剪辑有一项测试专门查“没设这个变量时”的行为，不能带
+        env = {**base, 'THINKCUT_NO_OPEN': '1'} if name == 'studio' else base      # 只有它的测试会真去开“预览”；口播剪辑有一项测试专门查“没设这个变量时”的行为，不能带
         if not cmds: failed.append((name, '（没找到测试）', '这个文件夹没有 bin/run_tests.sh，也没有 bin/test_project.py')); continue
         for cmd in cmds:
             t = time.time()

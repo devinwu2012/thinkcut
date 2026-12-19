@@ -166,7 +166,7 @@ MCP_BACKUP = re.compile(r'^(.*)(?:_archived_v\d+|_rolled_back_\d{6})$')
 
 
 async def validate_timeline_inventory(session, before, allowed, final):
-    """交付前后对时间线清单：只许多出这次交付自己的。别的时间线的 MCP 备份（后台 AI 经达芬奇 MCP 改过别的线，2026-11-28 开 MCP）不算多出；
+    """交付前后对时间线清单：只许多出这次交付自己的。别的时间线的 MCP 备份（AI 经达芬奇 MCP 改过别的线，2026-11-28 开 MCP）不算多出；
     这次交付自己那几条线的备份照旧算——那说明交付途中有人经 MCP 改了它（交付拿着达芬奇写入锁，护栏这时拒 MCP 的写操作，正常不会有）。"""
     names = {row['name'] for row in (await call(session, 'timeline', 'list'))['timelines']}
     mine = set(allowed) | {final}

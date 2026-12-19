@@ -21,7 +21,7 @@ INIT_KEEP = ('subtitle_keywords', 'subtitle_replace', 'subtitle_key_color', 'sub
 
 def default_title(d):
     """没写 --title 时的片名：项目用 项目.json 的 title（没有就用项目文件夹名去掉 6 位编号），不是标准项目才用片子目录名。
-    2026-11-23 初稿模式实测：片子目录固定叫“自动剪辑”，审片台顶上片名就显示成了“自动剪辑”。"""
+    2026-11-23 初稿模式实测：片子目录固定叫“自动剪辑”，片名就显示成了“自动剪辑”。"""
     import json, re
     root = next((q for q in [d, *d.parents] if (q / '项目.json').is_file()), None)
     if not root: return d.name
@@ -32,7 +32,7 @@ def default_title(d):
 
 def cmd_note(a):
     """note：往项目的 02_制作/反馈记录.md 末尾加一行，时间用电脑的钟（2026-11-23 初稿模式实测：AI 手写的时间是估的，
-    比审片台记的用户点击时间晚了半小时，看起来像“用户在发布前就点了”）。"""
+    比程序记的用户确认时间晚了半小时，看起来像“用户在发布前就确认了”）。"""
     d = Path(a.dir).expanduser().resolve()
     root = next((q for q in [d, *d.parents] if (q / '项目.json').is_file()), None)
     f = (root / '02_制作' if root else d) / '反馈记录.md'
@@ -64,7 +64,7 @@ def cmd_init(a):
         note = (f"\n原 job.json 已备份：{bak}\n带过来的设置：{'、'.join(kept) or '没有'}"
                 + (f"\n没带过来（要重新确认或重新生成，原值在备份里）：{'、'.join(lost)}" if lost else ''))
         if old.get('review_timeline'):      # 2026-11-29 261114：换口播后审核线没人重建，页面也没提。这里说清楚；审片栏会出“审核线要重建”和一键让 AI 重建
-            note += f"\n审核线要重建：以前那条「{old['review_timeline']}」是按原来的口播做的，没带过来。按 references/初稿模式.md「占位怎么换」做完后面的步骤再 review；审片栏里也会提示。"
+            note += f"\n审核线要重建：以前那条「{old['review_timeline']}」是按原来的口播做的，没带过来。按 references/初稿模式.md「占位怎么换」做完后面的步骤再 review，在对话里告诉用户新审核线的名字。"
     wj(jf, job)
     words_f = d / '口播字时间.json'
     if note and old.get('aroll') != job['aroll'] and words_f.exists():
@@ -73,8 +73,8 @@ def cmd_init(a):
         aroll.words(Job(d)); note += f'\n换了口播，口播字时间.json 已按新口播重算（旧的备份：{wbak.name}）'
     spec = d / '分镜规格.json'
     if not spec.exists():
-        wj(spec, {'说明': '卡点 [词, 从第几秒之后找, 偏移秒, 取词尾?]；镜头 a/b 写卡点名或秒；写法见 references/分镜规格.md',
-                  'anchors': {}, 'shots': [], 'pip': {'min_seconds': 6, 'right': [], 'never': []},
+        wj(spec, {'说明': '卡点 [词, 从第几秒之后找, 偏移秒, 取词尾?]；镜头 a/b 写卡点名或秒；视觉可在全片或单镜写自由描述，未写按内容设计；写法见 references/分镜规格.md',
+                  'anchors': {}, 'shots': [], 'pip': {'auto': False, 'min_seconds': 6, 'right': [], 'never': []},
                   'sounds': {'POP': 'UI+弹出，弹出+6.mp3', 'RISE': '咻-起身01+可爱.mp3', 'WHOOSH': '咻+唰+转场音效.mp3', 'ALERT': '弹出窗口提示音效.mp3',
                              'DING': '闪-想到+叮.mp3', 'TECH': '电子触摸-科技-综艺特效.mp3', 'TYPE': '打字声.mp3', 'TICK': '科技单击3.mp3', 'ZOOM': '唰音效刷出标题.mp3',
                              'MARKER': 'mixkit-pen-marker-line-2998.wav', 'SLASH': 'mixkit-paper-quick-slice-2384.wav', 'SCRAPE': 'mixkit-sand-swish-1494.wav',
@@ -97,15 +97,15 @@ def main():
     p = c('note', '随手记反馈：往项目 02_制作/反馈记录.md 加一行，时间自动用电脑的钟（dir 写项目文件夹）')
     p.add_argument('--step', required=True, help='环节，如 口播、分镜、封面'); p.add_argument('--who', required=True, help='谁先发现：用户、AI自查、工具拦下')
     p.add_argument('--what', required=True, help='发生了什么（用户原话）'); p.add_argument('--how', required=True, help='当时怎么处理')
-    p = c('assume', '全片层面的假设（画幅、没做动画的原因等）：记进 job.json，显示在审片栏栏头下方；不带文字只列出'); p.add_argument('text', nargs='?'); p.add_argument('--clear', action='store_true', help='清空')
+    p = c('assume', '全片层面的假设（画幅、没做动画的原因等）：记进 job.json，status 会列出、汇报时告诉用户；不带文字只列出'); p.add_argument('text', nargs='?'); p.add_argument('--clear', action='store_true', help='清空')
     c('doctor', '检查环境（项目文件夹可省）', dir=False).add_argument('dir', nargs='?')
-    c('resolve-status', '只读看一眼达芬奇：开没开、哪个工程、当前时间线、每条画面轨（名字、片段数、锁没锁）。后台 AI 用它代替 pgrep 和自己写脚本连达芬奇（会交给审片台代办）', dir=False)
+    c('resolve-status', '只读看一眼达芬奇：开没开、哪个工程、当前时间线、每条画面轨（名字、片段数、锁没锁）。AI 用它代替 pgrep 和自己写脚本连达芬奇', dir=False)
     c('status', '这个项目做到哪一步、哪些要重跑、下一步跑什么（换会话或换机器接着做时先看）')
     c('nav-target', '出导航条时章节导航（程序目录下的 chapters）该用的画布、条高、帧率和覆盖区间')
     p = c('nav-draft', '写出章节导航 project.json 初稿（导航/project.json）：画布、条高、帧率、覆盖区间、字幕指纹自动填，章节用 --chapter 给')
     p.add_argument('--chapter', action='append', metavar='短标签@从哪开始', help='每章一个：短标签两到五个字；从哪开始写秒数或口播里的一句原话'); p.add_argument('--force', action='store_true', help='已有 project.json 也重写（旧的改名留着）')
     p = c('words', '每个字在成片上的时间 → 口播字时间.json')
-    p.add_argument('--cut', metavar='起-止', help='主线上直接删了一段口播、后面整体往前挪之后跑：秒数（326.69-330.06）或帧号（9791f-9892f）。字时间和审片意见的时间跟着挪，以后重跑 words 照样删')
+    p.add_argument('--cut', metavar='起-止', help='主线上直接删了一段口播、后面整体往前挪之后跑：秒数（326.69-330.06）或帧号（9791f-9892f）。字时间跟着挪，以后重跑 words 照样删')
     c('aroll-render', '按 a-roll 保留段出 4K 口播画面 → 合成/A肉.mov（做小圆圈和检查图用）')
     c('beats', '分镜规格.json → 分镜.json（卡点秒数、人脸/动画镜头、小圆圈、音效）')
     c('anim-new', '（已下线：老代码动画不再新建，新项目用 blender-new、hf-new；老项目重出用 anim-render）')
@@ -119,7 +119,7 @@ def main():
     # —— 动画硬步骤与总装（2026-11-12 水电反馈，“动画与包装系统”会话加）——
     p = c('blender-new', '复制 Blender 出片模板到 项目文件夹/Blender_<名字>'); p.add_argument('name')
     p = c('hf-new', '复制 HyperFrames 网页动画模板到 项目文件夹/HF_<名字>（文字、数据、卡片、示意类镜头）'); p.add_argument('name')
-    p = c('anim-confirm', '记一条用户确认（标签位置/地图；样张授权免看）。样张、草图只认用户在审片台点的“可以／选这个”（点了自动记上），不收对话里的原话（2026-11-22 新1）；整段渲染前没有就拦')
+    p = c('anim-confirm', '记一条用户确认（样张、草图、标签位置、地图；样张授权免看）：--words 写用户在对话里针对这几个镜头说的原话（逐字，不是 AI 的转述）；整段渲染前没有就列成“初稿·未确认”')
     p.add_argument('--kind', required=True, choices=['样张', '草图', '标签位置', '地图']); p.add_argument('--project', required=True, help='动画工程目录（动画/ 或 Blender_xxx/）')
     p.add_argument('--shots', default='', help='镜头 id，逗号分隔'); p.add_argument('--files', default='', help='样张/草图图片，逗号分隔（样张、草图必须带至少一张存在的图片）')
     p.add_argument('--words', required=True, help='用户原话'); p.add_argument('--check', action='append', help='草图逐条对照：“口播要点=画面里怎么表现”，每条要点一个')
@@ -153,8 +153,8 @@ def main():
     p = c('export', '导出 4K 成片（mp4）'); p.add_argument('--name', help='要导的时间线（默认审核线；不能是主线）'); p.add_argument('--seconds', type=float, help='只导前几秒（测试，最多 30 秒；不做音量平衡，不改音效表/音量表）')
     p.add_argument('--codec', default='H265')
     p.add_argument('--out', help='写成 .mp4/.mov 结尾就直接导成这个文件；写文件夹就放进去；不写：整片导到 03_成片/YYMMDD_项目名.mp4（同名旧版挪进 历史/）＋同名 .srt')
-    p.add_argument('--user-ok', help='用户说过的原话，只当备注记进导出记录。整片导出的闸是：用户在审片台点过审核线“定稿”（2026-11-22 用户定“先做出来再改”，取代原来的“带原话才导”；AI 不能替用户点）')
-    p.add_argument('--未看样张用户同意', dest='unseen_ok', help='有用户没看过样张的动画镜头时（check 会列出），用户同意照导的原话；记进导出记录')
+    p.add_argument('--user-ok', metavar='用户原话', help='整片导出必须带：用户在对话里看完达芬奇里的审核线后说可以导出的原话（逐字照抄，不是 AI 的转述），记进 job.json 的 export_ok。没有就不导；试导 --seconds 不用')
+    p.add_argument('--未看样张用户同意', dest='unseen_ok', help='有用户没看过样张的动画镜头时（check 会列出），用户同意照导的原话；不写就按 --user-ok 的原话记进导出记录')
     g = p.add_mutually_exclusive_group()   # 默认先用达芬奇 21.1 原生“标准化音频电平”平衡（人声真峰值 -1、音效各自 -26 LKFS），发现手调就停下
     g.add_argument('--balance', dest='balance', action='store_const', const=True, default=None, help='强制平衡，连手调过的音量也覆盖')
     g.add_argument('--no-balance', dest='balance', action='store_const', const=False, help='不平衡，按审核线上现在的音量直接导')
@@ -163,49 +163,7 @@ def main():
     p.add_argument('--name', help='时间线（默认审核线）'); p.add_argument('--amount', type=int, default=70, help='人声隔离强度（默认 70）')
     p = c('aroll-polish', '剪口播交付后直接修音（2026-11-27 261114 新1）：不要动画项目，在主线副本「v4_修音_<主线时间>」上做 voice-polish，修好的口播放到主线上（主线加修音轨、关音频 1；做完副本收起来）；dir 写剪口播工程（<片名>_AI剪辑）')
     p.add_argument('--amount', type=int, default=70, help='人声隔离强度（默认 70）')
-    p = c('workbench', '审片台：起本机网页（8 个栏目：写稿＝页面上的“文稿”、文案＝页面上的“口播精剪”、口播试听＝“配音试听”、动画、审核线＝“审片”、导航文字（并入审片）、封面、上传文案＝“发布”），打印网址；已在跑就复用。还没 init 时也能开（项目文件夹写项目文件夹：只有文案栏；剪完口播多一个口播精剪栏）。发布一项给用户看、读结果、回复也用它。说明见 references/审片工作台.md')
-    p.add_argument('--round', type=int, help='换到第几轮（每轮新审核线建好后写）'); p.add_argument('--port', type=int, help='指定端口（默认从 8765 起找空的）')
-    p.add_argument('--aroll', help='口播阶段（还没 job.json）用：剪口播工程目录；有 job.json 时以它的 aroll 为准。项目文件夹也可以直接写剪口播工程或项目根')
-    p.add_argument('--column', help='打开到哪一栏（review 建好审核线后打开到“审核线”）')
-    p.add_argument('--stop', action='store_true', help='停掉本项目的审片台'); p.add_argument('--list', action='store_true', help='读结果：这一轮审核线的标记＋其余栏目用户已定稿或写了要求、AI 还没处理的项和用户改的字')
-    p.add_argument('--all', action='store_true', help='和 --list 一起用：列全部轮次、全部项'); p.add_argument('--reply', metavar='编号', help='回复：审核线标记写数字（要 --status）；其余栏目的项写 [] 里的编号（如 动3、封1、改2）')
-    p.add_argument('--status', choices=['已改', '没改', '问你'], help='和 --reply 一起用（审核线标记）：已改／没改；拿不准范围就写 问你（--note 写问题，最好给两三种理解让用户挑），等用户在卡片上回答');
-    p.add_argument('--options', metavar='选项', help='和 --reply 一起用：给用户点的选项按钮，竖线分开，写成一眼看懂的大白话，如 "A 片尾多留 1 秒|B 不加时长、提前出|C 只在最后闪一下"（审核线标记配 --status 问你；其余栏目的项直接 --reply 编号 --note 问题 --options …）');
-    p.add_argument('--where', metavar='时间段', help='成片哪几段（秒或 分:秒，逗号分隔，如 "0:12-0:15,4:19.96-4:32.74"）：和 --reply 数字 --status 已改/没改 一起用＝这条意见实际改了哪几处；和 --reply 动3 或 --publish 一起用＝这一项在成片哪几段。用户在事项卡上点“▶ 达芬奇 m:ss”就跳过去看（2026-12-03）'); p.add_argument('--note', help='和 --reply 一起用：改了什么／为什么没改；和 --publish 一起用：这一版的说明')
-    p.add_argument('--publish', metavar='栏目', help='发布一项给用户看：文案、口播试听、动画、导航文字、封面、上传文案')
-    p.add_argument('--wait', action='store_true', help='挂着等用户在页面上点“提交 AI”：点了就打印要处理的清单并退出（Claude Code 放后台跑，退出会叫醒 AI；处理完再起一次接着等）')
-    p.add_argument('--wait-timeout', type=float, default=0, metavar='秒', help='和 --wait 一起用：最多等多少秒（默认一直等）')
-    p.add_argument('--rewrite', metavar='稿N', help='文案栏：针对用户的一条意见交改写建议（把哪几段改成什么，可以多处、可以整篇），配 --json 改写.json、可带 --note 说明；只是建议，用户在页面上逐处点“采纳”才写进文案文件'); p.add_argument('--json', metavar='文件', help='和 --rewrite 一起用：改写内容（格式见 references/审片工作台.md「文案栏」）')
-    p.add_argument('--withdraw', metavar='编号', help='撤回一项（发布错了或用不上了；不删，页面和 --list 不再显示），可带 --note 说明');
-    p.add_argument('--add-material', nargs='+', metavar='路径', help='往项目 01_原始素材 里放素材：这台 Mac 上的文件或文件夹（复制，原文件不动；同名不覆盖、改成“名字 (2)”；复制到一半断了不留半截）。和文稿栏“素材”、对话框拖进来的是同一套，记在 审片工作台/备料.json（2026-11-27 对话框）')
-    p.add_argument('--title', help='和 --publish 一起用：卡片标题'); p.add_argument('--look', help='和 --publish 一起用：一句“看哪里、确认什么”')
-    p.add_argument('--kind', choices=['多选一', '可以', '试听', '改字'], help='和 --publish 一起用：多选一（每个选项下“选这个”）、可以、试听（音频）、改字（默认 可以）')
-    p.add_argument('--files', help='和 --publish/--reply 一起用：图片、视频（mp4/mov/webm）或音频，逗号分隔（--reply 带文件＝换新版）'); p.add_argument('--labels', help='每个文件的名字，逗号分隔（多选一默认 A、B、C）')
-    p.add_argument('--key', help='和 --publish 一起用：这一项的固定名字，同名再发布＝换新版'); p.add_argument('--id', help='和 --publish 一起用：换新版的那一项的编号')
-    p.add_argument('--for', dest='for_', metavar='意见编号', help='和 --publish 一起用：这一项是为哪条意见出的（审片意见 #12、文稿意见 稿2，或别的项 动3）。页面上挂进那张事项卡，用户在卡里直接看、直接点“可以”，不用换栏找（2026-12-03 统一事项栏）')
-    p.add_argument('--item', metavar='项编号', help='和 --reply 数字 --status 已改 一起用：为这条意见出的样张、封面等的编号（如 动3，几个用逗号分开）。页面上挂进同一张事项卡；不要再写“请去动画栏看”')
-    p.add_argument('--assume', metavar='假设', help='和 --publish 一起用：初稿里 AI 拿不准、没问用户、按最合理的做了的地方，卡片上显示“我是这么假设的：…”（2026-11-22 用户定：先做出来再改）')
-    p.add_argument('--draft', action='store_true', help='和 --publish 一起用：这一版是没问用户、按 AI 判断做的初稿（卡片上挂“初稿”小标签）')
-    p.add_argument('--placeholder', action='store_true', help='和 --publish 一起用：里面是占位的东西（机器配音、生成图），卡片上挂“占位”小标签')
-    p.add_argument('--anim', choices=['样张', '草图'], help='动画样张/草图：用户点了就记进 合成/确认记录.json（anim.gate 认）；要 --project、--shots')
-    p.add_argument('--project', help='和 --anim 一起用：动画工程文件夹'); p.add_argument('--shots', help='和 --anim 一起用：镜头，逗号分隔')
-    p.add_argument('--check', action='append', help='和 --anim 草图 一起用：“口播要点=画面里怎么表现”，每条要点一个；只对某个选项的写“A:要点=画面”')
-    p = c('home', '首页：一个固定入口（本机 8760 端口）看到所有项目、新建项目，双击一个项目进入它的审片台；--wait＝AI 一条命令等所有项目。说明见 references/审片工作台.md「首页」', dir=False)
-    p.add_argument('--root', help='放项目的文件夹（默认是配置档里默认 IP 的项目文件夹；也可设环境变量 THINKCUT_VIDEO_ROOT）'); p.add_argument('--port', type=int, help='首页端口（默认 8760）')
-    p.add_argument('--film-ports', help='首页替项目起审片台时用的端口范围，如 8765-8784（默认就是这个）')
-    p.add_argument('--stop', action='store_true', help='停掉首页（各个项目的审片台不受影响）')
-    p.add_argument('--wait', action='store_true', help='AI 用：挂着等所有项目，任何一个项目有人点“提交 AI”就打印是哪个项目的什么事并退出（Claude Code 放后台跑）')
-    p.add_argument('--wait-timeout', type=float, default=0, metavar='秒', help='和 --wait 一起用：最多等多少秒（默认一直等）')
-    p = c('task', '子任务（2026-12-01）：总管 AI 开长活（封面、动画、导航条、B-roll、简介标签、其他）并行做，交给审片台开一个独立的后台 AI；list 看各子任务的状态', dir=False)
-    p.add_argument('action', choices=['start', 'list', 'where']); p.add_argument('kind', nargs='?', help='种类：封面、动画、导航条、B-roll、简介标签、其他；where 时写子任务编号')
-    p.add_argument('want', nargs='?', default='', help='要求（写清用户要什么；子任务不带总对话的历史）')
-    p.add_argument('--dir', default='.', help='项目的审片台数据文件夹（02_制作/自动剪辑）或项目文件夹，默认当前文件夹')
-    p.add_argument('--where', metavar='时间段', help='和 where 一起用：这个子任务改了成片哪几段，如 "0:11-0:40,4:19.96-4:32.74"（事项卡上一点达芬奇就跳过去）')
-    p.add_argument('--for', dest='for_', metavar='意见编号', help='为哪条意见开的（审片意见 #12、文稿意见 稿2、项 动3）：页面上这个子任务挂进那张事项卡')
-    p.add_argument('--wait', type=float, default=8, help=argparse.SUPPRESS)
     a = ap.parse_args()
-    if a.cmd == 'task':
-        from thinkcut import task; return task.cli(task.job_dir(a.dir), a)
     if a.cmd == 'init': return cmd_init(a)
     if a.cmd == 'note': return cmd_note(a)
     if a.cmd == 'assume':
@@ -216,14 +174,10 @@ def main():
         from thinkcut import doctor; sys.exit(0 if doctor.run(Job(a.dir) if a.dir else None) else 1)
     if a.cmd == 'resolve-status':
         from thinkcut import resolve; print(json.dumps(resolve.live_status(), ensure_ascii=False, indent=1)); return
-    if a.cmd == 'home':
-        from thinkcut import home; return home.cli(a)
-    if a.cmd == 'workbench':            # 口播阶段（还没 job.json）也能开，只有“口播剪辑”栏（2026-11-22 用户定）
-        from thinkcut import workbench; return workbench.cli(workbench.open_film(a.dir, a.aroll), a)
     if a.cmd == 'aroll-polish':
         from thinkcut import voice; return voice.aroll_cmd(a.dir, a.amount)
     job = Job(a.dir)
-    if a.cmd in HEAVY:                            # CPU 重的本地渲染：后台 AI 里过渲染闸门（bin/render_gate.py，2026-12-01 子任务并行），同时最多几个，多的排队
+    if a.cmd in HEAVY:                            # CPU 重的本地渲染：设了 THINKCUT_RENDER_GATE 时过渲染闸门（bin/render_gate.py，2026-12-01），同时最多几个，多的排队
         with render_slot(a.cmd): return run_cmd(a, job)
     return run_cmd(a, job)
 
@@ -256,5 +210,4 @@ def run_cmd(a, job):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'bin')); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办（2026-11-26）
     main()

@@ -54,6 +54,10 @@ with tempfile.TemporaryDirectory() as t:
     check(g0.endswith('concat=n=1:v=1:a=1[vc][ac];[vc]crop=216:288:0:48,scale=2160:2880:flags=lanczos,setsar=1[vo]') and not list((F / '合成').glob('A肉_人像下移*')),
           '没写 人像下移：滤镜和以前一字不差（老片子 A肉 不变），不多出文件')
     a0 = col(F / '合成' / 'A肉.mov')
+    rotated = t / '转向.mov'
+    subprocess.run(['ffmpeg', '-v', 'error', '-display_rotation', '-90', '-i', str(src), '-c', 'copy', str(rotated)], check=True)
+    check(aroll.display_size(rotated) == (384, 216) and aroll.display_size(src) == (216, 384),
+          '旋转矩阵只应用一次，按实际显示方向裁切')
     aroll.render(mk(人像下移=230)); sh = F / '合成' / 'A肉_人像下移230.mov'; a1 = col(F / '合成' / 'A肉.mov'); s1 = col(sh)
     d = np.abs(s1[600:2600] - a0[600 - 230:2600 - 230]).mean(); d0 = np.abs(s1[600:2600] - a0[600:2600]).mean()
     pr = rendang.probe(sh)

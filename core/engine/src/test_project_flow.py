@@ -155,11 +155,11 @@ class ProjectFlowTests(unittest.TestCase):
         (self.run_dir / 'review_decisions.json').write_text(json.dumps(decisions, ensure_ascii=False))
         again = subprocess.run([sys.executable, str(HERE / 'prepare_new_review.py')], env=self.env, cwd=HERE, capture_output=True, text=True)
         self.assertIn('Review already exists', again.stderr); self.assertIn('edit_project.py reopen', again.stderr)   # 报错里指路
-        # 用户在页面上动过：不回退，指路到审片台口播剪辑栏
+        # 用户在页面上动过：不回退，让 AI 先在对话里问用户
         state = self.read('review_v2_state.json')
         (self.run_dir / 'review_v2_state.json').write_text(json.dumps({**state, 'overrides': {'semantic_0': 'skip'}}))
         result = self.reopen()
-        self.assertNotEqual(result.returncode, 0); self.assertIn('改过删改卡片的取舍', result.stderr); self.assertIn('审片台口播剪辑栏', result.stderr)
+        self.assertNotEqual(result.returncode, 0); self.assertIn('改过删改卡片的取舍', result.stderr); self.assertIn('先在对话里跟用户确认', result.stderr)
         self.assertTrue((self.run_dir / 'review_v2.json').exists())
         (self.run_dir / 'review_v2_state.json').write_text(json.dumps(state))
         result = self.reopen()

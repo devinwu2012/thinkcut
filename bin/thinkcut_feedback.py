@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """交反馈单（2026-11-28）：把项目里写好的反馈单放进程序文件夹的 internal/经验/待审/（thinkcut-feedback 第 4 步）。
-后台 AI 在沙盒里写不了程序文件夹，这条命令会交给审片台代办；本地对话里也能用。只收 .md、名字照规矩，不覆盖已有的（同名加 _2、_3）。
+对话里的 AI 用它交反馈单。只收 .md、名字照规矩，不覆盖已有的（同名加 _2、_3）。
   python3 bin/thinkcut_feedback.py submit <项目里的反馈单.md>
 公开版没有 internal/：不放，告诉你反馈单留在项目里。"""
 import argparse
@@ -38,5 +38,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parent)); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办
     sys.exit(main())

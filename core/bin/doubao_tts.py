@@ -394,8 +394,7 @@ def build(root, text, source_note, args, key_loader=load_key, opener=urlopen, lo
     sidecar_of(mov).write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding='utf-8')
     log(f'配音做好了：{mov}（{seconds:.1f} 秒，{frames} 帧；这次新合成 {fresh} 段、计费约 {billed} 字）')
     log(f'记录：{sidecar_of(mov)}（标着“机器配音占位”，带每个字的时间）')
-    log(f'发试听（审片台“口播试听”栏，init 之后）：thinkcut_edit.py workbench <片子目录> --publish 口播试听 --kind 试听 --files "{mov}" --title "机器配音占位" --look "…" --draft --placeholder；'
-        '直接给这个 .mov 就行，审片台自动抽出声音，不用自己转 mp3')
+    log(f'给用户试听：在对话里把这个文件路径发给用户（{mov}），说明这是机器配音占位，问语速、读音行不行')
     return mov
 
 
@@ -411,7 +410,7 @@ def prepare(root, mov, log=print):
         decisions.write_text(json.dumps({'reviewer': '机器配音占位：照定稿文案合成，没有重录、口误可删', 'limitations': ['机器配音，不是用户的声音；换真口播后按正常流程重剪'],
                                          'cuts': []}, ensure_ascii=False, indent=1), encoding='utf-8')
         log(f'已写好“什么都不删”的选择：{decisions}')
-    log(f'下一步：python3 bin/edit_project.py finish --project-dir "{folder}" --no-serve → corrections --done（字幕就是文案原文，通读一遍）→ deliver；'
+    log(f'下一步：python3 bin/edit_project.py finish --project-dir "{folder}" → corrections --done（字幕就是文案原文，通读一遍）→ deliver；'
         '机器配音不用 1.2 倍速、不用修音、不用人工气口精修。')
     return folder
 
@@ -449,6 +448,4 @@ def main(argv=None, **kw):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin')); import thinkcut_broker      # noqa: E402
-    thinkcut_broker.hook(__file__)     # 后台 AI：设了代办文件夹才交给代办（2026-11-30 起不设）；对话里不该跑的停下
     main()

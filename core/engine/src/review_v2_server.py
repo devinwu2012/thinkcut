@@ -1,6 +1,6 @@
-"""剪口播的后台（审片台“口播剪辑”栏的文字剪辑器用它）：逐字删改、字幕纠错、分段、保存到达芬奇、预览片段。
-2026-11-22 用户定：原来单独的审核网页并进审片台“口播剪辑”栏，页面在 thinkcut-edit 的 assets/审片工作台/文案剪辑.html，
-由审片台转发请求过来；这里不再给页面，直接打开本服务的地址只说一句“已并入审片台”并给出审片台的地址。"""
+"""剪口播的后台（edit_project.py serve 起）：逐字删改、字幕纠错、分段、保存到达芬奇、预览片段的接口。
+2026-12-06 用户定：不再用网页，剪口播在对话里做——用户说哪里要改，AI 改 审核/review_decisions.json 或用 corrections，再 deliver 放进达芬奇给用户看。
+这里不给页面，直接打开本服务的地址只说一句“剪口播没有网页了”。"""
 import json
 import hashlib
 import os
@@ -18,7 +18,7 @@ from review_build import active_map, build_full
 import paragraph_editor
 from local_repetitions import refresh as refresh_repetitions
 
-from project_runtime import NAME, CONFIG, TOTAL, SPEED
+from project_runtime import CONFIG, TOTAL, SPEED
 from web_delivery import DeliveryJob
 from source_guard import verify_source,SourceChanged
 from prepare_mvp_delivery import exclusive_lock, delivering
@@ -29,7 +29,7 @@ DELIVERY=DeliveryJob(RUN,ROOT.parent/'bin/edit_project.py',LOCK)
 JOB={'running':False,'error':None}
 PART_SECONDS=360/(30000/1001)
 PART_LOCKS={}
-TIMEOUT_MESSAGE='处理原片超过限定时间没完成（NAS 慢或原片太大），这次没有改动。稍等再试一次；还不行就重开审片台。'
+TIMEOUT_MESSAGE='处理原片超过限定时间没完成（NAS 慢或原片太大），这次没有改动。稍等再试一次；还不行就让 AI 运行 edit_project.py stop 再 serve 重起剪口播后台。'
 class FfmpegMissing(RuntimeError):
     """这台 Mac 找不到 ffmpeg，预览片段转不出来。"""
 
@@ -56,7 +56,7 @@ def preview_part(index):
         if not path.exists():
             temporary=path.with_name(path.stem+'.partial-'+__import__('uuid').uuid4().hex[:8]+'.mp4')
             ffmpeg=shutil.which('ffmpeg')
-            if not ffmpeg:raise FfmpegMissing('这台 Mac 找不到 ffmpeg（没装，或不在 PATH 里），预览画面出不来。请让 AI 运行 bash bin/setup_mac.sh 装好后重开审片台。')
+            if not ffmpeg:raise FfmpegMissing('这台 Mac 找不到 ffmpeg（没装，或不在 PATH 里），预览画面出不来。请让 AI 运行 bash bin/setup_mac.sh 装好后再试。')
             try:
                 process=subprocess.run([ffmpeg,'-hide_banner','-loglevel','error','-nostdin','-y',*preview_inputs(index,source),
                     '-c:v','h264_videotoolbox','-b:v','2000k','-c:a','aac','-b:a','128k','-movflags','+faststart',str(temporary)],
@@ -145,15 +145,11 @@ def rebuild():
 
 
 def merged_page():
-    """直接打开本服务地址时的那一页：已并入审片台，给出审片台的地址（审片台起来时写在 审核/审片台.json）。"""
-    try:url=json.loads((RUN/'审片台.json').read_text()).get('url') or ''
-    except (OSError,ValueError):url=''
-    link=(f'<p><a href="{html.escape(url)}#%E6%96%87%E6%A1%88">打开审片台的“口播剪辑”栏：{html.escape(url)}</a></p>' if url.startswith('http://127.0.0.1:') else '')
-    return ('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>已并入审片台</title>'
+    """直接打开本服务地址时的那一页：剪口播没有网页了（2026-12-06），说一句在对话里怎么做。"""
+    return ('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>剪口播没有网页了</title>'
             '<body style="font:15px/1.7 -apple-system,BlinkMacSystemFont,\'PingFang SC\',sans-serif;background:#f5f5f7;color:#1d1d1f;padding:40px">'
-            f'<h1 style="font-size:20px">{html.escape(RUN.parent.name)}：文稿剪辑已并入审片台</h1>'
-            '<p>剪口播（改文字做剪辑、保存到达芬奇）现在在审片台的“口播剪辑”栏里，这个单独的网页不再用了。</p>'+link+
-            '<p style="color:#6e6e73">审片台没开着就让 AI 运行 edit_project.py serve --project-dir &lt;剪口播工程&gt;，它会打开审片台、停在“口播剪辑”栏。</p></body></html>')
+            f'<h1 style="font-size:20px">{html.escape(RUN.parent.name)}：剪口播没有网页了</h1>'
+            '<p>剪口播（删句、改字幕、保存到达芬奇）现在在和 AI 的对话里做：告诉 AI 哪里要改，AI 改完放进达芬奇的主线，你在达芬奇里看。</p></body></html>')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -177,9 +173,6 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid_host(): self.send_error(403);return
         verify_source(CONFIG,RUN)
         if self.path=='/':return self.reply(merged_page(),'text/html')
-        # 审片台给文字剪辑器页面填预览片段的长度（页面在审片台那边）
-        if self.path=='/editor-page-info':
-            return self.reply({'name':NAME,**({'segment_seconds':PART_SECONDS,'source_duration':TOTAL/(30000/1001)} if CONFIG else {})})
         if self.path=='/resolve-sync.js':return self.reply((ROOT/'resolve_sync.js').read_text(),'application/javascript')
         if self.path=='/preview-source.js':return self.reply((ROOT/'preview_source.js').read_text(),'application/javascript')
         if self.path=='/caption-engine.js':return self.reply((ROOT/'caption_engine.js').read_text(),'application/javascript')

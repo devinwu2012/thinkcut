@@ -234,6 +234,10 @@ def compile_spec(spec, tokens, end_default, pip_min=6.0, pushes=None, events=Non
     BS = []
     for s in spec['shots']:
         sh = dict(id=s['id'], kind='B', a=T(s['a']), b=T(s['b']), warp=[[T(p[0]), p[1], p[2]] for p in s['warp']] if s.get('warp') else None)
+        visual = s.get('视觉', spec.get('视觉'))
+        if visual is not None:
+            if not isinstance(visual, str): die(f"镜头 {s['id']} 的视觉请用文字描述")
+            sh['视觉'] = visual.strip()
         sh.update(live_fields(s, sh, T))
         BS.append(sh)
     BS.sort(key=lambda s: s['a'])
@@ -251,7 +255,7 @@ def compile_spec(spec, tokens, end_default, pip_min=6.0, pushes=None, events=Non
     while i < len(SHOTS):
         j = i
         while j < len(SHOTS) and SHOTS[j]['kind'] == 'B': j += 1
-        if j > i and SHOTS[j - 1]['b'] - SHOTS[i]['a'] > P.get('min_seconds', pip_min):
+        if P.get('auto', True) and j > i and SHOTS[j - 1]['b'] - SHOTS[i]['a'] > P.get('min_seconds', pip_min):
             side = 'R' if any(SHOTS[k]['id'] in right for k in range(i, j)) else 'L'
             for k in range(i, j): SHOTS[k]['pip'] = side
         i = max(j, i + 1)

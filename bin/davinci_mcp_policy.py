@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""后台 AI 用达芬奇 MCP 的规矩（2026-11-28 用户定“开达芬奇 MCP”）：哪些工具、动作能用，哪些拦，写之前要拿哪把锁。
-护栏程序 bin/davinci_mcp_guard.py（Claude、Codex 都启动它，它再启动用户装的达芬奇 MCP）和设置页、engine 参数都读这一份，两边一致。
-只用标准库（护栏跑在达芬奇 MCP 自己的 Python 里，审片台跑在系统 Python 3.9 里）。
+"""AI 用达芬奇 MCP 的规矩（2026-11-28 用户定“开达芬奇 MCP”）：哪些工具、动作能用，哪些拦，写之前要拿哪把锁。
+护栏程序 bin/davinci_mcp_guard.py（Claude、Codex 配置成启动它，它再启动用户装的达芬奇 MCP）读这一份。
+只用标准库（护栏跑在达芬奇 MCP 自己的 Python 里，测试跑在系统 Python 3.9 里）。
 
 - 整个工具禁用（TOOLS_OFF）：两边的客户端参数禁一次（Claude --disallowedTools、Codex disabled_tools），护栏不列出、调用也拒，再拦一次。
 - 时间线里面的删（TIMELINE_EDIT 这几个工具的 delete/remove/clear 动作）放行，当写操作（2026-12-02）。
 - 动作禁用（ACTION_OFF）：达芬奇 MCP 是“一个工具很多动作”，删除、渲染导出这类动作夹在 timeline、media_pool 这些常用工具里，客户端参数拦不到，由护栏按动作拒。
-- 写操作（不是只读的动作）：护栏先拿“同一时间只让一个会话写达芬奇”的锁（和代办跑的 thinkcut_edit.py、broll.py、fx.py 是同一把），拿不到就拒。
+- 写操作（不是只读的动作）：护栏先拿“同一时间只让一个会话写达芬奇”的锁（和 thinkcut_edit.py、broll.py、fx.py 是同一把），拿不到就拒。
 - 达芬奇 MCP 每改一次时间线会自动另存一条 “<名字>_archived_vNN” 备份（关不掉）：护栏在第一次写之前开一个“批次”（timeline_versioning begin_run），
   同一次 AI 处理里的多次修改只多一条备份；交付、建审核线时把这些备份导出 DRT 后删掉（达芬奇里只留主线和审核线，bin/davinci_timelines.py）。
 """
@@ -19,7 +19,7 @@ NAME = 'davinci-resolve'                  # 用户配置里这个 MCP 的名字�
 
 # 整个工具不给：名字 → 为什么
 TOOLS_OFF = {
-    'render': '渲染、导出成片：整片导出只认你在审片台页面点的定稿',
+    'render': '渲染、导出成片：整片导出走 thinkcut_edit.py export --user-ok（要你在对话里说可以导出的原话）',
     'render_presets': '导入导出渲染预设：和渲染导出一起不给',
     'resolve_control': '退出、重启达芬奇，切页面，改达芬奇偏好',
     'project_manager': '新建、打开、删除、导出工程：会换掉你正开着的工程',
@@ -44,7 +44,7 @@ TIMELINE_DELETE_OFF = {'delete_timelines'}
 # 能用的工具里也不给的动作（按动作名认）
 ACTION_OFF = [
     (re.compile(r'delete|remove|clear|purge|prune|unlink|relink|replace|reset'), '删除、清空、替换、断开媒体：这些删了 MCP 收不回来，要删请你在达芬奇里自己删（时间线里的删轨、删片段、删标记能删，改之前自动备份）'),
-    (re.compile(r'render|export|deliver|burnin|grab_and_export'), '渲染、导出：整片导出只认你在审片台页面点的定稿；导出文件会写到沙盒外'),
+    (re.compile(r'render|export|deliver|burnin|grab_and_export'), '渲染、导出：整片导出走 thinkcut_edit.py export --user-ok（要你在对话里说可以导出的原话）；导出文件会写到沙盒外'),
     (re.compile(r'quit|restart|install|load_burnin|set_preset|open_page'), '退出达芬奇、装东西、换整套预设'),
 ]
 # 只读的动作（不拿锁）：按动作名开头和结尾认；认不出来的一律当写操作（要拿锁）
@@ -69,11 +69,11 @@ def check(tool, action):
 
 RIPPLE_NOTE = ('ThinkCut 提醒：这是波纹删（后面整体往前挪）。删的是口播时，删完马上在项目文件夹跑 '
                '`thinkcut_edit.py words <项目> --cut <起帧>f-<止帧>f`（删掉的那段在时间线上的帧号），'
-               '不然审片台上后面的字、意见时间全比画面晚；字幕、导航条也要按新时间重出。')
+               '不然后面的字时间全比画面晚；字幕、导航条也要按新时间重出。')
 
 
 def after_note(tool, arguments):
-    """做完之后要提醒 AI 的话：波纹删口播 → 跑 words --cut（2026-12-03 一期片子：删了一句没跑，审片台字比画面晚 3.4 秒）。"""
+    """做完之后要提醒 AI 的话：波纹删口播 → 跑 words --cut（2026-12-03 一期片子：删了一句没跑，字比画面晚 3.4 秒）。"""
     arguments = arguments if isinstance(arguments, dict) else {}
     a = str(arguments.get('action') or '').lower(); p = arguments.get('params')
     if not isinstance(p, dict): p = {}
@@ -127,7 +127,7 @@ def upstream(name=NAME, config=None):
 
 
 def launcher(name=NAME, config=None):
-    """后台 AI 启动的是护栏：{'command': 达芬奇 MCP 自己的 Python, 'args': [护栏]}（没装、启动程序不是 Python 时返回 None）。"""
+    """MCP 客户端该启动的护栏：{'command': 达芬奇 MCP 自己的 Python, 'args': [护栏]}（没装、启动程序不是 Python 时返回 None）。"""
     up = upstream(name, config)
     if not up or not re.match(r'python[\d.]*$', Path(str(up['command'])).name): return None
     return {'command': str(up['command']), 'args': [str(GUARD), '--server', name], 'startup_timeout_sec': up.get('startup_timeout_sec')}

@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""本机渲染闸门（2026-12-01 子任务并行）：几件后台 AI 活同时跑时，CPU 重的本地渲染（动画出片、口播画面、导航条、HyperFrames、Blender、字幕整轨）
+"""本机渲染闸门（2026-12-01）：几件活同时跑时（比如几个 Claude 会话／子代理一起渲染），CPU 重的本地渲染（动画出片、口播画面、导航条、HyperFrames、Blender、字幕整轨）
 同一时间最多 N 个，多的排队，不让渲染互相拖慢。N 默认 逻辑核数/4（18 核 → 4；一个渲染本身就用满好几个核：Chrome／ffmpeg 多线程），
-设置里“渲染并发”可改，后台 AI 的环境变量 THINKCUT_RENDER_SLOTS 带过来。
+环境变量 THINKCUT_RENDER_SLOTS 可改。
 
 做法：~/.cache/ai-talking-head-edit/render-slots/ 下 N 个锁文件（fcntl，进程退出系统自动放锁），拿到哪个算哪个；拿到后设 THINKCUT_RENDER_SLOT，
-它起的子进程（几路 Chrome、ffmpeg）不再另拿（一个命令内部的并行照旧）。拿不到就等，等的时候写 THINKCUT_RENDER_WAIT_FILE（子任务卡片显示“等渲染”）。
-只在后台 AI 里生效（程序看到 THINKCUT_RENDER_GATE 才走闸门，engine.Adapter.env 设）；人在终端里跑不排队。
+它起的子进程（几路 Chrome、ffmpeg）不再另拿（一个命令内部的并行照旧）。拿不到就等，设了 THINKCUT_RENDER_WAIT_FILE 就在等的时候写这个文件（谁在等）。
+程序里的闸门要显式打开：设了 THINKCUT_RENDER_GATE（指着本文件）才走；不设（平常在对话里跑、人在终端里跑）不排队。
 
 用法：程序里 with slot('导航条 render'): …；命令行 python3 render_gate.py run -- 命令 参数…（AI 自己跑长的 ffmpeg 时套一层）。
 测试：THINKCUT_RENDER_DIR 换文件夹。
@@ -82,7 +82,7 @@ def slot(what='渲染', wait=None):
 
 
 def gated(what):
-    """程序入口用：后台 AI 里（THINKCUT_RENDER_GATE 设了）走闸门，别处什么也不做。"""
+    """程序入口用：设了 THINKCUT_RENDER_GATE 就走闸门，没设什么也不做。"""
     if not os.environ.get('THINKCUT_RENDER_GATE'): return contextlib.nullcontext()
     return slot(what)
 

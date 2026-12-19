@@ -1,4 +1,4 @@
-/* HyperFrames 镜头共用样式：字体、配色、画面区。颜色以 references/动画风格.md 和包装系统为准，这里不另起一套。 */
+/* HyperFrames 镜头共用样式：字体、配色、画面区。这里是兼容旧稿的默认值，镜头可独立覆盖。 */
 @font-face { font-family: "PF"; font-weight: 400; src: local("PingFang SC Regular"), local("PingFangSC-Regular"); }
 @font-face { font-family: "PF"; font-weight: 500; src: local("PingFang SC Medium"), local("PingFangSC-Medium"); }
 @font-face { font-family: "PF"; font-weight: 600; src: local("PingFang SC Semibold"), local("PingFangSC-Semibold"); }

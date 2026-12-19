@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Blender 出片（Blender 动画模板，2026-11-12 水电反馈新3/4/6/8）。三种用法：
   python3 出片.py --冒烟                       只出 A 镜头第 1 帧、25% 分辨率，改完 场景.py 先跑这一帧查脚本能不能跑（几秒）
-  python3 出片.py --样张 31.2,40.5 [--shot A10] 出这几个时刻的静帧（1080P，加上每个标签刚出现那一刻）→ 样张/，默认只给 AI 自查（不发审片台；用户点名要先看几帧时加 THINKCUT_ASK_USER=1 才发到“动画”栏），并打印“请看哪里、确认什么”
-  python3 出片.py --shot A10                    整段渲染，默认 1080P 审片版（scale 50）。要先有样张确认（用户在审片台点“可以”，或 anim-confirm --kind 样张），没有就拦
+  python3 出片.py --样张 31.2,40.5 [--shot A10] 出这几个时刻的静帧（1080P，加上每个标签刚出现那一刻）→ 样张/，默认只给 AI 自查（用户点名要先看几帧时加 THINKCUT_ASK_USER=1，出样张拼图，AI 在对话里把路径给用户看），并打印“请看哪里、确认什么”
+  python3 出片.py --shot A10                    整段渲染，默认 1080P 审片版（scale 50）。没有样张确认不拦、列成“初稿·未确认”（用户点名先看几帧、在对话里说可以时，AI 用 anim-confirm --kind 样张 --words "用户原话" 记下）
   python3 出片.py --shot A10 --4k               只在用户看完 OK、导出前用：渲 4K 定稿（2026-11-21 Q159 复发：默认 1080P，不靠记得加参数）
-渲染前硬拦：分镜规格.json 每个镜头要有口播原话要点（老工程读 镜头.json）；讲关系/对比/档位的要有草图确认；布局检查要过；整段渲染要有对得上当前代码的样张确认；标签位置不能拿不准。
+渲染前查画面或口播要点、地图与布局。草图和样张默认自查。
 默认吃满本机：1080P 及以下 8 个 Blender 进程、4K 4 个（M5 Max 实测，渲染测速.json），每个进程一份连续帧号。
 出完：标签逐帧合成（白字不加底；没写 fixed 的标签字放在目标点正上方、引线一条竖线，2026-11-21 新14）并逐帧查字压模型/字压字，非 0 帧就不登记；
 分镜规格.json 里给这个镜头登记了“盖实拍”的区间（新15/16），那几帧标签不画、不查（总装时会被实拍盖掉）；登记进 合成/动画清单.json 和 合成/渲染尺寸.json（预览尺寸导出前会被拦）。
@@ -136,7 +136,7 @@ def run_blender(tasks, cache, rt=None):
 def choose_above(frames, l, pt, size, taken, protected):
     """标签选位（2026-11-21 新14，用户：“为什么不直接就一个引线上去，还得拐个弯？”）：没写 fixed 的标签只在目标点正上方找位置——
     字的左右范围盖住目标点（目标点落在字中间四成里），引线就是一条竖线；正上方放不下，再到整个画面找，并标成拿不准、出位置样张问用户。"""
-    if l.get('fixed'): return biaoqian.choose(frames, l, pt, size, taken, protected)
+    if l.get('fixed') or l.get('no_leader') or l.get('free_position'): return biaoqian.choose(frames, l, pt, size, taken, protected)
     s = biaoqian.scale_of(size); bw = biaoqian.text_box(l, size)[0] / s; x, y = pt[0] / s, pt[1] / s; sx0, sy0, sx1, sy1 = biaoqian.SAFE_4K
     col = (max(sx0, x - bw * 0.7), sy0, min(sx1, x + bw * 0.7), min(sy1, y - 120))
     if col[2] - col[0] >= bw and col[3] - col[1] >= biaoqian.text_box(l, size)[1] / s:
@@ -199,7 +199,7 @@ def main():
         local_tmp(FILM, HERE.name, f'{scale}_{fp}', sid, clean=False, what=f'{sid} 的逐帧图（{len(idx)} 帧 {W}×{H}）',
                   need=int(W * H * (todo * RAW_BYTES + (0 if mode == 'smoke' else len(idx)) * LABELED_BYTES)))
         raw.mkdir(parents=True, exist_ok=True); shutil.rmtree(lab_dir, ignore_errors=True)       # 带标签帧每次都重画：先清掉上次的
-        base = dict(shot=sid, frame0=f0, fps_num=job.fps.numerator, fps_den=job.fps.denominator, resolution=[W, H], samples=a.samples, raw=str(raw),
+        base = dict(visual=sh.get("视觉", ""), shot=sid, frame0=f0, fps_num=job.fps.numerator, fps_den=job.fps.denominator, resolution=[W, H], samples=a.samples, raw=str(raw),
                     shots={k: dict(a=beats[k]['a'], b=beats[k]['b']) for k in shot_ids})
         tasks = [dict(base, indices=part, records=str(cache / f'记录_{k}.json')) for k, part in enumerate(split(idx, jobs))]
         say(f'{sid}：{len(idx)} 帧，{W}×{H}，{len(tasks)} 个 Blender 进程（每个一段连续帧）…'); t0 = time.time()
@@ -281,6 +281,5 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(SKILL.parents[2] / 'bin')); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办（2026-11-26）
-    from thinkcut.common import render_slot      # noqa: E402  后台 AI 里过渲染闸门（2026-12-01 子任务并行）
+    from thinkcut.common import render_slot      # noqa: E402  设了 THINKCUT_RENDER_GATE 时过渲染闸门（2026-12-01）
     with render_slot('Blender 出片'): main()

@@ -21,7 +21,7 @@ def srgb_to_linear(hexs):
     return tuple(out)
 
 
-BG = srgb_to_linear('#16181D')      # 暗场底色（动画风格.md），写进 Blender 前已换成线性值
+BG = srgb_to_linear('#16181D')      # 示例底色，按 task["visual"] 自选，写进 Blender 前已换成线性值
 WHITE = (0.92, 0.92, 0.92, 1)
 
 

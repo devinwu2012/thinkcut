@@ -10,6 +10,7 @@ if [[ -z "${THINKCUT_PROFILES:-}" ]]; then THINKCUT_PROFILES=$(python3 "$ROOT/..
 # 模板 出片.py 会被复制到片子里用，默认按写死的使用版路径找程序；测试要测的是这一份自己（开发版、worktree 里也一样），所以指回自己（2026-11-24）
 export THINKCUT_SKILL="${THINKCUT_SKILL:-$ROOT/skill/thinkcut-edit}"
 # 测试不碰这台 Mac 上真的 AI 命令行（2026-11-26 AI 引擎）：只在这里找，空＝一个都没装；test_engine 自己放假的替身
+unset CODEX_HOME  # 假 HOME 下的技能测试不能读到开发者的真实 Codex 配置
 export THINKCUT_AI_PATH="${THINKCUT_AI_PATH-}"
 PYTHONUTF8=1 THINKCUT_NO_OPEN=1 python3 -B - "$ROOT" <<'PY'
 import hashlib, json, shutil, subprocess, sys, tempfile
@@ -166,7 +167,7 @@ import importlib.util
 from thinkcut import anim
 with tempfile.TemporaryDirectory() as hd:
     hd = Path(hd).resolve(); film = hd / '片'; film.mkdir()
-    (film / 'job.json').write_text(json.dumps({'fps': '30000/1001', 'format': '3:4满屏', 'nav_h': 224, 'frames': 300}), encoding='utf-8')
+    (film / 'job.json').write_text(json.dumps({'fps': '30000/1001', 'format': '3:4满屏', 'nav_h': 224, 'subtitle_cy': 0.75, 'frames': 300}), encoding='utf-8')
     (film / '分镜.json').write_text(json.dumps({'anchors': {'卡点': 3.5}, 'shots': [{'id': 'A01', 'kind': 'B', 'a': 2.0, 'b': 6.0}]}, ensure_ascii=False), encoding='utf-8')
     (film / '分镜规格.json').write_text(json.dumps({'shots': [{'id': 'A01', '工程': 'HF_试', '讲什么': '步骤', '口播要点': ['三步']}]}, ensure_ascii=False), encoding='utf-8')
     hj = Job(film); anim.hf_new(hj, '试'); proj = film / 'HF_试'
@@ -179,7 +180,7 @@ with tempfile.TemporaryDirectory() as hd:
           and data['card'] == [0, 224, 2160, 2656] and data['k'] == 2 and data['anchors'] == {'卡点': 3.5} and abs(data['dur'] - 120 * 1001 / 30000) < 1e-6,
           'HyperFrames 镜头页面按本片画幅、镜头帧数、画面区和卡点生成（4K，画面区从 224 开始）')
     _, w2, h2 = hf_out.page(hj, B, 'A01', 50); d2 = json.loads((proj / 'index.html').read_text(encoding='utf-8').split('window.THINKCUT = ', 1)[1].split(';</script>', 1)[0])
-    check((w2, h2) == (1080, 1440) and d2['card'] == [0, 112, 1080, 1328] and d2['k'] == 1, 'HyperFrames 半尺寸预览：整帧和画面区都减半，设计稿不用改')
+    check((w2, h2) == (1080, 1440) and d2['card'] == [0, 112, 1080, 1328] and d2['k'] == 1 and d2['subtitleY'] == data['subtitleY'] == 968, 'HyperFrames 半尺寸预览：整帧和画面区都减半，设计稿不用改')
     fp = anim.fingerprint(hj, proj, ['A01']); (proj / '镜头' / '示例.html').write_text('x', encoding='utf-8'); same = anim.fingerprint(hj, proj, ['A01'])
     p1 = proj / '镜头' / 'A01.html'; p1.write_text(p1.read_text(encoding='utf-8') + '<!-- 改 -->', encoding='utf-8')
     check(fp == same and anim.fingerprint(hj, proj, ['A01']) != fp and len(anim.gate(hj, proj, ['A01'], True)) == 1, 'HyperFrames 镜头页面算进样张确认的指纹（示例和生成的 index.html 不算）；没确认整段出片会被拦')
@@ -245,10 +246,20 @@ global.document = { getElementById: el }; eval(fs.readFileSync(process.argv[1], 
 const tryit = (k, f) => { try { r[k] = f(); } catch (e) { r[k] = "ERR:" + e.message; } };
 tryit("早", () => D.at("早")); tryit("中", () => D.at("中")); tryit("晚", () => D.at("晚")); tryit("中加", () => D.at("中", 3));
 const tl = (d) => ({ duration: () => d, set() {} }); tryit("pad好", () => (D.pad(tl(3.9)), "ok")); tryit("pad一帧内", () => (D.pad(tl(4.03)), "ok")); tryit("pad超", () => (D.pad(tl(5)), "ok"));
+document.createElement = el;
+const parent = {appendChild(){}};
+document.createElement = () => ({style:{},children:[],appendChild(n){this.children.push(n)}});
+const moves = [];
+const line = {set(){},fromTo(){},to(g,o){if(o.x!=null)moves.push(o.x)}};
+const label = track => D.label(line,{parent,x:3,y:4,text:"齐平",leader:false,from:0,to:0.5,track});
+tryit("跟随", () => [label([[0.25,5,6],[0.5,9,3]]).children.length,...moves]);
+tryit("倒序", () => label([[0.4,1,1],[0.1,2,2]]));
+tryit("溢出", () => label([[1,1,1]]));
 console.log(JSON.stringify(r));'''
     r = subprocess.run(['node', '-e', node_js, str(proj / '共用' / '基础.js')], capture_output=True, text=True)
     try: jr = json.loads(r.stdout)
     except ValueError: jr = {}
+    check(jr.get('跟随') == [1,2,6] and all(str(jr.get(k)).startswith('ERR:') for k in ('倒序','溢出')), '无引线短标签随物移动，拒绝倒序和越界轨迹')
     check(abs((jr.get('中') or 0) - 1.5) < 1e-9 and all(str(jr.get(k, '')).startswith('ERR:') and '2–6' in jr[k] for k in ('早', '晚', '中加')) and '卡点「早」在成片 1 秒' in jr.get('早', '')
           and jr.get('pad好') == 'ok' and jr.get('pad一帧内') == 'ok' and str(jr.get('pad超', '')).startswith('ERR:') and '4.004' in jr['pad超'],
           '共用/基础.js：卡点不在镜头起止里就报错（写清卡点名、时间、镜头起止），时间轴超出镜头 1 帧以上报错' + ('' if jr else '：' + (r.stdout + r.stderr)[-_t(300):]))
@@ -282,7 +293,9 @@ r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_newfl
 check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '261114 新流程口播反馈单测试（thinkcut/test_newflow_1127.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(800):]))
 # 2026-11-12《水电阶段》动画与包装系统：包装系统组件、标签排版、布局检查、渲染前硬拦、尺寸拦截、总装（动画与包装系统会话加）
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_matlib'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '审片台素材库面板测试（thinkcut/test_matlib.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(800):]))
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '往期素材推荐测试（thinkcut/test_matlib.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(800):]))
+r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_ripple_cut'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '主线删句后 words --cut 字时间跟着挪（thinkcut/test_ripple_cut.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(800):]))
 
 r = subprocess.run([sys.executable, '-B', str(root / 'bin' / 'test_anim_packaging.py')], capture_output=True, text=True, stdin=subprocess.DEVNULL)
 check(r.returncode == 0, '水电反馈单动画与包装系统测试（bin/test_anim_packaging.py）' + ('' if r.returncode == 0 else '：' + (r.stdout + r.stderr)[-_t(800):]))
@@ -300,7 +313,7 @@ r = subprocess.run([sys.executable, '-B', str(root / 'bin' / 'test_map_distance_
 check(r.returncode == 0, '261118 反馈单地图硬拦/距离圈测试（bin/test_map_distance_ring.py）' + ('' if r.returncode == 0 else '：' + (r.stdout + r.stderr)[-_t(800):]))
 r = subprocess.run([sys.executable, '-B', str(root / 'bin' / 'test_anim_speedup.py')], capture_output=True, text=True, stdin=subprocess.DEVNULL)
 check(r.returncode == 0, '动画提速测试：样张一次截完、镜头不同时出（bin/test_anim_speedup.py）' + ('' if r.returncode == 0 else '：' + (r.stdout + r.stderr)[-_t(800):]))
-# 2026-11-21 体检“止血和清理”：渲染超时先叫停达芬奇、外部程序时限、写死路径自动找、达芬奇返回空不崩、审片工作台只收本页面请求、vendor/pp 下线
+# 2026-11-21 体检“止血和清理”：渲染超时先叫停达芬奇、外部程序时限、写死路径自动找、达芬奇返回空不崩、vendor/pp 下线
 r = subprocess.run([sys.executable, '-B', str(root / 'bin' / 'test_audit_hotfix.py')], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
 check(r.returncode == 0, '体检止血测试（bin/test_audit_hotfix.py）' + ('' if r.returncode == 0 else '：' + (r.stdout + r.stderr)[-_t(800):]))
 # 2026-11-21 体检第二批：老代码动画模板下线（老片子仍能重出）、小修 a–h、用完即删的渲染临时文件放本机、说明瘦身
@@ -316,43 +329,10 @@ check('项目文件夹已加进本会话' in skill_md and '`open`' in skill_md a
 check(all(x in idx for x in ('HF_地图/镜头/B01.html', 'HF_地图/镜头/B03.html', 'HF_远程/镜头/B02.html', 'HF_机票/镜头/B04.html', '261118 装修最后那点细节'))
       and all(f'| {b} |' in idx.split('### 5.')[-1] for b in ('B01', 'B02', 'B03', 'B04')) and idx.count('装修细节 B0') >= 4 and '共用/距离圈.js' in idx,
       '动画案例索引：查得到《装修最后那点细节》B01–B04 四个镜头、各自的代码位置，“按画过的东西找”里有距离圈、手机聊天、登机牌')
-# 2026-11-21 新9：审片工作台（达芬奇用替身，起真的本机服务走一遍接口）
-r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_workbench'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '审片工作台测试（thinkcut/test_workbench.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(600):]))
-# 2026-11-22 审片台：7 个栏目、发布／读结果／回复、页面点“可以”“选这个”“写要求”“改字”、动画确认 anim.gate 认、命令行不能替用户点（要视频项目管理的 script_doc.set_section；开发时 THINKCUT_PM 指到它的 bin）
-r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_board'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '审片台测试（thinkcut/test_board.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-# 2026-11-22 审片台“口播剪辑”栏：剪口播的文字剪辑器并进来（转发每个接口含 409／保存进度／分段读、没口令不转、按需起后台、口播阶段没有 job.json 也能开、init 后数据接着用）
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_draft'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '初稿模式测试（thinkcut/test_draft.py：确认类不再拦渲染、导出最终闸只认审片台、机器配音没有人脸、占位图、审片台初稿和占位标记、五项进度）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(600):]))
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '初稿模式测试（thinkcut/test_draft.py：确认类不再拦渲染、导出最终闸要带用户在对话里说的原话（--user-ok）、原话照记、机器配音没有人脸、占位图、五项进度）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(600):]))
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_xiubu_1123'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '初稿模式实测后的修补（thinkcut/test_xiubu_1123.py：该做动画的提醒、全片假设、达芬奇切换记录和借用库、片名、记反馈用真时间、试听收视频、花字间隔/标蓝/白字压浅色、nav-draft、占位图总览）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_wenan'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '审片台口播剪辑栏测试（thinkcut/test_wenan.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-# 2026-11-24 用户定：审片台第一栏“文案”（数据里叫 写稿）——在页面里写稿、和 AI 一起改（改写建议逐处采纳才落盘）、版本、定稿接出初稿
-r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_writing'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '审片台文案栏测试（thinkcut/test_writing.py：读写各节、空白和贴进来、意见进 --wait、改写只有采纳才落盘、版本退回、定稿）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_engine'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], 'AI 引擎测试（thinkcut/test_engine.py：替身 AI 走通提交→后台处理→采纳、接着会话、换引擎、停止、提问、出错、未装未登录、--wait 老办法、权限参数、钥匙不泄露）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-# 2026-11-27 用户要：AI 对话侧栏（首页和审片台随时跟 AI 说一句）
-r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_qa_1129'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], 'QA 走查 2026-11-29（thinkcut/test_qa_1129.py：达芬奇工程或时间线不对就不播不跳、切到审核线先保存、换口播后审核线要重建、章节导航条入口、“时间线”指章节导航条写进两处提示、按空格小服务不进程序坞）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_chat'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], 'AI 对话侧栏测试（thinkcut/test_chat.py：替身 AI 走通首页开项→接到新项目、拖入素材登记、说路径放素材、存档走代办、停止、提问选项、导出发布定稿被拦、和提交 AI 共用会话不同时跑、未登录、记录和清空）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-# 2026-11-30 用户要：我的经验（每个人迭代自己的 ThinkCut）
-r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_experience'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '我的经验测试（thinkcut/test_experience.py：审片台复盘候选逐条采纳只收页面的、复盘那句话不被闸拦、采纳后提交 AI 和对话侧栏的提示都带上经验、首页我的经验加改停用删恢复导入导出）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_colstart'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '栏目开始按钮测试（thinkcut/test_colstart.py：封面栏、动画栏没开始才有“开始做…”、点了开子任务、总对话忙时也能点、发的话不被闸拦、0.3.1 的老对话只读翻看）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_task'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '子任务并行测试（thinkcut/test_task.py：栏目按钮／发布栏／总管命令开子任务不动总对话、并发上限和排队、同种不重开、卡片状态（等达芬奇／等渲染／等你看／出错）、结果告诉总对话、子任务里插话和“现在发”、渲染闸门、达芬奇写入锁排队、收时间线最后一个才收、英文进度）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_animclip'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '动画栏带口播播放测试（thinkcut/test_animclip.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-# 2026-11-25 发布前 QA 的后台问题：口令只在 HttpOnly cookie、job.json 现读、闲置退出和端口回收、坏文件能恢复、发布卡住能撤回、新建加锁去重、撤销回原 IP、长题目、编号不重用
-r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_qa_1125'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '发布前 QA 回归测试（thinkcut/test_qa_1125.py）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
-r = subprocess.run([sys.executable, '-B', '-W', 'ignore', '-m', 'unittest', 'thinkcut.test_home'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '首页测试（thinkcut/test_home.py：扫片子和四步阶段、按需起单片审片台并复用、新建片子、右键改名／移到做完的／移到 NAS 回收站再拿回来、封面小图、点开先到 /open 再跳、备料拖进来和登记路径（同名不覆盖、大文件、半截不留）、等所有片子、命令行不能替用户点）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
+check(r.returncode == 0 and 'OK' in r.stderr.splitlines()[-1], '初稿模式实测后的修补（thinkcut/test_xiubu_1123.py：该做动画的提醒、全片假设、达芬奇切换记录和借用库、片名、记反馈用真时间、花字间隔/标蓝/白字压浅色、nav-draft、占位图总览）' + ('' if r.returncode == 0 else '：' + r.stderr[-_t(900):]))
 # 2026-11-21 新19：导航条底（nav_bg）。不连达芬奇，只用 ffmpeg 造假导航条
 from thinkcut import overlay
 check(overlay.NAV_BG_NEW == 'dim' and set(overlay.NAV_BGS) == {'opaque', 'dim', 'clear'}, '新片子默认导航条底是半透明深色（dim），三种做法 opaque/dim/clear')

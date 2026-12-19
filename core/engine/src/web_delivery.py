@@ -126,7 +126,7 @@ class DeliveryJob:
             if expected_revision != state_revision:
                 raise StateConflict('审核状态已更新，请核对最新文字后再保存到达芬奇。')
             if not self.command.is_file():
-                raise ValueError('本页缺少共享交付入口，请用新版共享能力重开审片台（edit_project.py serve）。')
+                raise ValueError(f'找不到交付程序 {self.command}：程序文件不全，请让 AI 检查 ThinkCut 程序文件夹。')
             self.info = {'status': 'running', 'running': True,
                          'message': '正在生成字幕、导入达芬奇并读回核对…',
                          'started_at': datetime.now(timezone.utc).isoformat()}

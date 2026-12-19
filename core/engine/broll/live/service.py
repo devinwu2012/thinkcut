@@ -526,7 +526,7 @@ TRACK_SKIP = re.compile('花字|人物抠像|备选|音效')       # 和 timelin
 
 def add_track(io, apply=False, name='B-roll', lock_path=None):
     """主线没有能放 B-roll 的画面轨时，加一条空画面轨（2026-11-28：261114 新主线只有 V1，apply 全部报“没有叠加层下方的空闲主选轨”，
-    后台 AI 只好自己写脚本连达芬奇、沙盒里连不上）。plan/apply 自己照旧不建轨，这一步由 AI 明着跑、默认只演练。
+    AI 只好自己写脚本连达芬奇）。plan/apply 自己照旧不建轨，这一步由 AI 明着跑、默认只演练。
     只加轨、不动任何片段；已有能放的画面轨就不加；上面有花字、人物抠像这类叠加轨时也不加（脚本接口只能加在最上面，会压住它们），请用户手动插。"""
     from .workspace import write_lock
     model = build_model(io.snapshot())

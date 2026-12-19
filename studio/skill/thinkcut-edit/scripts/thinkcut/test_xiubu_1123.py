@@ -1,20 +1,19 @@
 # -*- coding: utf-8 -*-
 """2026-11-23 初稿模式实测后的修补（离线：不连达芬奇、不生图、不调豆包）。run_tests.sh 会跑。
-① 该做动画的镜头写了占位图要提醒，全片没有动画要提醒；② 全片假设显示在审片台审核线栏头下；③ 达芬奇被切走、借用库：status 提醒；
+① 该做动画的镜头写了占位图要提醒，全片没有动画要提醒；② 全片假设 status 列出；③ 达芬奇被切走、借用库：status 提醒；
 ④ 审核线连达芬奇认 项目.json 另指的库、切走前留记录；⑤ init 默认片名不再是“自动剪辑”；note 用电脑的钟记反馈；
-⑥ 试听直接收带音轨的视频；⑦ check：花字间隔、有花字的句子字幕标蓝、白字压浅色；subs 遇到花字不标蓝；⑧ nav-draft；⑨ 占位图总览。"""
+⑦ check：花字间隔、有花字的句子字幕标蓝、白字压浅色；subs 遇到花字不标蓝；⑧ nav-draft；⑨ 占位图总览。"""
 import contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, time, types, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ['PYTHONUTF8'] = '1'            # thinkcut_edit.py 一导入就按这个决定要不要重启自己：测试里不让它重启
 import thinkcut_edit                                                                              # noqa: E402
-from thinkcut import beats, board as B, check as C, draft, resolve, status, subs, workbench as W      # noqa: E402
+from thinkcut import beats, check as C, draft, resolve, status, subs      # noqa: E402
 from thinkcut.common import Job, rj, wj                                                              # noqa: E402
-from thinkcut.test_board import img, project                                                         # noqa: E402
+from thinkcut.test_draft import img, project                                                         # noqa: E402
 os.environ['THINKCUT_NO_OPEN'] = '1'
 
-PAGE = Path(__file__).resolve().parents[2] / 'assets' / '审片工作台' / 'index.html'
 SAMPLE = Path(__file__).resolve().parents[4] / 'samples' / '烟道反味'
 FF = shutil.which('ffmpeg')
 
@@ -40,21 +39,18 @@ class AnimateOrPlaceholderTests(Base):
         for s in yes: self.assertTrue(draft.should_animate(s), s)
         for s in no: self.assertFalse(draft.should_animate(s), s)
         notes = draft.animation_notes({'shots': yes[:2] + no[:1]})
-        self.assertEqual(len(notes), 3); self.assertIn('R1', notes[0]); self.assertIn('要做动画', notes[0]); self.assertIn('没有一个动画镜头', notes[-1])
-        self.assertFalse(any('没有一个动画镜头' in x for x in draft.animation_notes({'shots': yes[:1] + no[2:]})))      # 有动画镜头就不报“全片没有”
+        self.assertEqual(len(notes), 3); self.assertIn('R1', notes[0]); self.assertIn('实拍标注', notes[0]); self.assertIn('都是占位图', notes[-1])
+        self.assertFalse(any('都是占位图' in x for x in draft.animation_notes({'shots': yes[:1] + no[2:]})))      # 有动画镜头就不报“全片没有”
         self.assertEqual(draft.animation_notes({'shots': no[1:]}), [])
 
     def test_status_report_warns_and_lists_film_assumptions(self):
         wj(self.d / '分镜规格.json', {'anchors': {}, 'shots': [{'id': 'R1', 'a': 0, 'b': 3, '占位图': '玄关的开关', '口播要点': ['开关离地一米三']}]})
         _, out = quiet(draft.report, Job(self.d))
-        self.assertIn('全片 1 个镜头没有一个动画镜头', out); self.assertIn('镜头 R1 讲到“离地”', out); self.assertIn('没有真听', out)
+        self.assertIn('全片 1 个镜头都是占位图', out); self.assertIn('镜头 R1 讲到“离地”', out); self.assertIn('没有真听', out)
         quiet(draft.assume_cmd, Job(self.d), '画幅你没说，按 3:4 做的'); quiet(draft.assume_cmd, Job(self.d), '画幅你没说，按 3:4 做的')
         quiet(draft.assume_cmd, Job(self.d), '没做动画，因为全片都是真实场景')
         job = Job(self.d); self.assertEqual(draft.assumptions(job), ['画幅你没说，按 3:4 做的', '没做动画，因为全片都是真实场景'])
         self.assertIn('全片假设：画幅你没说', quiet(draft.report, job)[1])
-        rows = W.placeholders_of(job)
-        self.assertEqual([r['text'] for r in rows if r['kind'] == '假设'], draft.assumptions(job))
-        self.assertIn("p.kind==='假设'?'假设':'占位'", PAGE.read_text(encoding='utf-8'))          # 页面上小记号写“假设”
         quiet(draft.assume_cmd, Job(self.d), None, True); self.assertEqual(draft.assumptions(Job(self.d)), [])
         r = subprocess.run([sys.executable, '-B', str(Path(thinkcut_edit.__file__)), 'assume', str(self.d), '画幅按 3:4'], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(rj(self.d / 'job.json')['assumptions'], ['画幅按 3:4'])
@@ -119,19 +115,6 @@ class TitleAndNoteTests(Base):
         with self.assertRaises(SystemExit): quiet(thinkcut_edit.cmd_note, a)
 
 
-@unittest.skipUnless(FF, '需要 ffmpeg')
-class ListenTests(Base):
-    def test_listen_card_accepts_a_video_and_pulls_out_its_audio(self):
-        mov = self.tmp / '配音.mov'; mute = self.tmp / '没声音.mov'
-        subprocess.run([FF, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=black:s=64x64:r=10', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '1', '-c:v', 'mpeg4', '-c:a', 'aac', str(mov)], check=True, stdin=subprocess.DEVNULL)
-        subprocess.run([FF, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=black:s=64x64:r=10', '-t', '1', '-c:v', 'mpeg4', str(mute)], check=True, stdin=subprocess.DEVNULL)
-        it = B.publish(self.job, '口播试听', '机器配音占位', '听听语速', '试听', [mov], draft=True, placeholder=True)
-        f = B.latest(it)['files'][0]
-        self.assertEqual(f['type'], 'audio'); self.assertTrue(f['name'].endswith('.mp3')); self.assertGreater((B.home(self.job) / f['path']).stat().st_size, 500)
-        with self.assertRaisesRegex(B.Oops, '抽不出声音'): B.publish(self.job, '口播试听', 'x', 'y', '试听', [mute])
-        with self.assertRaisesRegex(B.Oops, '试听要带音频'): B.publish(self.job, '口播试听', 'x', 'y', '试听', [img(self.tmp / 'a.png')])
-
-
 class FlowerCheckTests(Base):
     def test_few_flowers_in_an_all_animation_film_is_hinted(self):
         # 2026-11-24 初稿模式第二次实测：38 秒全动画的片子只有 1 个花字；偏少只提醒不拦
@@ -146,6 +129,9 @@ class FlowerCheckTests(Base):
         fps = 30.0
         rows = [{'n': 1, 'kind': '文字', 'start': 0, 'end': 60}, {'n': 2, 'kind': '文字', 'start': 90, 'end': 150}, {'n': 3, 'kind': '文字', 'start': 140, 'end': 200},
                 {'n': 4, 'kind': '卡片', 'bg': True, 'start': 205, 'end': 260}, {'n': 5, 'kind': '人挡字', 'start': 262, 'end': 300}, {'n': 6, 'kind': '文字', 'start': 400, 'end': 460}]
+        hints = []
+        self.assertEqual(len(C.flower_spacing(rows, fps, hints)), 1)
+        self.assertIn('只隔 1.0 秒', hints[0])
         got = C.flower_spacing(rows, fps)
         self.assertEqual(len(got), 2); self.assertIn('只隔 1.0 秒', got[0][1]); self.assertIn('同时出现', got[1][1])      # 整屏卡片、人挡字不参加；隔够 3 秒的不报
         sub = [{'n': 1, 'start': 10, 'end': 50, 'text': '离地一米三', 'keys': ['一米三']}, {'n': 2, 'start': 61, 'end': 85, 'text': '抬手就能够到', 'keys': ['抬手']},

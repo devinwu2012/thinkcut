@@ -33,14 +33,19 @@ DEFAULTS = {
     'sfx_library': str(THINKCUT_DIR / '素材库' / '音效素材'),
     'sfx_favorites': str(THINKCUT_DIR / 'core' / 'engine' / 'config' / 'sfx_favorites.json'),
     'subtitle_font': _IP.get('剪辑.字幕字体'),       # 冬青黑体（配置档 剪辑.字幕字体）
+    # 字幕新样式（配置档 剪辑.* 没写时照旧：冬青黑体、黑 150 底、formats 里的中心高度）
+    'subtitle_cjk': _IP.get('剪辑.字幕中文字体', None),    # 如 素材库/字体/NotoSerifSC.ttf:600（相对程序目录；冒号后是字重，可变字体用）
+    'subtitle_lat': _IP.get('剪辑.字幕英文字体', None),    # 英文、数字用的字体，如 素材库/字体/Lora.ttf:600
+    'subtitle_bg': _IP.get('剪辑.字幕底色', None),         # [R, G, B, A]，如 [0, 0, 0, 115]（导航条同款黑 45%）
+    'subtitle_cy': _IP.get('剪辑.字幕中心高度', None),     # 画面高度的比例，如 0.75（避开平台信息栏）
     'subtitle_keywords': [],
     'pip_min_seconds': 6.0,
 }
 
 
 def render_slot(what):
-    """CPU 重的本地渲染拿一个名额（2026-12-01 子任务并行）：只在后台 AI 里（THINKCUT_RENDER_GATE 指着 bin/render_gate.py，engine.Adapter.env 设），
-    同时最多“渲染并发”个，多的排队；别处（人在终端里跑、测试）什么也不做。"""
+    """CPU 重的本地渲染拿一个名额（2026-12-01）：只在设了 THINKCUT_RENDER_GATE（指着 bin/render_gate.py）时生效，
+    同时最多 THINKCUT_RENDER_SLOTS 个，多的排队；没设（平常在对话里跑、人在终端里跑、测试）什么也不做。"""
     import importlib.util
     g = os.environ.get('THINKCUT_RENDER_GATE')
     if not g or not Path(g).is_file(): return contextlib.nullcontext()
@@ -87,7 +92,7 @@ def backup_of(f): f = Path(f); return f.with_name('.' + f.name + '.上一版')
 
 
 def read_data(f):
-    """读一个数据文件（标记／审片台／写稿／备料）：没有给 {}；坏了抛 Broken（不再让整个服务断开）。"""
+    """读一个数据文件：没有给 {}；坏了抛 Broken（不再让整个服务断开）。"""
     f = Path(f)
     if not f.exists(): return {}
     try: d = rj(f)

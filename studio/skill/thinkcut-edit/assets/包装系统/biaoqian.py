@@ -28,13 +28,15 @@ def text_box(lab, size):
     return (im.width - 2 * pad) * s, (im.height - 2 * pad) * s
 
 
-def model_mask(frame, bg=None, edge=10, bright=200, sat=0.35):
+def model_mask(frame, bg=None, edge=10, bright=200, sat=0.35, color=None):
     """“压不得”的像素：物体轮廓（先模糊去掉渲染噪点再找边缘，稍微加粗）、信息色（水蓝、气流紫这类饱和色）、太亮的地方（白字读不清）。
     纯色暗底、干净的墙砖面不算——字可以放在上面（用户 11-12 给的做法就是字贴在墙砖正中）。重点物体整块不让压：用 protected 方框传进来。"""
     k = frame.size[0] / 2160; g = frame.convert('L'); d = max(1, round(4 * k)) * 2 + 1
     e = np.asarray(g.filter(ImageFilter.GaussianBlur(3 * k)).filter(ImageFilter.FIND_EDGES).filter(ImageFilter.MaxFilter(d)), dtype=np.int16) > edge
     hsv = np.asarray(frame.convert('RGB').convert('HSV'), dtype=np.float32) / 255
-    return e | (np.asarray(g, dtype=np.int16) > bright) | ((hsv[..., 1] > sat) & (hsv[..., 2] > 0.35))
+    lum = np.asarray(g, dtype=np.int16)
+    low = lum > bright if color is None else np.abs(lum - Image.new('RGB', (1, 1), tuple(color)).convert('L').getpixel((0, 0))) < 85
+    return e | low | ((hsv[..., 1] > sat) & (hsv[..., 2] > 0.35))
 
 
 def _frac(mask, r):
@@ -57,7 +59,8 @@ def candidates(frame, lab, pt, size, taken=(), protected=(), bg=None, safe=SAFE_
     """frame 可以是一帧，也可以是标签出现期间的几帧（镜头在动时必须给几帧，位置要整段都不压东西）。自动选位：画面网格上逐个试，压模型/压别的字/压保护区（人脸圆圈、字幕、导航）的直接排除；
     其余按 得分 = 1.0×模型占比 + 0.6×亮度 + 0.8×离目标距离（占画宽）排序，越小越好。返回 [(得分, 方框, 明细)]。"""
     s = scale_of(size); bw, bh = text_box(lab, size); fr = frame if isinstance(frame, (list, tuple)) else [frame]
-    mask = np.logical_or.reduce([model_mask(f, bg) for f in fr]); gray = np.max([np.asarray(f.convert('L'), dtype=np.float32) for f in fr], axis=0)   # 镜头在动：几帧合起来看，哪一帧压到都算
+    mask = np.logical_or.reduce([model_mask(f, bg, color=lab.get('color')) for f in fr]); gray = np.max([np.asarray(f.convert('L'), dtype=np.float32) for f in fr], axis=0)   # 镜头在动：几帧合起来看，哪一帧压到都算
+    if lab.get('color') and sum(lab['color']) < 384: gray = 255 - gray
     sx0, sy0, sx1, sy1 = [v * s for v in safe]; step = max(8, int(40 * s)); out = []
     for y in range(int(sy0), int(sy1 - bh) + 1, step):
         for x in range(int(sx0), int(sx1 - bw) + 1, step):
@@ -115,15 +118,17 @@ def draw(frame, labs, rec, places, t):
         if r is None: continue
         u = huazi.eo((t - lab['_a']) / RHYTHM['inn']); out = huazi.ei((t - (lab['_b'] - RHYTHM['out'])) / RHYTHM['out']); a = u * (1 - out)
         if a <= 0.003: continue
-        rise = RHYTHM['rise'] * (1 - u) * s; ti, pad = text_img(lab['text'], huazi.SIZE['body'], 'semibold', WHITE)
+        ink = tuple(lab.get('color', WHITE))
+        rise = lab.get('rise', RHYTHM['rise']) * (1 - u) * s
+        ti, pad = text_img(lab['text'], huazi.SIZE['body'], 'semibold', ink)
         ti = ti.resize((max(1, round(ti.width * s)), max(1, round(ti.height * s))), Image.LANCZOS)
         layer = Image.new('RGBA', im.size, (0, 0, 0, 0)); d = ImageDraw.Draw(layer)
         pt = rec['points'].get(lab['point']) if lab.get('point') else None
         if pt and pt.get('in_frame', True) and not lab.get('no_leader'):
             x, y = pt['x'], pt['y']; ex = max(r[0], min(r[2], x)); ey = max(r[1], min(r[3], y))
-            d.line((x, y, ex, ey + rise), fill=WHITE + (230,), width=max(1, round(5 * s)))
-            rr = 26 * s; d.ellipse((x - rr, y - rr, x + rr, y + rr), outline=ACCENT + (255,), width=max(1, round(6 * s)))
-            rr = 8 * s; d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=WHITE + (255,))
+            d.line((x, y, ex, ey + rise), fill=ink + (230,), width=max(1, round(5 * s)))
+            rr = 26 * s; d.ellipse((x - rr, y - rr, x + rr, y + rr), outline=tuple(lab.get('accent', ACCENT)) + (255,), width=max(1, round(6 * s)))
+            rr = 8 * s; d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=ink + (255,))
         layer.alpha_composite(ti, (round(r[0] - pad * s), round(r[1] - pad * s + rise)))
         if a < 0.999: layer.putalpha(layer.getchannel('A').point(lambda v: round(v * a)))
         im.alpha_composite(layer); boxes[lab['id']] = r
@@ -136,10 +141,13 @@ def check_frame(raw, boxes, labs, bg=None):
     by = {l['id']: l for l in labs}
     for k, i in enumerate(ids):
         r = boxes[i]
+        color = by[i].get('color')
+        local_mask = model_mask(raw, bg, color=color) if color else mask
         if by[i].get('surface'):
             x0, y0, x1, y1 = [int(v) for v in r]; patch = gray[max(0, y0):max(0, y1), max(0, x0):max(0, x1)]
-            if patch.size and (patch.std() > 28 or patch.mean() > 170): bad.append(f'{i} 贴面的地方太花或太亮，字读不清')
-        elif _frac(mask, r) > MODEL_HIT: bad.append(f'{i} 压模型 {_frac(mask, r):.0%}')
+            ink = Image.new('RGB', (1, 1), tuple(color or WHITE)).convert('L').getpixel((0, 0))
+            if not patch.size or patch.std() > 28 or abs(patch.mean() - ink) < 85: bad.append(f'{i} 贴面的地方太花或对比不足，字读不清')
+        elif _frac(local_mask, r) > MODEL_HIT: bad.append(f'{i} 压模型或对比不足 {_frac(local_mask, r):.0%}')
         for j in ids[k + 1:]:
             if overlap(r, boxes[j], 0): bad.append(f'{i} 和 {j} 字压字')
     return bad

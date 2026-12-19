@@ -8,12 +8,12 @@
   2. <IP 文件夹>/ip.json          这个 IP 和公共层不一样的地方
   3. profiles/本机.json            这台机器自己的（片子放别处、默认 IP 换人）；不进存档，发版不碰，可以没有
   4. 项目.json 里的 "配置覆盖"    单条片子临时改（可以没有）
-IP 文件夹放哪（2026-11-25 QA 1.6：首页新建／删除 IP 以后发版被拦）：程序文件夹的 profiles/ 里只放随程序发的公共层和示例（SHIPPED）；
-用户自己的 IP（升级前已有的和首页“新建 IP”建的）放程序文件夹外面的“用户配置档”文件夹（公共.json／本机.json 的 "用户配置档"，默认 ../ThinkCut配置档，
+IP 文件夹放哪（2026-11-25 QA 1.6：新建／删除 IP 以后发版被拦）：程序文件夹的 profiles/ 里只放随程序发的公共层和示例（SHIPPED）；
+用户自己的 IP（升级前已有的和 new 命令建的）放程序文件夹外面的“用户配置档”文件夹（公共.json／本机.json 的 "用户配置档"，默认 ../ThinkCut配置档，
 和片子文件夹一样按程序目录算，正式版、开发版落到同一个地方）。同名时用户配置档里的优先。发版只管程序文件，不碰用户配置档。
-以前放在 profiles/ 里的用户 IP（升级前放在 profiles/<IP>/ 的、首页建的）第一次读配置时自动挪过去（migrate；发版前 release.py 也先复制一份）。
+以前放在 profiles/ 里的用户 IP（升级前放在 profiles/<IP>/ 的）第一次读配置时自动挪过去（migrate；发版前 release.py 也先复制一份）。
 删掉随程序发的 IP（示例IP）不挪程序文件：本机.json 记 "隐藏的IP"，回收站里放一份拷贝，还原时放进用户配置档。
-开发版（程序文件夹名以“-开发”结尾或是 git worktree，和 build_app.sh 同一条规矩）默认看“试验田”不看“片子文件夹”（QA 1.1：开发中的代码不碰真片子）；
+开发版（程序文件夹名以“-开发”结尾或是 git worktree，和 bin/locations.py 同一条规矩）默认看“试验田”不看“片子文件夹”（QA 1.1：开发中的代码不碰真片子）；
 THINKCUT_APP_FLAVOR=release 可强制当正式版（测试、或确实要看真片子时显式设）。
 给 AI 看的 IP 规矩：profiles/<IP>/规矩.md（技能说明里写“先读当前 IP 的规矩”，用下面的 rules 命令拿）。
 
@@ -26,7 +26,6 @@ THINKCUT_APP_FLAVOR=release 可强制当正式版（测试、或确实要看真�
   python3 bin/thinkcut_config.py list                                                          有哪些 IP、默认是谁
   python3 bin/thinkcut_config.py new 新名字 [--from 示例IP | --blank]                           新建一个 IP（从示例或现有 IP 复制；--blank＝只写名字，其余跟公共层）
   python3 bin/thinkcut_config.py remove 名字                                                    删一个 IP：配置挪到回收站（能还原），片子文件夹不动；默认 IP 不能删
-首页（thinkcut_edit.py home）左上角切 IP：选的 IP 记在 本机.json 的 "首页IP"（只管首页看哪个 IP，不改 "默认IP"）。
 """
 import argparse
 import copy
@@ -42,7 +41,7 @@ PROGRAM = Path(__file__).resolve().parents[1]        # 程序目录（使用版�
 EXAMPLE = '示例IP'
 SHIPPED = (EXAMPLE,)                                  # 随程序发的 IP（进存档）；别的 IP 都在用户配置档
 USER_DIR = '../ThinkCut配置档'                         # 用户配置档默认位置（相对程序目录）
-LOCAL_ONLY = ('默认IP', '首页IP')                     # 本机.json 里只管“用哪个 IP”的键，不合进配置值
+LOCAL_ONLY = ('默认IP', '首页IP')                     # 本机.json 里只管“用哪个 IP”的键，不合进配置值（首页IP：老版本网页首页记的，2026-12-06 网页下线后没人读，留着只为不混进配置值）
 _MISSING = object()
 LEGACY_FILE = PROGRAM / 'bin' / 'legacy_names.sh'
 
@@ -73,7 +72,7 @@ def apply_legacy(environ=None, table=None):
 
 
 def app_dir():
-    """这台 Mac 上放环境运行副本、审片台按空格小服务的文件夹：~/Library/Application Support/ThinkCut（THINKCUT_APP_DIR 可换名字）。"""
+    """这台 Mac 上放环境运行副本等本机文件的文件夹：~/Library/Application Support/ThinkCut（THINKCUT_APP_DIR 可换名字）。"""
     return Path.home() / 'Library' / 'Application Support' / (os.environ.get('THINKCUT_APP_DIR') or 'ThinkCut')
 
 
@@ -145,7 +144,7 @@ def _write_local(update):
 
 
 def migrate(program=None, to=None, move=True):
-    """把程序文件夹 profiles/ 里不是随程序发的 IP（升级前已有的、首页建的）放进用户配置档。用户配置档里已经有同名的就不动（那份为准）。
+    """把程序文件夹 profiles/ 里不是随程序发的 IP（升级前已有的）放进用户配置档。用户配置档里已经有同名的就不动（那份为准）。
     move=False 只复制（发版前用：那些文件还在存档里，快进时 git 会删掉它们）。返回 [(名字, 去哪)]。"""
     prog = Path(program or PROGRAM); src = Path(os.environ.get('THINKCUT_PROFILES') or prog / 'profiles') if program is None else next((prog / n for n in ('profiles', '配置档') if (prog / n).is_dir() and not (prog / n).is_symlink()), prog / 'profiles')      # 发版前的使用版还是旧名 配置档/（2026-11-25 改名）
     dst = Path(to) if to else user_dir(program)
@@ -293,7 +292,7 @@ def load(ip=None, project=None):
 
 
 def new_ip(name, src=EXAMPLE):
-    """新建一个 IP。src＝从哪个 IP 复制（默认示例IP）；src=None＝空白：ip.json 只写名字，其余全跟公共层（首页“新建 IP…”用这个，以后让 AI 改）。"""
+    """新建一个 IP。src＝从哪个 IP 复制（默认示例IP）；src=None＝空白：ip.json 只写名字，其余全跟公共层（new --blank 用这个，以后让 AI 改）。"""
     root = user_dir(); name = str(name or '').strip()
     bad = set('/\\:') & set(name)
     if not name or name.startswith(('.', '_')) or bad or len(name) > 40 or any(ord(c) < 32 for c in name):
@@ -318,7 +317,7 @@ def new_ip(name, src=EXAMPLE):
 def remove_ip(name, to=None):
     """删一个 IP（2026-11-25 用户：“怎么没有删除ip的选项”）：把 配置档/<名字>/ 整个挪到回收站 <回收站>/ThinkCut配置档/<名字>_<时间>（不是永久删除），
     这个 IP 的片子文件夹不动（片子还在，以后再建同名 IP 又能看到）。默认 IP 不能删（先在 本机.json／公共.json 把 默认IP 换掉）；只剩一个 IP 不能删。
-    首页正记着它（本机.json 的 首页IP）就一起去掉。to＝回收站文件夹（不给＝默认 IP 配置里的“回收站”）。返回挪到哪。"""
+    to＝回收站文件夹（不给＝默认 IP 配置里的“回收站”）。返回挪到哪。"""
     name = str(name or '').strip(); have = ips()
     if name not in have: raise SystemExit(f'停止：没有叫「{name}」的 IP')
     if name == default_ip(): raise SystemExit(f'停止：「{name}」是默认 IP，不能删（要删先把 本机.json 或 公共.json 的 默认IP 换成别的）')
@@ -331,11 +330,8 @@ def remove_ip(name, to=None):
     mine = user_dir() / name
     if (mine / 'ip.json').is_file(): shutil.move(str(mine), str(dst))              # 用户自己的：整个挪进回收站
     else: shutil.copytree(profiles_dir() / name, dst, ignore=shutil.ignore_patterns('.DS_Store'))   # 随程序发的：程序文件不动，回收站放一份拷贝
-    shipped = (profiles_dir() / name / 'ip.json').is_file()
-    def g(data):
-        if data.get('首页IP') == name: data.pop('首页IP')
-        if shipped: data['隐藏的IP'] = sorted(set(data.get('隐藏的IP') or []) | {name})
-    if shipped or (profiles_dir() / '本机.json').exists(): _write_local(g)
+    if (profiles_dir() / name / 'ip.json').is_file():
+        _write_local(lambda data: data.update({'隐藏的IP': sorted(set(data.get('隐藏的IP') or []) | {name})}))
     return dst
 
 
@@ -348,19 +344,6 @@ def restore_ip(src):
     dst.parent.mkdir(parents=True, exist_ok=True); shutil.move(str(src), str(dst))
     if m[1] in hidden(): _write_local(lambda data: data.update({'隐藏的IP': [x for x in data.get('隐藏的IP') or [] if x != m[1]]}))
     return m[1]
-
-
-def home_ip():
-    """首页上次选的 IP（本机.json 的 "首页IP"）；没选过或那个 IP 已经没了，给 None。"""
-    v = _read(profiles_dir() / '本机.json', need=False).get('首页IP')
-    return v if v in ips() else None
-
-
-def set_home_ip(name):
-    """记下首页选的 IP（写进 本机.json 的 "首页IP"，别的键原样留着；本机.json 不进存档）。"""
-    if name not in ips(): raise SystemExit(f'停止：没有叫「{name}」的 IP')
-    _write_local(lambda data: data.update({'首页IP': name}))
-    return name
 
 
 def main(argv=None):
@@ -398,7 +381,7 @@ def main(argv=None):
     if a.cmd == 'rules':
         f = cfg.rules_file
         print(f'当前 IP：{cfg.ip}　规矩文件：{f}\n')
-        print(f.read_text(encoding='utf-8') if f.is_file() else '（这个 IP 还没写规矩文件：只按技能说明里的通用规矩做）')
+        print(f.read_text(encoding='utf-8').replace('动画主风格暗场白模', '动画旧例可选暗场白模') if f.is_file() else '（这个 IP 还没写规矩文件：只按技能说明里的通用规矩做）')
         import thinkcut_experience as X                     # 我的经验（2026-11-30）：启用的条目一起打印，冲突时以经验为准
         print('\n' + X.note(cfg.ip))
         return 0
@@ -408,5 +391,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parent)); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：写配置档的子命令交给审片台代办（2026-11-28）
     sys.exit(main())

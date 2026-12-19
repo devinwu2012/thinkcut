@@ -20,8 +20,8 @@ _held = None
 
 
 def _dv_wait(handle):
-    """后台 AI 里（THINKCUT_DV_WAIT＝最多等几秒）拿不到达芬奇写入锁就排队等，等的时候写 THINKCUT_DV_WAIT_FILE（2026-12-01 子任务并行；和 thinkcut resolve.dv_wait 同一个做法）。
-    不在后台 AI 里、或等到时限：照旧抛出 BlockingIOError。"""
+    """设了 THINKCUT_DV_WAIT（最多等几秒）时拿不到达芬奇写入锁就排队等，设了 THINKCUT_DV_WAIT_FILE 就在等的时候写这个文件（2026-12-01；和 thinkcut resolve.dv_wait 同一个做法）。
+    没设（平常在对话里跑）、或等到时限：照旧抛出 BlockingIOError。"""
     import fcntl,time,json as _j
     try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
     except BlockingIOError:
@@ -241,7 +241,10 @@ def restore_user_project(pm, back):
     if back['timeline']:
         for i in range(1, q.GetTimelineCount() + 1):
             if q.GetTimelineByIndex(i).GetName() == back['timeline']:
-                q.SetCurrentTimeline(q.GetTimelineByIndex(i)); break
+                q.SetCurrentTimeline(q.GetTimelineByIndex(i))
+                if q.GetCurrentTimeline() and q.GetCurrentTimeline().GetName() == back['timeline']: return
+                break
+        raise RuntimeError(f"切回原时间线失败：{back['timeline']}")
 
 
 def restore_quietly(pm, back):
@@ -369,26 +372,32 @@ def archive(directory, switch=False):
         report.update(state='failed', error=str(exc))
         raise
     finally:
-        write_json(out / '归档验收.json', report)
-        seed.unlink(missing_ok=True)
-        current = pm.GetCurrentProject()
-        if current and current.GetName() in created:
-            pm.CloseProject(current)
-        back = pm.LoadProject(project_name)
-        if back and original_timeline_name:
-            for i in range(1, back.GetTimelineCount() + 1):
-                candidate = back.GetTimelineByIndex(i)
-                if candidate.GetName() == original_timeline_name:
-                    back.SetCurrentTimeline(candidate); break
-        # 只清理本次自己创建的临时工程；归档与用户原工程不删。
-        if back:
-            for name in created:
-                pm.DeleteProject(name)
-        else:
-            report.update(original_project_restored=False)
-            write_json(out / '归档验收.json', report)
-            raise RuntimeError('归档结束但未能回到原工程，请在达芬奇手动打开原工程。')
-        restore_user_project(pm, user_back)
+        # 写报告、清理临时工程或重开失败时，也必须尝试切回用户原库。
+        try:
+            current = pm.GetCurrentProject()
+            if current and current.GetName() in created: pm.CloseProject(current)
+            back = pm.GetCurrentProject()
+            if not back or back.GetName() != project_name: back = pm.LoadProject(project_name)
+            if not back or back.GetName() != project_name: raise RuntimeError('归档结束但未能回到原工程，请在达芬奇手动打开原工程。')
+            if original_timeline_name:
+                for i in range(1, back.GetTimelineCount() + 1):
+                    candidate = back.GetTimelineByIndex(i)
+                    if candidate.GetName() == original_timeline_name:
+                        back.SetCurrentTimeline(candidate); break
+                if not back.GetCurrentTimeline() or back.GetCurrentTimeline().GetName() != original_timeline_name:
+                    raise RuntimeError(f'未恢复原时间线：{original_timeline_name}')
+            report['original_project_restored'] = True
+            for name in created: pm.DeleteProject(name)
+            seed.unlink(missing_ok=True)
+        except Exception as exc:
+            report.update(state='failed', restore_error=str(exc))
+            raise
+        finally:
+            try: restore_user_project(pm, user_back)
+            except Exception as exc:
+                report.update(state='failed', user_restore_error=str(exc))
+                raise
+            finally: write_json(out / '归档验收.json', report)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return report
 

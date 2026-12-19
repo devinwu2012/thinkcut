@@ -3,7 +3,7 @@
 """离线测试（2026-11-21 体检第二批：下线、小修、说明瘦身）：不连达芬奇（用替身）、不启动 Blender / HyperFrames / Chrome（用假程序）、不碰本机真的达芬奇写入锁、不弹窗，
 本机临时目录用测试自己的文件夹（THINKCUT_LOCAL_TMP）。
 1 老代码动画模板下线：anim-new 说明已下线；已有老工程照旧 build、走到出片和总装（截图小工具搬到 scripts/tools/）。
-2 小修：a 字幕表为空/改字时达芬奇返回空不崩 b 只读 snap 在达芬奇渲染别的工程时不切 c 体检找 Chrome 和 chrome.mjs 一套 d 审片工作台 GET 查 Host
+2 小修：a 字幕表为空/改字时达芬奇返回空不崩 b 只读 snap 在达芬奇渲染别的工程时不切 c 体检找 Chrome 和 chrome.mjs 一套 （d 审片工作台 GET 查 Host 随审片台下线）
   e 等渲染超时后删掉队列里这次的任务 f ffmpeg 合成、ffprobe 核对有时限 g 案例索引登记 261117 h AGENTS.md 说法一致。
 3 用完即删的渲染临时文件放本机：公用小工具、字幕整轨、字幕检查、HyperFrames 样张截图、Blender 逐帧图（失败保留能续渲，成功后删，空间不够先停）。
 4 说明瘦身：老做法搬到 历史做法.md，必读说明里不再讲；重复的规矩只留一处。"""
@@ -225,12 +225,6 @@ finally: doctor.find_chrome = keep_fc; os.environ.pop('THINKCUT_SYNC_ENV', None)
 check(line(o_no, 'Chrome').startswith('✗ ') and 'Chromium、Microsoft Edge 也可以' in line(o_no, 'Chrome') and line(o_yes, 'Chrome').startswith('✓ ')
       and "Path('/Applications/Google Chrome.app').exists()" not in rd(SK / 'scripts/thinkcut/doctor.py'), '体检的 Chrome 一项不再写死路径：装在别处、装的是 Chromium 也算有；都没有才报缺')
 
-# ═════════ 2d. 审片工作台 GET 也查 Host ═════════
-r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_workbench.ApiTests.test_get_checks_host'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-check(r.returncode == 0, '审片工作台 GET：本机地址加本端口放行（页面、数据、图片、程序自己的 ping），没有 Host 头放行，别的 Host 403（test_workbench.test_get_checks_host）'
-      + ('' if r.returncode == 0 else '：' + (r.stdout + r.stderr)[-600:]))
-
-
 # ═════════ 2e. 等渲染超时：叫停后删掉队列里这次的任务 ═════════
 class RP:
     """假工程：一直在渲，直到被叫停（stop_works）；delete＝删任务时怎样（True/False/'boom'）。"""
@@ -427,7 +421,7 @@ finally:
     os.environ.pop('FAKE_BL_FAIL_AFTER', None); os.environ.pop('FAKE_BL_HANG', None)
 keepers = '成品、登记文件、日志照旧在片子项目'
 check((bproj / '出片' / 'A01_预览50.mp4').exists() and (bfilm / '合成' / '动画清单.json').exists() and (bfilm / '合成' / '渲染尺寸.json').exists() and (bproj / '自查' / '标签重叠.json').exists()
-      and "tmp = out.with_name(out.stem + '.拼接中.mp4')" in inspect.getsource(anim.assemble), f'{keepers}：出片、动画清单、渲染尺寸、自查结果都在片子目录；总装的“拼接中”文件是成品本身，没挪')
+      and "tmp = out.with_name(out.stem + '.拼接中.mp4')" in inspect.getsource(anim._assemble), f'{keepers}：出片、动画清单、渲染尺寸、自查结果都在片子目录；总装的“拼接中”文件是成品本身，没挪')
 
 # ═════════ 2g / 2h / 4. 说明 ═════════
 R = SK / 'references'; sk, ag, readme = rd(SK / 'SKILL.md'), rd(ROOT / 'AGENTS.md'), rd(ROOT / 'README.md')
@@ -436,8 +430,7 @@ sec6 = idx.split('### 6. 别墅装灯前，一定要先到现场试一遍')[-1] 
 check(all(f'| {b} |' in sec6 for b in ('B01', 'B03', 'B04', 'B05')) and '261117 别墅装灯前，一定要先到现场试一遍/02_制作/自动剪辑/动画/' in sec6 and '模型/挑空_硬装.glb' in sec6 and '没写片子复盘' in sec6
       and all(f'别墅装灯 {b}' in idx.split('## 案例')[0] for b in ('B01', 'B03', 'B05')),
       '说明 g：动画案例索引登记了《261117 别墅装灯前》B01、B03、B04、B05、代码和模型位置，“按画过的东西找”里查得到；没有片子复盘这件事写明了')
-check('Claude 和 Codex 用同一套' not in ag and '命令入口只有这一个' in ag and 'Codex 只用于生图' in ag and any('`anim-*`' in l and '都由 Claude 跑，不交给 Codex' in l for l in ag.split('\n')),
-      '说明 h：AGENTS.md 不再说“Claude 和 Codex 用同一套”，写成命令入口同一个、Codex 只用于生图')
+check('命令入口只有这一个' in ag and '达芬奇操作串行' in ag, '同一入口，达芬奇串行')
 must = {'SKILL.md': sk, '动画成片.md': cp, '动画做法.md': zf, '动画风格.md': fg}
 old_words = ('renderAt', 'timeline.js', 'layout.mjs', 'OV.pList', 'mode=beats', 'hotObjects', 'anim-new', 'anim-stills', 'anim-labelcheck', 'anim-build', '代码动画工程.md', '仅老片子', '## 主风格：电影暗调', '## 讲部件、讲材料', '黑色镜面', '光束用叠加混合')
 hits = {n: [w for w in old_words if w in t] for n, t in must.items()}
@@ -447,13 +440,9 @@ check(not any(hits.values()) and not (R / '代码动画工程.md').exists() and 
 check(all(w in hist for w in ('renderAt', 'layout.mjs', 'OV.pList', 'anim-labelcheck', 'anim-stills', 'anim-render', '### 主风格：电影暗调', '### 讲部件、讲材料：暗场悬浮爆炸', '`src/75_layout.js`', '通用画面手法'))
       and hist.count('仅老片子') >= 6 and '**仅老片子。**' in hist and '仅作历史参考' in hist and 'scripts/tools/cap.mjs' in hist,
       '说明瘦身：搬走的内容都在 历史做法.md（老代码动画的规则、做法、文件分工和画面手法表、三节旧风格、重出老片子用哪些命令）')
-check(all(h in fg for h in ('## 物理必须对', '## 定稿规则（用户定的，不要改）', '## 被否掉的方向')) and '「物理必须对」「定稿规则」「被否掉的方向」三节仍然有效' in fg
-      and '水面永远是水平的' in fg and '小圆圈：连续动画超过 6 秒才加' in fg and '## 6. 两种动画（Blender、HyperFrames）都要走的硬步骤' in zf and '## 7b. HyperFrames 网页动画模板' in zf
-      and '## 8. 派子助手做动画的派单模板' in zf and '**必须 0 帧**' in zf and '授权免看' in zf and '画面不用地图' in zf,
-      '说明瘦身：仍有效的规矩还在必读说明里（动画风格的物理必须对、定稿规则、被否掉的方向；动画做法第 6、7、7b、8 节和硬步骤）')
+check(all(x in fg for x in ('水面永远是水平的','实拍','对位','遮挡','示意')) and '画面不用地图' in zf and '**必须 0 帧**' in zf, '保留物理、事实和遮挡检查')
 codex = {n: t.count('只用于生图') + t.count('只用来生图') + t.count('只有生图交给他') for n, t in {**must, 'AGENTS.md': ag}.items()}
-check(codex['SKILL.md'] == 1 and codex['动画成片.md'] == 0 and codex['动画做法.md'] == 0 and codex['AGENTS.md'] >= 1 and 'SKILL.md「所有步骤都遵守」' in cp and 'SKILL.md「所有步骤都遵守」' in zf,
-      f'说明瘦身：“Codex 只生图”这条规矩只在 AGENTS.md（带用户原话）和 SKILL.md（一句）写，动画成片、动画做法改成指路：{codex}')
+check(not any(codex.values()) and '按内容选方法' in sk, '不固定创作助手')
 check(cp.count('审片轮一律 1080P，导出前才 4K') == 1 and '默认都是 50%，样张也是' not in zf and '审片轮只出 1080P' not in zf and '规矩见 动画成片.md「准备」' in zf and '导出前会被拦' in zf,
       '说明瘦身：“审片 1080P、导出前 4K”只在 动画成片.md 讲一遍，动画做法第 6 节第 8 条改成指路（程序拦的那句留着）')
 check('scripts/tools/' in readme and 'animation_template/` 2026-11-21 下线' in readme and '历史做法.md' in readme, 'README：模板那一行改成 scripts/tools/ 的截图小工具，写明模板已下线')

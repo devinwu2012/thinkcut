@@ -21,13 +21,6 @@ def quiet(fn, *a, **k):
     return r, o.getvalue()
 
 
-def settle(job):
-    """替身：用户在审片台点了审核线“这一栏定了”。2026-11-22 用户定“先做出来再改”以后，整片导出只认这条页面确认，不再认 --user-ok 转述的原话；
-    真页面走 /api/settle（只收带口令的页面请求），这里直接记同一条记录。"""
-    from thinkcut import board
-    board._mark_settled(job, '审核线')
-
-
 def tokens(text, step=0.3, start=1.0):
     return [{'c': c, 't0': round(start + i * step, 3), 't1': round(start + i * step + step - 0.02, 3)} for i, c in enumerate(text)]
 
@@ -38,6 +31,61 @@ def film(tmp, frames=1200, **job):
     wj(root / '项目.json', {'name': '261117 测试片'})
     wj(d / 'job.json', dict({'format': '3:4', 'frames': frames, 'main_timeline': 'v1', 'source': '/x', 'project': 'p'}, **job))
     return d
+
+
+class VisualFlowTests(unittest.TestCase):
+    def test_visual_and_legacy(self):
+        from thinkcut import beats
+        spec = dict(anchors={}, shots=[dict(id='A', a=0, b=8), dict(id='B', a=8, b=9)])
+        legacy = beats.compile_spec(spec, [], 9)['shots']
+        self.assertEqual(legacy[0]['pip'], 'L')
+        self.assertNotIn('视觉', legacy[0])
+        spec['pip'] = {'auto': False}
+        spec['视觉'] = '只用实拍'
+        spec['shots'][1]['视觉'] = '墨水折纸 </script> 与自制贴图'
+        a, b = beats.compile_spec(spec, [], 9)['shots']
+        self.assertEqual(a['视觉'], '只用实拍')
+        self.assertEqual(b['视觉'], spec['shots'][1]['视觉'])
+        self.assertNotIn('pip', a)
+        spec['pip'] = {'pos': {'B': 'TR'}}
+        self.assertIn('pip', beats.compile_spec(spec, [], 9)['shots'][1])
+        spec['shots'][1]['a'] = 7
+        with self.assertRaises(SystemExit): beats.compile_spec(spec, [], 9)
+
+    def test_mixed_tracks(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            d = film(tmp)
+            tl = Mock()
+            tl.GetTrackCount.return_value = 1
+            tl.GetTrackName.return_value = resolve.NAMES['subs']
+            tl.GetStartFrame.return_value = 900
+            tl.GetEndFrame.return_value = 960
+            items = []
+            for base, start, text in [(d / '补录', 10, '新开头'), (d, 30, '原文')]:
+                tab = base / '合成' / '字幕' / '字幕表.json'
+                wj(tab, [dict(start=1, end=12, text=text), dict(start=13, end=25, text='下一句')])
+                it = Mock()
+                it.GetMediaPoolItem().GetClipProperty.return_value = str(tab.with_name('字幕整轨.mov'))
+                it.GetStart.return_value = 900 + start
+                it.GetEnd.return_value = 920 + start
+                it.GetLeftOffset.return_value = 3
+                items.append(it)
+            tl.GetItemListInTrack.return_value = items
+            self.assertEqual(resolve.timeline_cues(Job(d), tl), [(10, 19, '新开头'), (20, 30, '下一句'), (30, 39, '原文'), (40, 50, '下一句')])
+            items[0].GetMediaPoolItem().GetClipProperty.return_value = str(d / '失联' / '字幕整轨.mov')
+            with self.assertRaisesRegex(SystemExit, '对应源表'): resolve.timeline_cues(Job(d), tl)
+
+    def test_render_failure_and_wrong_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = film(tmp)
+            wj(d / '分镜.json', dict(shots=[dict(id='A', kind='B')]))
+            wj(d / '合成/渲染尺寸.json', dict(items=[dict(shot='A', w=1080, h=1440, scale=100)]))
+            self.assertTrue(anim.render_size_problems(Job(d)))
+            with self.assertRaises(SystemExit): resolve.export(Job(d), seconds=-1)
+            wj(d / '合成/动画清单.json', dict(projects=[], shots={'A': dict(scale=50, file='A_preview.mp4')}))
+            wj(d / '合成/渲染尺寸.json', dict(items=[]))
+            self.assertTrue(anim.render_size_problems(Job(d)))
 
 
 class Reached(Exception): pass
@@ -438,16 +486,16 @@ class UnseenTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, '改用 --免看'): self.ok('（用户未逐张看样张）按 /goal 放行')      # 现在记不进去
         self.old('（用户未逐张看样张）按 /goal 放行')                          # 老记录里自己记的“确认”：不算补看
         un = check.unseen_samples(self.job); self.assertEqual(len(un), 1); self.assertIn('B01', un[0][1])
-        # 2026-11-22 规矩变了（用户定“先做出来再改”）：样张不再是导出前单独的一道闸。以前这里是“样张用户还没看过…--未看样张用户同意”拦导出；
-        # 现在导出只有一道闸——用户在审片台点审核线“这一栏定了”（整片都看过了）。没点：拦；点了：没单独看过样张的镜头只记进导出记录、不拦。
-        with self.assertRaisesRegex(SystemExit, '“定稿”'): resolve.export(self.job, name='审核线', user_ok='OK')
+        # 2026-11-22 规矩变了（用户定“先做出来再改”）：样张不再是导出前单独的一道闸。导出只有一道闸——用户看完整条审核线、在对话里说可以导出
+        # （2026-12-06 起 --user-ok 带原话）。没带：拦；带了：没单独看过样张的镜头按那句原话记进导出记录、不拦。
+        with self.assertRaisesRegex(SystemExit, '--user-ok'): resolve.export(self.job, name='审核线')
         with self.assertRaisesRegex(SystemExit, '(?s)样张用户还没看过.*Blender_灯 B01.*--未看样张用户同意'): resolve.unseen_gate(self.job)      # 这个检查本身没变（没给说明就停）
-        self.job.cfg['review_timeline'] = '审核线'; settle(self.job)
+        self.job.cfg['review_timeline'] = '审核线'
         self.addCleanup(setattr, resolve, 'project', resolve.project)
         class Past(Exception): pass
         def past(*a, **k): raise Past()
         resolve.project = past; self.job.cfg['免修音'] = '（测试）'
-        with self.assertRaises(Past): quiet(resolve.export, self.job, name='审核线')                    # 用户定了：过了最终闸和样张那一步，走到连达芬奇
+        with self.assertRaises(Past): quiet(resolve.export, self.job, name='审核线', user_ok='看完了，导吧')     # 带了原话：过了最终闸和样张那一步，走到连达芬奇
         self.assertEqual(quiet(resolve.unseen_gate, self.job, '不用看了，直接导')[0], {'原话': '不用看了，直接导', '镜头': ['Blender_灯 B01']})
         self.ok('看了，可以')                                                 # 真确认
         self.assertEqual(check.unseen_samples(self.job), []); self.assertIsNone(resolve.unseen_gate(self.job))
@@ -608,8 +656,7 @@ class Polish1122Tests(unittest.TestCase):
         self.addCleanup(setattr, resolve, 'project', resolve.project)
         def stop(*a, **k): raise Reached()
         resolve.project = stop
-        with self.assertRaisesRegex(SystemExit, '“定稿”'): resolve.export(self.job, user_ok='OK')      # 2026-11-22 规矩变了：光有转述的原话不导，先被最终闸拦
-        settle(self.job)                                                                              # 用户在审片台定了以后，修音的拦截照旧
+        with self.assertRaisesRegex(SystemExit, '--user-ok'): resolve.export(self.job)                 # 没带用户原话：先被最终闸拦
         with self.assertRaisesRegex(SystemExit, '口播还没修音'): resolve.export(self.job, user_ok='OK')
         with self.assertRaises(Reached): quiet(resolve.export, self.job, seconds=5)                 # 试导几秒不拦
         self.job.cfg['免修音'] = '用户：这条不修音'
@@ -693,7 +740,6 @@ class LiveRes1122Tests(unittest.TestCase):
             self.addCleanup(setattr, resolve, 'project', resolve.project)
             def stop(*a, **k): raise Reached()
             resolve.project = stop
-            settle(job)                                                  # 2026-11-22 起整片导出要用户在审片台点过审核线“这一栏定了”
             with self.assertRaises(Reached): said = quiet(resolve.export, job, user_ok='OK')
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
@@ -703,7 +749,7 @@ class LiveRes1122Tests(unittest.TestCase):
 
 
 class Confirm1122Tests(unittest.TestCase):
-    """新1：命令行 anim-confirm 记样张、草图不再收对话原话，只认审片台上用户点的（board 在用户点时自动记）；免看、标签位置、地图照旧。"""
+    """anim-confirm（2026-12-06 起）：样张、草图记用户在对话里说的原话（逐字），没有原话、原话里写着没看都不记；免看、标签位置、地图照旧。"""
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.d = film(self.tmp.name); self.job = Job(self.d)
@@ -714,27 +760,25 @@ class Confirm1122Tests(unittest.TestCase):
 
     def records(self): return anim._records(self.job)['items']
 
-    def test_words_in_chat_are_refused(self):
-        with self.assertRaisesRegex(SystemExit, '(?s)B01 的样张确认不收对话里的原话.*审片台“动画”栏点“可以”'):
-            anim.confirm_cmd(self.job, '样张', self.proj, ['B01'], [str(self.png)], '导航文字还有封面你都一起都可以出')
-        with self.assertRaisesRegex(SystemExit, '草图确认不收对话里的原话'):
-            anim.confirm_cmd(self.job, '草图', self.proj, ['B01'], [str(self.png)], '可以', ['要点=画面'])
+    def test_needs_the_users_words(self):
+        with self.assertRaisesRegex(SystemExit, '要写用户原话'): anim.confirm_cmd(self.job, '样张', self.proj, ['B01'], [str(self.png)], ' ')
+        with self.assertRaisesRegex(SystemExit, '要带给用户看过的那张图'): anim.confirm_cmd(self.job, '样张', self.proj, ['B01'], [], '可以')
+        with self.assertRaisesRegex(SystemExit, '这不是用户确认'): anim.confirm_cmd(self.job, '样张', self.proj, ['B01'], [str(self.png)], '（用户未逐张看）先放行')
         with self.assertRaisesRegex(SystemExit, '动画工程文件夹不存在'): anim.confirm_cmd(self.job, '样张', self.d / '没有', ['B01'], [str(self.png)], '可以')
         self.assertEqual(self.records(), [])                                                       # 一条都没记
         r = subprocess.run([sys.executable, '-B', str(SCRIPTS / 'thinkcut_edit.py'), 'anim-confirm', str(self.d), '--kind', '样张', '--project', str(self.proj), '--shots', 'B01',
-                            '--files', str(self.png), '--words', '都可以'], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        self.assertNotEqual(r.returncode, 0); self.assertIn('审片台', r.stderr); self.assertEqual(self.records(), [])
+                            '--files', str(self.png)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertNotEqual(r.returncode, 0); self.assertIn('--words', r.stderr); self.assertEqual(self.records(), [])
 
-    def test_board_click_is_the_confirmation(self):
-        from thinkcut import board
-        it = board.publish(self.job, '动画', 'B01 样张', '看灯', '可以', [str(self.png)], anim={'kind': '样张', 'project': str(self.proj), 'shots': ['B01']})
-        with self.assertRaises(SystemExit): anim.confirm_cmd(self.job, '样张', self.proj, ['B01'], [], '可以')     # 发布了、用户还没点
-        out = board.act(self.job, {'id': it['id'], 'v': 1, 'action': '可以'}); self.assertTrue(out['event']['anim']['ok'], out)
-        n = len(self.records()); self.assertEqual(n, 1); self.assertEqual(anim.gate(self.job, self.proj, ['B01'], True), [] if False else anim.gate(self.job, self.proj, ['B01'], True))
-        got, said_ = quiet(anim.confirm_cmd, self.job, '样张', self.proj, ['B01'], [], '可以')
-        self.assertIn('审片台上用户已经点过', said_); self.assertEqual(len(self.records()), n)                    # 只核对，不重复记
-        (self.proj / '镜头' / 'B01.html').write_text('<div>改过</div>', encoding='utf-8')                         # 点了之后代码又改：那次点的不算
-        with self.assertRaisesRegex(SystemExit, '不收对话里的原话'): anim.confirm_cmd(self.job, '样张', self.proj, ['B01'], [], '可以')
+    def test_words_are_recorded_verbatim_and_follow_the_code(self):
+        said = 'B01 这张灯带的位置对，可以'
+        rec, _ = quiet(anim.confirm_cmd, self.job, '样张', self.proj, ['B01'], [str(self.png)], said)
+        self.assertEqual(self.records()[-1]['words'], said)
+        fp = anim.fingerprint(self.job, self.proj, ['B01'])
+        self.assertTrue(anim._confirmed(self.job, '样张', self.proj, 'B01', fp, fp))
+        (self.proj / '镜头' / 'B01.html').write_text('<div>改过</div>', encoding='utf-8')                         # 确认之后代码又改：那次确认不算
+        fp = anim.fingerprint(self.job, self.proj, ['B01'])
+        self.assertFalse(anim._confirmed(self.job, '样张', self.proj, 'B01', fp, fp))
 
     def test_kept_exceptions(self):
         rec, _ = quiet(anim.confirm_cmd, self.job, '样张', self.proj, ['B01'], [str(self.png)], '这条不用等我确认', waive=True)   # 授权免看（Q129）照旧

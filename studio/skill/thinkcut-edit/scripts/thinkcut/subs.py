@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-from .common import Job, die, rj, wj, run, say, nframes, probe, local_tmp, local_rm, guard_overwrite
+from .common import Job, THINKCUT_DIR, die, rj, wj, run, say, nframes, probe, local_tmp, local_rm, guard_overwrite
 
 KEY_DEFAULT, WHITE = '#64A9E8', (255, 255, 255, 255)   # 重点词默认蓝色系；job.json 可写 subtitle_key_color 覆盖（老片子烟道是 #FF6F00）
 PRORES = ['-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0']
@@ -33,17 +33,61 @@ def tag_of(n):      # 只用字母命名：文件名带数字会被达芬奇当�
     return ''.join(chr(97 + (n - 1) // 26 ** k % 26) for k in (2, 1, 0))
 
 
+LAT = re.compile(r'[A-Za-z0-9][A-Za-z0-9.%+\-]*')     # 英文、数字一段：配了英文字体时用它画
+
+
+def font_file(spec):
+    """配置里的字体“路径[:字重]”→ (文件, 字重)；相对路径按程序目录算；文件不在返回 (None, None)。"""
+    if not spec: return None, None
+    p, _, w = str(spec).rpartition(':') if str(spec).rsplit(':', 1)[-1].replace('.', '').isdigit() else (str(spec), '', '')
+    p = Path(p) if Path(p).is_absolute() else THINKCUT_DIR / p
+    return (p, float(w) if w else None) if p.is_file() else (None, None)
+
+
+def load_font(path, size, weight=None, index=0):
+    f = ImageFont.truetype(str(path), size, index=index)
+    if weight:
+        try: f.set_variation_by_axes([weight if 'eight' in str(a.get('name', '')) else (min(size, a['maximum']) if 'ptical' in str(a.get('name', '')) else a['default']) for a in f.get_variation_axes()])
+        except OSError: pass      # 不是可变字体：照原样
+    return f
+
+
+class Mixed:
+    """字幕用的字体：中文一套、英文数字一套（2026-12-01 用户定 思源宋体＋Lora）；只有一套时整行一种。"""
+    def __init__(self, c, l=None): self.c, self.l = c, l or c
+
+    def runs(self, s):
+        if self.l is self.c: return [(s, self.c)]
+        out, j = [], 0
+        for m in LAT.finditer(s):
+            if j < m.start(): out.append((s[j:m.start()], self.c))
+            out.append((m.group(), self.l)); j = m.end()
+        if j < len(s): out.append((s[j:], self.c))
+        return out
+
+    def getlength(self, s): return sum(f.getlength(t) for t, f in self.runs(s))
+
+
 class Painter:
     def __init__(self, job: Job):
         f = job.fmt; s = f['sub']
         self.W, self.H, self.cy, self.size0, self.min, self.maxw = f['W'], f['H'], s['cy'], s['size'], s['min'], s['maxw']
+        cy = job.get('subtitle_cy')
+        if cy: self.cy = round(self.H * float(cy)) if float(cy) <= 1 else int(cy)      # 配置档 剪辑.字幕中心高度（比例）
+        self.bg = tuple(int(v) for v in (job.get('subtitle_bg') or (0, 0, 0, 150)))
+        self.cjk, self.lat = font_file(job.get('subtitle_cjk')), font_file(job.get('subtitle_lat'))
+        self.new = any(job.get(k) for k in ('subtitle_cjk', 'subtitle_lat', 'subtitle_bg', 'subtitle_cy'))     # 配了新样式才按字形居中排；老片子照旧排法，重出一个像素不变
+        for k, (want, got) in (('字幕中文字体', (job.get('subtitle_cjk'), self.cjk[0])), ('字幕英文字体', (job.get('subtitle_lat'), self.lat[0]))):
+            if want and not got: say(f'【注意】配置档 剪辑.{k} 写的 {want} 找不到，这一项先用冬青黑体（字体放回 素材库/字体/ 再重出）')
         c = str(job.get('subtitle_key_color') or KEY_DEFAULT).lstrip('#'); self.key = tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
         self.k = s['size'] / 104            # 底框留白按 3:4 定稿时的 104 号字等比
         self.font = job['subtitle_font']
         self.keys = sorted(job['subtitle_keywords'], key=len, reverse=True)
         self.last = {}
 
-    def F(self, size): return ImageFont.truetype(self.font, size, index=1)
+    def F(self, size):
+        c = load_font(self.cjk[0], size, self.cjk[1]) if self.cjk[0] else ImageFont.truetype(self.font, size, index=1)
+        return Mixed(c, load_font(self.lat[0], size, self.lat[1]) if self.lat[0] else None)
 
     def spans(self, t, now):
         got = []
@@ -70,14 +114,30 @@ class Painter:
     def draw(self, lines, size, font, SP):
         W, H, k = self.W, self.H, self.k
         im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); g = ImageDraw.Draw(im)
-        lh = int(size * 1.32); wmax = max(font.getlength(l) for l in lines); hh = lh * len(lines); top = self.cy - hh / 2
-        g.rounded_rectangle((W / 2 - wmax / 2 - 56 * k, top - 26 * k, W / 2 + wmax / 2 + 56 * k, top + hh + 18 * k), radius=36 * k, fill=(0, 0, 0, 150))
+        lh = int(size * 1.32); wmax = max(font.getlength(l) for l in lines)
+        if not self.new:            # 老样式（没配 剪辑.字幕*）：原来的排法，烟道等老片子重出逐像素一致
+            hh = lh * len(lines); top = self.cy - hh / 2
+            g.rounded_rectangle((W / 2 - wmax / 2 - 56 * k, top - 26 * k, W / 2 + wmax / 2 + 56 * k, top + hh + 18 * k), radius=36 * k, fill=self.bg)
+            for i, line in enumerate(lines):
+                x = W / 2 - font.getlength(line) / 2; y = top + i * lh; j = 0; f = font.c
+                for a2, b2 in SP[i] + [(len(line), len(line))]:
+                    if j < a2: g.text((x, y), line[j:a2], font=f, fill=WHITE); x += f.getlength(line[j:a2])
+                    if a2 < b2: g.text((x, y), line[a2:b2], font=f, fill=self.key); x += f.getlength(line[a2:b2])
+                    j = b2
+            return im
+        # 新样式：字在底框里上下居中，按汉字的实际字形高度排，不按字号留白
+        bb = font.c.getbbox('国', anchor='ls'); gh = bb[3] - bb[1]; off = (bb[1] + bb[3]) / 2
+        block = lh * (len(lines) - 1) + gh; top = self.cy - block / 2
+        g.rounded_rectangle((W / 2 - wmax / 2 - 56 * k, top - 30 * k, W / 2 + wmax / 2 + 56 * k, top + block + 30 * k), radius=36 * k, fill=self.bg)
         for i, line in enumerate(lines):
-            x = W / 2 - font.getlength(line) / 2; y = top + i * lh; j = 0
-            for a2, b2 in SP[i] + [(len(line), len(line))]:
-                if j < a2: g.text((x, y), line[j:a2], font=font, fill=WHITE); x += font.getlength(line[j:a2])
-                if a2 < b2: g.text((x, y), line[a2:b2], font=font, fill=self.key); x += font.getlength(line[a2:b2])
-                j = b2
+            x = W / 2 - font.getlength(line) / 2; base = top + gh / 2 + i * lh - off; pos = 0
+            for txt, f in font.runs(line):          # 按字体分段，再按重点词切开上色
+                a0, b0 = pos, pos + len(txt)
+                cut = sorted({a0, b0} | {v for sp in SP[i] for v in sp if a0 < v < b0})
+                for u, v in zip(cut, cut[1:]):
+                    seg = line[u:v]; blue = any(s0 <= u and v <= s1 for s0, s1 in SP[i])
+                    g.text((x, base), seg, font=f, fill=self.key if blue else WHITE, anchor='ls'); x += f.getlength(seg)
+                pos = b0
         return im
 
 

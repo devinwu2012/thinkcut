@@ -20,7 +20,7 @@ full 竖图满版、triptych 三联竖条、polaroid 拍立得拼贴、six 六�
 
 DIR 是交付文件夹，中间文件在 DIR/_制作文件。
 """
-import argparse, json, math, random, subprocess, sys, time
+import argparse, hashlib, json, math, random, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
 
@@ -248,7 +248,15 @@ def cmd_init(a):
         sys.exit("--number / --unit 只给数字大字版式（--layout number）用")
     if a.layout != "zoom" and a.zoom_at:
         sys.exit("--zoom-at 只给局部放大版式（--layout zoom）用")
-    if photo and a.layout in PHOTO_CELLS:
+    if a.sources:
+        if not photo or a.layout != "grid" or len(a.sources) not in (4, 5, 6) or len(a.cell or []) != len(a.sources):
+            sys.exit("独立原图用 --style photo --layout grid，按顺序给 4 至 6 张 --sources 和等量 --cell")
+        if not spec.get("circle"): sys.exit("请给出标题里的 --circle 关键词")
+        sources = [Path(f).resolve() for f in a.sources]
+        if any(not f.is_file() for f in sources): sys.exit("有原图不存在")
+        spec["cells"] = [{"label": l, "source": str(f.relative_to(Path(a.dir).resolve())) if f.is_relative_to(Path(a.dir).resolve()) else str(f),
+                          "sha256": hashlib.sha256(f.read_bytes()).hexdigest()} for l, f in zip(a.cell, sources)]
+    elif photo and a.layout in PHOTO_CELLS:
         n = PHOTO_CELLS[a.layout]; cells = list(zip(a.cell or [], a.cell_scene or [], a.cell_subject or []))
         order = {"grid": "左上、右上、左下、右下", "compare": "先表面看着没问题的（--cell-subject none，全黑白）、后露出问题的",
                  "triptych": "左、中、右", "six": "从左到右、从上到下", "polaroid": "第一张是主角（放最上面、画圈和箭头），其余三张随后"}[a.layout]
@@ -298,6 +306,7 @@ def photo_kinds(s):
 
 def write_photo_task(d, s, kind):
     """实拍留色的生图任务单（提示词模板照“实拍留色风格说明”第 4 节）。"""
+    if any("source" in c for c in s.get("cells", [])): sys.exit("已指定原图，直接 render 重排，无需 gen")
     kinds = photo_kinds(s); lay = s.get("layout", "single")
     if kind not in kinds:
         sys.exit(f"实拍留色的{LAYOUT_CN[lay]}版式用 gen DIR {' / '.join(kinds)}")
@@ -984,6 +993,13 @@ def cell_labels(spec, tf, numbered=True):
 def cell_boxes(gx0, gy0, gx1, gy1, cols, rows, n=4):
     xs = [round(gx0 + (gx1 - gx0) * c / cols) for c in range(cols + 1)]
     ys = [round(gy0 + (gy1 - gy0) * r / rows) for r in range(rows + 1)]
+    if n == 5 and cols * rows == 6:
+        # 最后一行均分，按原顺序排，不复制第六张。
+        row = rows - 1
+        last = n - row * cols
+        bottom = [round(gx0 + (gx1 - gx0) * i / last) for i in range(last + 1)]
+        return ([(xs[i % cols], ys[i // cols], xs[i % cols + 1], ys[i // cols + 1]) for i in range(row * cols)]
+                + [(bottom[i], ys[row], bottom[i + 1], gy1) for i in range(last)]), xs, ys
     return [(xs[i % cols], ys[i // cols], xs[i % cols + 1], ys[i // cols + 1]) for i in range(n)], xs, ys
 
 
@@ -2024,12 +2040,17 @@ def arrow_hits_title(g, ox, oy, ctrl, W, H):
 # ----- 四宫格（01）、六宫格（12）：文字区同线稿四宫格（色块左上、两行标题、红圈），圆角外框分格，每格左上标签、下面照片 -----
 def photo_cells(spec, bg, ratio, out):
     lay = spec["layout"]; n = len(spec["cells"]); W, H, M, k = ratio_ctx(ratio); e = round(40 * k)
-    photos, warns = split_sheet(Image.open(bg).convert("RGB"), *PHOTO_SHEET[lay])
+    sources = spec.get("_sources")
+    if sources:
+        photos, warns = sources, []
+        W *= 2; H *= 2; M *= 2; k *= 2; e *= 2
+    else:
+        photos, warns = split_sheet(ImageOps.exif_transpose(Image.open(bg)).convert("RGB"), *PHOTO_SHEET[lay])
     found = [find_colour(p, 70) for p in photos]                  # 小格子噪声多，饱和度门槛 70（风格说明 3.1）
     for i, (p, (_, b)) in enumerate(zip(photos, found)):
         warns += photo_warnings(p, b, f"第 {i + 1} 张：")
     qc = {"ratio": ratio, "layout": lay, "style": "photo", "warnings": warns}; best = None
-    if lay == "grid":
+    if n == 4:
         configs = [("top", 2, 2, "top")] if H > W else [(sd, 2, 2, md) for sd in ("left", "top") for md in ("top", "side")]
     else:
         configs = [("top", 2, 3, "top")] if H > W else [(sd, 3, 2, "top") for sd in ("left", "top")]
@@ -2073,8 +2094,10 @@ def photo_cells(spec, bg, ratio, out):
     allp = pts + hand_arrow(draws, *ctrl, gk)[0]
     cells, xs, ys = cell_boxes(gx0, gy0, gx1, gy1, p["cols"], p["rows"], n)
     d.rounded_rectangle((gx0, gy0, gx1, gy1), radius=round(18 * k), outline=TITLE_INK, width=max(3, round(4 * k)))
+    if n == 5 and p["cols"] == 3:
+        d.line((cells[-1][0], ys[-2], cells[-1][0], gy1 - 2), fill=TITLE_INK, width=max(2, round(2 * k)))
     for x_ in xs[1:-1]:
-        d.line((x_, gy0 + 2, x_, gy1 - 2), fill=TITLE_INK, width=max(2, round(2 * k)))
+        d.line((x_, gy0 + 2, x_, (ys[-2] if n == 5 else gy1) - 2), fill=TITLE_INK, width=max(2, round(2 * k)))
     for y_ in ys[1:-1]:
         d.line((gx0 + 2, y_, gx1 - 2, y_), fill=TITLE_INK, width=max(2, round(2 * k)))
     labs = cell_labels(spec, p["tf"]); pitch = round(p["tf"] * 1.32); lab_parts, cbs = [], []
@@ -2085,7 +2108,15 @@ def photo_cells(spec, bg, ratio, out):
             if bb[2] - bb[0] > (ex - cx - 48 * k if p["mode"] == "top" else round(p["tf"] * 5.4)):
                 qc["warnings"].append(f"第 {i + 1} 格标签太长，超出格子")
         rect = art_area(c, p["mode"], p["tf"], lab)
-        q, win = crop_for(ph, rect, box_centre(ph, box)); im.paste(q, rect[:2])
+        if sources:
+            q = ImageOps.contain(ph, (rect[2] - rect[0], rect[3] - rect[1]), Image.LANCZOS)
+            x, y = (rect[0] + rect[2] - q.width) // 2, (rect[1] + rect[3] - q.height) // 2
+            rect = (x, y, x + q.width, y + q.height)
+            win = (0, 0, *ph.size)
+            if q.width > ph.width: qc["warnings"].append(f"第 {i+1} 张原图分辨率不足，已放大")
+        else:
+            q, win = crop_for(ph, rect, box_centre(ph, box))
+        im.paste(q, rect[:2])
         if box:
             cb = map_box(box, win, rect); allp = allp + photo_oval(draws, cb, k, rect, 0.06, 6 if lay == "six" else 8, qc); cbs.append([round(v) for v in cb])
     if (p["side"] == "top" and not tip[1] < gy0 - 2) or (p["side"] == "left" and not tip[0] < gx0 - 2):
@@ -2332,6 +2363,14 @@ def cmd_render(a):
     if photo:
         draw = render_photo
     report = []
+    direct = photo and lay == "grid" and any("source" in c for c in spec["cells"])
+    if direct:
+        spec["_sources"] = []
+        for cell in spec["cells"]:
+            path = Path(a.dir) / cell["source"]
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != cell["sha256"]:
+                sys.exit("原图已变或缺失，停止重排：" + path.name)
+            with Image.open(path) as im: spec["_sources"].append(ImageOps.exif_transpose(im).convert("RGB"))
     for r in ratios:
         if photo:
             kind = RATIOS[r][2] if lay == "full" else photo_kinds(spec)[0]
@@ -2341,11 +2380,12 @@ def cmd_render(a):
             bg = bg_path(a.dir, kind)
             if kind == "landscape" and not bg.exists():            # 2026-11-21（新6）横版默认复用用户确认过的竖版画
                 bg, kind = bg_path(a.dir, "portrait"), "portrait"
-        if not bg.exists():
+        if not direct and not bg.exists():
             sys.exit(f"缺少底图 {bg}，先运行 gen {kind}")
         sides = [] if photo else frame_sides(bg)                    # 2026-11-21（261118 新11）整圈外框：报警不拦（反馈单定的是自检报警）
         out = Path(a.dir) / f"{OUT_PREFIX}{name}_{r.replace(':', 'x')}.jpg"
         qc = draw(spec, bg, r, out); qc["file"] = str(out); report.append(qc)
+        if direct: qc["sources"] = [c["sha256"] for c in spec["cells"]]
         if len(sides) >= 3:
             qc["warnings"].append(FRAME_MSG.format(sides="、".join(sides)))
         if not photo and kind == "landscape":                       # 另生的横版底图：和竖版不是同一张画（261117 横版画成了另一张图）
@@ -2380,6 +2420,7 @@ def main():
                         "只给实拍留色：full 竖图满版、triptych 三联竖条、polaroid 拍立得拼贴、six 六宫格")
     i.add_argument("--style", choices=["line", "photo"], default="line", help="画风：line 线稿插画（默认）；photo 实拍留色（黑白照片、只有问题部位留色）")
     i.add_argument("--grey", help="实拍留色：提示词里点名要保持灰色、容易被误上色的东西（英文，如 \"veneer, bed and walls\"）")
+    i.add_argument("--sources", nargs="+", help="实拍 grid 按序给 4–6 张独立原图，全图等比高清重排")
     i.add_argument("--cell", action="append", help="每格标签，两行用 | 隔开；四宫格、三步流程自动加 ①②③④，左右对比不加")
     i.add_argument("--cell-scene", action="append", help="每格画什么（英文）")
     i.add_argument("--cell-subject", action="append", help="每格上色的部分（英文）")
@@ -2398,5 +2439,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'bin')); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办（2026-11-26）
     main()

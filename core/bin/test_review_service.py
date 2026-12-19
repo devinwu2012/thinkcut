@@ -52,66 +52,45 @@ class ReviewServiceTests(unittest.TestCase):
             self.assertNotEqual(edit_project.free_port(port), port)
 
 
-class ServeOpensShenpiantaiTests(unittest.TestCase):
-    """2026-11-22 用户定：剪口播的审核网页并进审片台“口播剪辑”栏。serve（和 finish 末尾自动起的那次）打开的是审片台，停在“口播剪辑”栏。"""
+class ServeOnlyStartsBackendTests(unittest.TestCase):
+    """2026-12-06 用户定：不再用审片台网页。serve 只起剪口播后台、打印地址，不再去开审片台；finish 末尾也不再起服务，改成告诉 AI 下一步 deliver。"""
     def setUp(self):
         from unittest.mock import patch
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup); root = Path(self.tmp.name)
         self.folder = root / '片子_AI剪辑'; self.run_dir = self.folder / '审核'; self.run_dir.mkdir(parents=True)
-        self.skill = root / 'thinkcut-edit'; (self.skill / 'scripts').mkdir(parents=True); self.log = root / '审片台被叫.json'
-        (self.skill / 'scripts' / 'thinkcut_edit.py').write_text(
-            'import json, os, sys\n'
-            f'open({str(self.log)!r}, "w").write(json.dumps({{"argv": sys.argv[1:], "no_open": os.environ.get("THINKCUT_NO_OPEN"), "run_dir": os.environ.get("AI_EDIT_RUN_DIR")}}))\n'
-            'print("审片台已启动：http://127.0.0.1:8765/#文案")\n')
-        for target, value in (('edit_project.serve_backend', lambda run, env, args: {'url': 'http://127.0.0.1:18443/', 'version': 'v'}),):
-            p = patch(target, side_effect=value); p.start(); self.addCleanup(p.stop)
+        self.skill = root / 'thinkcut-edit'; (self.skill / 'scripts').mkdir(parents=True); self.log = root / '被叫.json'
+        (self.skill / 'scripts' / 'thinkcut_edit.py').write_text(f'open({str(self.log)!r}, "w").write("叫了")\n')
+        p = patch('edit_project.serve_backend', side_effect=lambda run, env, args: {'url': 'http://127.0.0.1:18443/', 'version': 'v'}); p.start(); self.addCleanup(p.stop)
         p = patch.dict(os.environ, {'THINKCUT_SKILL': str(self.skill)}); p.start(); self.addCleanup(p.stop)
-        for k in [k for k in os.environ if k.endswith('_NO_OPEN')]: os.environ.pop(k, None)   # 外面设了“不开浏览器”（跑全套测试时常这么设）时，这里要测的就是默认会开
 
     def args(self, **kw):
         import argparse
         return argparse.Namespace(**{'backend': False, 'no_open': False, 'port': None, **kw})
 
-    def test_serve_opens_the_shenpiantai_at_the_wenan_column(self):
+    def test_serve_only_starts_the_backend(self):
         import contextlib, io
-        with contextlib.redirect_stdout(io.StringIO()):
-            edit_project.serve(self.run_dir, {'AI_EDIT_RUN_DIR': str(self.run_dir)}, self.args())
-        got = json.loads(self.log.read_text())
-        self.assertEqual(got['argv'], ['workbench', str(self.folder), '--column', '文案']); self.assertIsNone(got['no_open']); self.assertIsNone(got['run_dir'])
-        with contextlib.redirect_stdout(io.StringIO()):
-            edit_project.serve(self.run_dir, {}, self.args(no_open=True))
-        self.assertEqual(json.loads(self.log.read_text())['no_open'], '1')
-
-    def test_backend_only_does_not_open_anything(self):
-        import contextlib, io
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out): edit_project.serve(self.run_dir, {}, self.args(backend=True))
-        self.assertFalse(self.log.exists()); self.assertIn('剪口播后台：http://127.0.0.1:18443/', out.getvalue())
-
-    def test_missing_shenpiantai_is_explained(self):
-        os.environ['THINKCUT_SKILL'] = str(self.skill / '没有')
-        with self.assertRaisesRegex(SystemExit, 'THINKCUT_SKILL'): edit_project.serve(self.run_dir, {}, self.args())
+        for kw in ({}, {'backend': True}, {'no_open': True}):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): edit_project.serve(self.run_dir, {}, self.args(**kw))
+            self.assertIn('剪口播后台：http://127.0.0.1:18443/', out.getvalue())
+        self.assertFalse(self.log.exists())                                              # 没去叫 thinkcut_edit.py（审片台）
 
     def test_skill_is_found_next_to_this_repo_without_env(self):
         os.environ.pop('THINKCUT_SKILL')
         self.assertEqual(edit_project.thinkcut_skill(), edit_project.ROOT.parent / 'studio' / 'skill' / 'thinkcut-edit')
 
-    def test_finish_ends_by_serving_the_shenpiantai(self):
+    def test_finish_does_not_serve_and_says_deliver_next(self):
         import argparse, contextlib, io
         from unittest.mock import patch
         for name, value in (('review_decisions.json', {}), ('review_v2_state.json', {}), ('review_v2_full.json', {'seconds': 12.0})):
             (self.run_dir / name).write_text(json.dumps(value))
-        calls = []
+        calls = []; out = io.StringIO()
         args = argparse.Namespace(script=None, no_serve=False, no_open=True, align_python=None)
         with patch.object(edit_project, 'wait_for_alignment'), patch.object(edit_project, 'default_script', return_value=None), \
-             patch.object(edit_project, 'run_self', side_effect=calls.append), contextlib.redirect_stdout(io.StringIO()):
+             patch.object(edit_project, 'run_self', side_effect=calls.append), contextlib.redirect_stdout(out):
             edit_project.finish(self.folder, self.run_dir, args)
-        serve = [c for c in calls if c[2] == 'serve']
-        self.assertEqual(len(serve), 1); self.assertIn('--no-open', serve[0])
-        # finish 起的 serve 走的就是上面那个 serve：打开审片台“口播剪辑”栏
-        with contextlib.redirect_stdout(io.StringIO()):
-            edit_project.serve(self.run_dir, {}, self.args(no_open=True))
-        self.assertEqual(json.loads(self.log.read_text())['argv'][-2:], ['--column', '文案'])
+        self.assertEqual([c for c in calls if c[2] == 'serve'], [])
+        self.assertIn('deliver', out.getvalue()); self.assertNotIn('审片台', out.getvalue())
 
 
 class CleanTests(unittest.TestCase):

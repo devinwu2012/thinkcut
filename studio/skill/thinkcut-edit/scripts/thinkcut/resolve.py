@@ -26,7 +26,7 @@ def connect():
 
 
 def running(pgrep='pgrep'):
-    """达芬奇开着没有（看进程；后台 AI 的沙盒里 pgrep 拿不到进程列表，所以这条命令走代办，2026-11-28）。"""
+    """达芬奇开着没有（看进程，2026-11-28）。"""
     import subprocess
     try: r = subprocess.run([pgrep, '-f', 'DaVinci Resolve.app/Contents/MacOS/Resolve'], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError): return None
@@ -34,7 +34,7 @@ def running(pgrep='pgrep'):
 
 
 def live_status(resolve=None, is_running=running):
-    """只读看一眼达芬奇（2026-11-28：后台 AI 想知道达芬奇开没开、开的哪个工程哪条时间线、有几条画面轨，以前用 pgrep、自己写脚本连，沙盒里都不通）：
+    """只读看一眼达芬奇（2026-11-28：AI 想知道达芬奇开没开、开的哪个工程哪条时间线、有几条画面轨，不用再自己写脚本连）：
     开没开、数据库、工程、当前时间线、每条画面轨（第几条、名字、开没开、锁没锁、几个片段）、音频轨数。不写任何东西，不拿写入锁。"""
     out = {'达芬奇开着': is_running()}
     if out['达芬奇开着'] is False and resolve is None:
@@ -75,8 +75,8 @@ def _alive(pid):
 
 
 def dv_wait(f, what=''):
-    """拿锁（不等）；后台 AI 里（THINKCUT_DV_WAIT＝最多等几秒，engine.Adapter.env 设）拿不到就排队等（2026-12-01 子任务并行：几件活同时跑，达芬奇同一时间一个写、其余等），
-    等的时候写 THINKCUT_DV_WAIT_FILE（子任务卡片上显示“等达芬奇”）。等到时限还没拿到就照旧抛 BlockingIOError。"""
+    """拿锁（不等）；设了 THINKCUT_DV_WAIT（最多等几秒）时拿不到就排队等（2026-12-01：几件活同时跑，达芬奇同一时间一个写、其余等），
+    设了 THINKCUT_DV_WAIT_FILE 就在等的时候写这个文件。等到时限还没拿到就照旧抛 BlockingIOError。"""
     import fcntl
     try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); return
     except BlockingIOError:
@@ -476,23 +476,6 @@ def retire(job: Job, r, p, keep, only=None):
     return gone
 
 
-def tidy_after_ai(job: Job, r, p, before=None, by_ai=False):
-    """后台 AI 做完一轮后收一次（审片台服务调，见 bin/davinci_timelines.py tidy）：留当前审核线（还没建审核线时是剪口播阶段的修音线）和主线。"""
-    notes = []
-    out = _tidy().tidy(r, p, [job.get('review_timeline') or polish_line(job), job['main_timeline']], old_dir(job), known_reviews(job), before, by_ai, say=notes.append)
-    out['notes'] = notes; out['dir'] = str(old_dir(job)); return out
-
-
-def ask_unknown(job: Job, p):
-    """审片台打开时查一次（只读，不动任何时间线）：工程里不认识的线写进记录的 ask，返回这份名单（见 bin/davinci_timelines.py unknown）。"""
-    return _tidy().unknown(p, [job.get('review_timeline') or polish_line(job), job['main_timeline']], old_dir(job), known_reviews(job))
-
-
-def drop_unknown(job: Job, r, p, names):
-    """用户在审片台点“收走”：不认识的线照 retire 导 DRT 再删（主线、当前审核线不动）。返回收掉的名字。"""
-    return _tidy().drop(r, p, [job.get('review_timeline') or polish_line(job), job['main_timeline']], old_dir(job), names, say=say)
-
-
 def adopt_aroll_polish(job: Job):
     """剪口播阶段 aroll-polish 修过音（修音副本已收起来），动画项目还没修：同一条主线、一样长就直接用那份修音口播，不用再修一遍。"""
     if job.get('voice_polish') or not job.get('aroll'): return
@@ -585,6 +568,8 @@ def review(job: Job, name=None, broll=None, force_len=False, allow_gaps=False, c
     """changes：改动清单 json，在整片审核线改动处打绿色标记（不再另建“待确认”线，2026-11-12）；extra：额外轨道清单 json。
     复制出新审核线之后任何一步失败，删掉这次新建的那一条（2026-11-13 C11：以前半成品留在工程里，重跑被“已有时间线”挡住），同一条命令可以直接重跑。
     2026-11-22 新2（Q106 复发）：被 SIGTERM/SIGHUP 结束也删；被硬杀来不及删的，下次 review 开头按 合成/审核线建线中.json 删掉那一条半成品。"""
+    if job.p('合成', '总装未通过.txt').exists():
+        die('上次总装未通过，不能沿用旧画面建审核线。检查素材长度和审核线引用，重新 anim-assemble → pip 后再建线。')
     made = {}; back = _signals_to_exit()
     try:
         return _review(job, made, name, broll, force_len, allow_gaps, changes, extra)
@@ -817,11 +802,7 @@ def _review(job: Job, made, name=None, broll=None, force_len=False, allow_gaps=F
                       '建于': time.strftime('%F %T'), '文件': sorted(set(imported))})
     wj(job.p('快照', f'{name}_建好时.json'), snapshot(tl))   # 用户手改之后拿它 diff，看改了哪里
     say('审核时间线已建好并重开核对通过，达芬奇停在开头' + (f'；{len(marks)} 处改动打了绿色标记，用户在时间线上切换标记就能逐个看' if marks else ''))
-    try:                                                     # 审核线建好就起审片台并打开到“审核线”栏（用户 2026-11-21：“审片工作台打开……每次都自动打开”；2026-11-22 扩成审片台）
-        from . import workbench; workbench.launch(job, column='审核线')      # 审片台打开到“审核线”栏（2026-11-22）
-        say('换了新一轮审核线的话，用 workbench --round N 把审片台的审核线换到这一轮')
-    except (SystemExit, Exception) as e:
-        say(f'审片台没起来（审核线不受影响）：{e}；手动跑 workbench {job.dir}')
+    say(f'下一步：在对话里告诉用户达芬奇里的审核线叫「{name}」，请他从头看完、说哪里要改；用户说可以导出后，用 export --user-ok "用户原话" 导出')
 
 
 def swap_source(tl, src, imp, put):
@@ -867,6 +848,7 @@ def snapshot(tl):
             row = {'name': tl.GetTrackName(k, j + 1), 'enabled': tl.GetIsTrackEnabled(k, j + 1), 'items': []}
             for i in its:
                 x = {'clip': i.GetName(), 'start': i.GetStart() - st, 'end': i.GetEnd() - st, 'offset': i.GetLeftOffset()}
+                if k == 'video' and row['name'] == NAMES['subs'] and _file_of(i): x['file'] = _file_of(i)
                 if k == 'audio': x['db'] = round(float(i.GetProperty('AudioVolume') or 0), 2)
                 if k == 'video':
                     pr = i.GetProperty() or {}; x['props'] = {q: pr.get(q) for q in KEEP_PROPS if q in pr}
@@ -899,6 +881,7 @@ def diff(a, b):
                 if (x['start'], x['end']) == (y['start'], y['end']): same += 1
                 elif x['end'] - x['start'] == y['end'] - y['start']: d = y['start'] - x['start']; shifts[d] = shifts.get(d, 0) + 1
                 else: changed.append((x['clip'], (x['start'], x['end']), (y['start'], y['end'])))
+                if x.get('file') and y.get('file') and x['file'] != y['file']: changed.append((x['clip'], '字幕来源变了', x['file'], y['file']))
                 if k == 'video' and x.get('props') != y.get('props'): changed.append((x['clip'], '检查器设置变了', x.get('props'), y.get('props')))
             gone = [x for kk, x in ia.items() if kk not in ib]; new = [y for kk, y in ib.items() if kk not in ia]
             if same == len(ia) == len(ib) and not changed: continue
@@ -1034,6 +1017,9 @@ def make_room(folder: Path, stem, ext):
     for f in old:
         dst = hist / f.name
         if dst.exists(): dst = hist / f'{f.stem}_{tag}{f.suffix}'
+        serial = 1
+        while dst.exists():
+            dst = hist / f'{f.stem}_{tag}_{serial}{f.suffix}'; serial += 1
         os.replace(f, dst); moved.append(dst)
     return moved
 
@@ -1095,15 +1081,53 @@ def unseen_gate(job: Job, unseen_ok=None):
     if not un: return None
     lst = '\n- '.join(f"{p} {s}：{why}（样张 {'、'.join(Path(f).name for f in files) or '没有'}）" for p, s, files, why in un)
     if not (unseen_ok or '').strip():
-        die(f'这些动画镜头的样张用户还没看过，先别导出：\n- {lst}\n把样张发到审片台“动画”栏给用户看，用户点了“可以”就算看过（对话里说的不算，2026-11-22 新1）；'
+        die(f'这些动画镜头的样张用户还没看过，先别导出：\n- {lst}\n把样张图片路径发给用户在对话里看，用户针对这几个镜头说可以，用 anim-confirm --words "原话" 记下就算看过；'
             '用户明确说不看了照样导，就把用户这句原话写进 --未看样张用户同意 "…"（会记进导出记录）')
     say(f'【注意】{len(un)} 个镜头用户没看过样张，按用户同意的原话照导：{unseen_ok.strip()}')
     return {'原话': unseen_ok.strip(), '镜头': [f'{p} {s}' for p, s, _, _ in un]}
 
 
+def main_copy(job: Job, p, need_polish=True, now=None):
+    """没有审核线时出成片用（回归测试）：复制主线一份「成片_<主线>_<月日-时分>」，设成 4K 画幅，返回 (时间线, 名字)。主线不动。
+    不再叠动画、花字、音效，不换口播源——这一轮都已经在主线上做好了。need_polish：job.json 没记修音时，要主线上开着「口播（隔离修音）」轨、关着音频 1，不然停。"""
+    main = timeline(p, job['main_timeline']); p.SetCurrentTimeline(main)
+    if need_polish:
+        j = track_index(main, 'audio', POLISH_TRACK)
+        if not (j and main.GetIsTrackEnabled('audio', j) and main.GetItemListInTrack('audio', j) and not main.GetIsTrackEnabled('audio', 1)):
+            die(f'主线「{job["main_timeline"]}」上没开着「{POLISH_TRACK}」轨（或音频 1 还开着）：口播还没修音，不导整片。先 aroll-polish 把修音放到主线上；'
+                '用户明确说这条不修音时，在 job.json 写 "免修音": "用户原话" 放行')
+    name = f"成片_{job['main_timeline']}_{now or time.strftime('%m%d-%H%M')}"
+    tl = timelines(p).get(name) or main.DuplicateTimeline(name)
+    if not tl: die('复制主线失败')
+    ok, back = _fmt(tl, job)
+    if not ok: die('成片时间线设不成 4K 画幅：' + json.dumps(back, ensure_ascii=False))
+    say(f'这一轮直接在主线上改完、没有审核线：复制主线 →「{name}」（{job.W}×{job.H}）只导这一份，主线不动')
+    return tl, name
+
+
+def clip_size_problems(job: Job, tl):
+    """从主线出成片时（2026-12-04）：V2 起每条视频轨上真用到的文件，画面不到成片尺寸的、登记成预览分辨率的，列出来。V1 口播不查（相机原片，画幅设成 4K 后按裁切放大）。"""
+    rs = job.p('合成', '渲染尺寸.json')
+    pre = {i['file']: i for i in (rj(rs)['items'] if rs.exists() else []) if i.get('scale', 100) != 100}
+    fs = {}
+    for j in range(2, (tl.GetTrackCount('video') or 0) + 1):
+        for it in tl.GetItemListInTrack('video', j) or []:
+            f = _file_of(it)
+            if f: fs.setdefault(f, tl.GetTrackName('video', j))
+    bad = []
+    for f, tr in sorted(fs.items()):
+        if f in pre: bad.append(f"{Path(f).name}（{tr}）是 {pre[f]['scale']}% 预览分辨率渲的"); continue
+        if Path(f).suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff'): continue
+        if not Path(f).is_file(): bad.append(f'{Path(f).name}（{tr}）源文件缺失'); continue
+        try: v = probe(f); w, h = int(v['width']), int(v['height'])
+        except Exception: bad.append(f'{Path(f).name}（{tr}）无法核实尺寸'); continue
+        if min(w, h) < min(job.W, job.H) or max(w, h) < max(job.W, job.H): bad.append(f'{Path(f).name}（{tr}）只有 {w}×{h}')
+    return bad
+
+
 def restore_marks(tl, marks):
     """把时间线的入点、出点还原成 marks（渲之前 GetMarkInOut 读的）。用脚本渲一段（MarkIn／MarkOut）时达芬奇会把它们设成时间线的入点、出点、
-    渲完不清；留着的话用户按空格播放会停在出点、跳回入点，审片栏按“播了几秒”推的高亮就和达芬奇对不上（2026-11-28 261114 用户：“它跟达芬奇播放的时间轴是不对的，是串位的”）。"""
+    渲完不清；留着的话用户按空格播放会停在出点、跳回入点。"""
     try:
         tl.ClearMarkInOut('all')
         for kind, m in (marks or {}).items():
@@ -1114,38 +1138,51 @@ def restore_marks(tl, marks):
 
 def export(job: Job, name=None, out_dir=None, codec='H265', kbps=60000, seconds=None, balance=None, user_ok=None, unseen_ok=None):
     """balance：None（默认）= 先按达芬奇平衡，发现手调就停下问；True = 强制平衡（覆盖手调）；False = 不平衡。2026-10-24 用户定：音量以达芬奇平衡为准。
-    整片导出的闸（2026-11-22 用户定“先做出来再改”，取代 2026-11-01 的“带用户说 OK 的原话”）：用户在审片台点过审核线“这一栏定了”、之后内容没变才导
-    （draft.export_gate；AI 不能替用户点）。user_ok：用户说过的原话，只当备注记进导出记录，不算确认。
-    unseen_ok：有用户没单独看过样张的镜头时的备注原话；用户点了“这一栏定了”就不再因为这个拦。"""
-    if seconds and seconds > 30: die('--seconds 只用来试导，最多 30 秒；整片导出不写 --seconds，要带 --user-ok "用户原话"')   # 2026-11-13 审查：--seconds 写成接近全片能绕过下面两道拦
+    整片导出的闸（2026-12-06 用户定：不再用审片台网页）：user_ok 必须是用户在对话里说可以导出的原话（draft.export_gate，空的不导），
+    原话照记进 job.json 的 export_ok = {via: '对话', user_said: 原话, timeline, at}。
+    unseen_ok：有用户没单独看过样张的镜头时，用户同意照导的原话；不写就用 user_ok 的原话（用户看完整条审核线说可以导＝整片看过）。"""
+    if seconds is not None and not (0 < seconds <= 30): die('--seconds 只用来试导，最多 30 秒；整片导出不写 --seconds，要带 --user-ok "用户原话"')   # 2026-11-13 审查：--seconds 写成接近全片能绕过下面两道拦
+    # 没有审核线、也没指定时间线：这一轮直接在主线上改完了（回归测试：动画换 4K、删句都在主线上做，建审核线会再叠一层旧动画、旧花字、重复音效并把修音换回原声，
+    # 导出又只认审核线，用户点了定稿也导不出）。这时复制主线一份「成片_…」只导这一份，主线照样不动
+    from_main = not name and not job.get('review_timeline') and bool(job.get('main_timeline'))
     if (name or job.get('review_timeline')) == job.get('main_timeline') and job.get('main_timeline'):      # 主线永远不动：先于别的检查说清楚
         die(f"「{job.get('main_timeline')}」是主线，不从主线导出（主线永远不动，导出前的音量平衡会改它）：要导就导审核线（review 建的那条）")
     settled = None
-    if not seconds:      # 最终闸（2026-11-22 用户定“先做出来再改”）：前面都不问，整片导出只认用户在审片台点的审核线“这一栏定了”；--user-ok 的原话只当备注，不算确认
+    if not seconds:      # 最终闸（2026-11-22 用户定“先做出来再改”：前面都不问，只在导出前留闸；2026-12-06 起认用户在对话里说的原话）
         from .draft import export_gate
-        settled = export_gate(job, name)
+        settled = export_gate(job, name, user_ok)
     unseen = None
     if not seconds:     # 预览分辨率渲的动画镜头不能进成片（2026-11-12《水电阶段》新8，动画与包装系统会话提供检查）
         from .anim import render_size_problems
-        small = render_size_problems(job)
+        if job.p('合成', '总装未通过.txt').exists(): die('上次总装未通过，不能导出旧画面，请先重新总装并核对审核线')
+        small = [] if from_main else render_size_problems(job)      # 从主线出：看主线上真用到的片段（下面 clip_size_problems），不看 B肉 总装和登记表
         if small: die('这些动画镜头还是预览分辨率，先按 4K 重渲再导出：\n- ' + '\n- '.join(small))
-        unseen = unseen_gate(job, unseen_ok or settled['via'])      # 用户点了“这一栏定了”＝整片看过：没单独看过样张的镜头不再拦，照旧记进导出记录
-    name = name or job.get('review_timeline') or die('加 --name 指定要导出的时间线')
+        unseen = unseen_gate(job, unseen_ok or settled['user_said'])      # 用户看完审核线说可以导＝整片看过：没单独看过样张的镜头不再拦，照旧记进导出记录
+    name = name or job.get('review_timeline') or (None if from_main else die('加 --name 指定要导出的时间线'))
     # 主线永远不动（2026-11-13 C10：以前 --name 指到主线会在主线上做音量平衡）
-    if name == job.get('main_timeline'): die(f'「{name}」是主线，不从主线导出（主线永远不动，导出前的音量平衡会改它）：要导就导审核线（review 建的那条）')
+    if name and name == job.get('main_timeline'): die(f'「{name}」是主线，不从主线导出（主线永远不动，导出前的音量平衡会改它）：要导就导审核线（review 建的那条）')
     if not seconds:
         from .guard import polish_missing, live_resolution
         miss, note = polish_missing(job)        # 每条片子都修音（2026-11-22 新4）：没修音不导整片
-        if miss: die(miss)
+        if miss and not from_main: die(miss)    # 从主线出：修音看主线上有没有修音轨（下面 main_copy 查），job.json 不一定记着
         if note: say('【注意】' + note)
         for x in live_resolution(job): say('【提醒】' + x)      # 实拍镜头源文件清晰度不够只提醒（新10）
     r, pm, p = project(job)
+    if from_main:
+        tl, name = main_copy(job, p, need_polish=not seconds and bool(polish_missing(job)[0]))
+        small = [] if seconds else clip_size_problems(job, tl)
+        if small: die('成片时间线上这些画面不到 4K（' + f'{job.W}×{job.H}' + '），先换成 4K 的再导出：\n- ' + '\n- '.join(small))
+        if balance is not False: say('从主线出成片：不做音量平衡（主线上的音量就是你在达芬奇里听到的样子），按主线现在的音量导'); balance = False
     tl = timeline(p, name); p.SetCurrentTimeline(tl); st = tl.GetStartFrame()
+    cues = timeline_cues(job, tl) if not seconds else []
     # 试导几秒不做平衡、不改 音效表.json/音量.json（2026-11-13 C9：以前试导也平衡整条审核线，之后 status 报“素材比审核线新”），按审核线上现在的音量导
     if seconds: say('试导：不做音量平衡，按审核线上现在的音量导（整片导出时才平衡）')
     elif balance is not False: balance_audio(job, r, pm, tl, force=balance is True)
     out_dir, nm, fmt = export_target(job, out_dir, seconds, name)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if not seconds:
+        # 文件将被新导出替换，旧回执不得授权失败或未验完的文件。
+        if job.cfg.pop('export_ok', None) is not None: job.save()
     for m in make_room(out_dir, nm, fmt): say(f'同名旧成片挪进历史：{m}')
     codecs = set((p.GetRenderCodecs(fmt) or {}).values())
     if codec not in codecs: codec = 'H264' if 'H264' in codecs else die(f'{fmt} 可用编码只有 {sorted(codecs)}')
@@ -1168,9 +1205,6 @@ def export(job: Job, name=None, out_dir=None, codec='H265', kbps=60000, seconds=
         restore_marks(tl, marks)
     f = out_dir / f'{nm}.{fmt}'
     if stt.get('JobStatus') != 'Complete' or not f.exists(): die(f'导出没完成：{stt}')
-    if not seconds:
-        job.cfg['export_ok'] = {'timeline': name, 'user_said': (user_ok or '').strip() or settled['via'], 'via': settled['via'], 'settled_at': settled.get('at'),
-                                'at': time.strftime('%F %T'), **({'未看样张用户同意': unseen} if unseen else {})}; job.save()
     v = probe(f)
     if (int(v['width']), int(v['height'])) != (job.W, job.H): die(f"导出的尺寸是 {v['width']}×{v['height']}")
     say(f"导出完成：{f}（{v['width']}×{v['height']}，{v['codec_name']}，用时 {time.time() - t0:.0f} 秒）")
@@ -1179,27 +1213,14 @@ def export(job: Job, name=None, out_dir=None, codec='H265', kbps=60000, seconds=
     peak_err = None
     try: limit_peak(f)
     except SystemExit as e: peak_err = e
-    # 同名 SRT，交付 03_成片/字幕 用。时间按审核线上“字幕（新样式）”轨的实际片段（用户剪过停顿也对得上），
-    # 文字按片段的源入点对回字幕表（2026-10-24 审计：只按字幕表写，用户剪过之后会错位）
-    rows_p = job.p('合成', '字幕', '字幕表.json'); vs = track_index(tl, 'video', NAMES['subs'])
-    if rows_p.exists() and not seconds:
-        rows = rj(rows_p)
-        items = sorted(tl.GetItemListInTrack('video', vs) or [], key=lambda i: i.GetStart()) if vs else []
-        spans = [(i.GetStart() - st, i.GetEnd() - st, i.GetLeftOffset(), i.GetName()) for i in items]
-        cues, miss = srt_cues(rows, spans)
-        if not cues or miss:
-            say(f'【注意】审核线上字幕片段和字幕表对不上（{len(miss)} 段找不到对应字幕），没写 SRT；先核对审核线字幕轨')
-        else:
-            # 平台字幕要完整口播：被口播大字（花字）替代、从字幕轨拿掉的句子也要写（2026-11-01《别墅地下室防水》219/259 条）
-            full = next((rj(x) for x in (job.p('合成', '字幕', '字幕表_全部.json'), rows_p) if x.exists()), rows)
-            extra = srt_fill(cues, full)
-            if extra and tl.GetEndFrame() - st != int(job['frames']):
-                say(f'【注意】字幕轨外还有 {len(extra)} 句口播（被花字替代的），但审核线长度和记录的不一样（剪过），放不准时间，SRT 只写了字幕轨上的；去达芬奇核对后手补')
-                extra = []
-            cues = sorted(cues + extra)
-            srt = f.with_suffix('.srt'); srt.write_text(srt_text(cues, float(job.fps)), encoding='utf-8')
-            say(f'字幕 → {srt}（{len(cues)} 条，时间按审核线' + (f'；其中 {len(extra)} 句是花字替代、按字幕表时间补上的' if extra else '') + '）')
+    if cues:
+        srt = f.with_suffix('.srt')
+        srt.write_text(srt_text(cues, float(job.fps)), encoding='utf-8')
+        say(f'字幕 → {srt}（{len(cues)} 条，按实际字幕轨和各片段源表）')
     if peak_err: raise peak_err
+    if not seconds:
+        job.cfg['export_ok'] = {'via': settled['via'], 'user_said': settled['user_said'], 'timeline': name, **({'from_main': job.get('main_timeline')} if from_main else {}),
+                                'at': time.strftime('%F %T'), **({'未看样张用户同意': unseen} if unseen else {})}; job.save()
     return f
 
 
@@ -1238,18 +1259,59 @@ def limit_peak(f, measure=loudness, ceiling=-1.0):
     return m[0], m[1], True
 
 
+def timeline_cues(job, tl):
+    """整轨可能来自多个补录工程。同名素材靠路径区分，源区间与每句求交，时间按剪后的片段计算。"""
+    base = job.p('合成', '字幕', '字幕表.json')
+    vs = track_index(tl, 'video', NAMES['subs'])
+    if not vs and not base.exists(): return []
+    if not vs or tl.GetIsTrackEnabled('video', vs) is False: die('找不到启用的字幕轨，先核对成片字幕')
+    start = tl.GetStartFrame()
+    tables, cues = {}, []
+    unchanged = tl.GetEndFrame() - start == int(job['frames'])
+    for item in tl.GetItemListInTrack('video', vs) or []:
+        if callable(getattr(item, 'GetClipEnabled', None)) and item.GetClipEnabled() is False: continue
+        path = _file_of(item)
+        name = Path(path).name if path else item.GetName()
+        if not path and name == '字幕整轨.mov': die('字幕整轨没有素材路径，无法区分补录与原稿')
+        table = Path(path).with_name('字幕表.json') if path else base
+        if name != '字幕整轨.mov' and not table.exists(): table = base
+        if table not in tables:
+            if not table.is_file(): die(f'字幕片段缺少对应源表：{table}')
+            tables[table] = rj(table)
+        a, b, off = item.GetStart() - start, item.GetEnd() - start, item.GetLeftOffset()
+        if callable(getattr(item, 'GetSourceStartFrame', None)) and callable(getattr(item, 'GetSourceEndFrame', None)):
+            first, last = item.GetSourceStartFrame(), item.GetSourceEndFrame()
+            if isinstance(first, (int, float)) and isinstance(last, (int, float)) and last - first not in (b - a, b - a - 1):
+                die(f'字幕素材可能变速，需核对源区间：{name}，时间线帧 {a}–{b}')
+        part, miss = srt_cues(tables[table], [(a, b, off, name)])
+        if miss: die(f'字幕片段和源表对不上：{name}，时间线帧 {a}–{b}，源入点 {off}')
+        cues.extend(part)
+        unchanged = unchanged and table == base and (a == off or name != '字幕整轨.mov')
+    if not cues: die('字幕轨没有可交付的字幕')
+    full = base.with_name('字幕表_全部.json')
+    if full.is_file():
+        hidden = [x for x in rj(full) if x.get('hidden')]
+        if unchanged: cues.extend(srt_fill(cues, hidden))
+        elif hidden: say('【注意】混剪或补录后未自动补回花字替代句，请人工核对位置')
+    cues.sort()
+    if any(x[1] > y[0] for x, y in zip(cues, cues[1:])): die('字幕片段时间重叠，请核对实际字幕轨')
+    return cues
+
+
 def srt_cues(rows, spans):
-    """spans = [(起帧, 止帧, 源入点[, 片段名])]；字幕整轨的源入点就是那条的起帧，用它找回文字。
-    subfix 换进去的「字幕_aab_a.mov」源入点从 0 起，按文件名对回那一条（2026-10-29 审查：按入点会写成第 1 条的字）。
-    返回 (字幕列表, 对不上的片段)。"""
-    by = {int(x['start']): x for x in rows}; cues, miss = [], []
+    cues, miss = [], []
     for a, b, src, *nm in spans:
-        nm = nm[0] if nm else '字幕整轨.mov'
-        if nm != '字幕整轨.mov':
-            x = next((r for r in rows if nm.startswith(Path(r.get('file', '')).stem + '_')), None) if nm.startswith('字幕_') else None
-        else:
-            x = by.get(int(round(src))) or next((r for r in rows if r['start'] <= src < r['end']), None)
-        (cues.append((a, b, x['text'])) if x else miss.append((a, b, src)))
+        name = nm[0] if nm else '字幕整轨.mov'
+        before = len(cues)
+        if name == '字幕整轨.mov':
+            for row in rows:
+                left = max(a, a + row['start'] - src)
+                right = min(b, a + row['end'] - src)
+                if left < right: cues.append((left, right, row['text']))
+        elif name.startswith('字幕_'):
+            x = next((r for r in rows if name.startswith(Path(r.get('file', '')).stem + '_')), None)
+            if x: cues.append((a, b, x['text']))
+        if len(cues) == before: miss.append((a, b, src))
     return cues, miss
 
 

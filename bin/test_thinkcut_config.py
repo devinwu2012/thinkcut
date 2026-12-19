@@ -115,7 +115,7 @@ class Reading(Base):
         self.assertEqual(run(ROOT / 'bin' / 'thinkcut_config.py', 'rules', '--ip', '测试IP', env={'THINKCUT_PROFILES': str(self.prof)}).returncode, 0)
 
     def test_new_blank_ip(self):
-        """首页“新建 IP…”：只写名字，其余全跟公共层（2026-11-24 用户定）。"""
+        """new --blank：只写名字，其余全跟公共层（2026-11-24 用户定）。"""
         r = run(ROOT / 'bin' / 'thinkcut_config.py', 'new', '空白的', '--blank', env={'THINKCUT_PROFILES': str(self.prof)})
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('空白', r.stdout)
         raw = json.loads((self.prof / '空白的' / 'ip.json').read_text(encoding='utf-8'))
@@ -128,13 +128,12 @@ class Reading(Base):
             with self.assertRaises(SystemExit, msg=bad): C.new_ip(bad, None)
 
     def test_remove_and_restore_ip(self):
-        """删 IP：配置挪到回收站（能还原），片子文件夹不动；默认 IP、没有的、只剩一个的都不能删；首页记着它就一起去掉。"""
+        """删 IP：配置挪到回收站（能还原），片子文件夹不动；默认 IP、没有的、只剩一个的都不能删。"""
         box = self.t / '回收站'; box.mkdir()
-        C.new_ip('要删的', None); C.set_home_ip('要删的')
+        C.new_ip('要删的', None)
         films = C.load(ip='要删的').path('片子文件夹')
         to = C.remove_ip('要删的', box)
         self.assertEqual(to.parent, box / 'ThinkCut配置档'); self.assertTrue((to / 'ip.json').is_file()); self.assertNotIn('要删的', C.ips())
-        self.assertIsNone(C.home_ip()); self.assertNotIn('首页IP', json.loads((self.prof / '本机.json').read_text(encoding='utf-8')))
         self.assertEqual(C.restore_ip(to), '要删的'); self.assertIn('要删的', C.ips(), '撤销：挪回来')
         with self.assertRaises(SystemExit): C.restore_ip(to)
         for bad in ('测试IP', '没有这个'):
@@ -147,24 +146,20 @@ class Reading(Base):
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('空白', r.stdout, '示例IP 删了：new 建空白的')
         self.assertFalse(films.exists() and any(films.iterdir()), '没碰片子文件夹')
 
-    def test_home_ip_remembered(self):
-        """首页选的 IP 记在 本机.json 的 "首页IP"：别的键原样留着、不改默认 IP、不混进配置值；记的 IP 没了就当没记。"""
-        self.assertIsNone(C.home_ip(), '没选过')
-        (self.prof / '本机.json').write_text(json.dumps({'片子文件夹': '/x/{IP}', '_说明': '这台机器'}, ensure_ascii=False), encoding='utf-8')
-        C.set_home_ip('示例IP'); self.assertEqual(C.home_ip(), '示例IP')
+    def test_local_only_keys(self):
+        """本机.json 只管“用哪个 IP”的键不混进配置值（老版本网页首页留下的 首页IP 也一样）；_write_local 别的键原样留着、本机.json 坏了不覆盖。"""
+        (self.prof / '本机.json').write_text(json.dumps({'片子文件夹': '/x/{IP}', '_说明': '这台机器', '首页IP': '示例IP'}, ensure_ascii=False), encoding='utf-8')
+        self.assertEqual(C.default_ip(), '测试IP'); self.assertNotIn('首页IP', C.load(ip='测试IP')); self.assertEqual(C.load().ip, '测试IP')
+        C._write_local(lambda data: data.update({'隐藏的IP': []}))
         raw = json.loads((self.prof / '本机.json').read_text(encoding='utf-8'))
-        self.assertEqual(raw, {'片子文件夹': '/x/{IP}', '_说明': '这台机器', '首页IP': '示例IP'})
-        self.assertEqual(C.default_ip(), '测试IP', '首页选的不改默认 IP（AI 命令行不带 --ip 时照旧）')
-        self.assertNotIn('首页IP', C.load(ip='测试IP')); self.assertEqual(C.load().ip, '测试IP')
-        with self.assertRaises(SystemExit): C.set_home_ip('没有这个')
-        shutil.rmtree(self.prof / '示例IP'); self.assertIsNone(C.home_ip(), '记的 IP 被删了：当没记')
+        self.assertEqual(raw, {'片子文件夹': '/x/{IP}', '_说明': '这台机器', '首页IP': '示例IP', '隐藏的IP': []})
         (self.prof / '本机.json').write_text('{坏的', encoding='utf-8')
-        with self.assertRaises(SystemExit): C.set_home_ip('测试IP')
+        with self.assertRaises(SystemExit): C._write_local(lambda data: data.update({'x': 1}))
         self.assertEqual((self.prof / '本机.json').read_text(encoding='utf-8'), '{坏的', '本机.json 坏了不覆盖')
 
 
 class UserProfiles(Base):
-    """2026-11-25 QA 1.6：用户的 IP 放程序文件夹外面的用户配置档，首页新建／删除 IP 不再改程序文件，发版不被拦。"""
+    """2026-11-25 QA 1.6：用户的 IP 放程序文件夹外面的用户配置档，新建／删除 IP 不再改程序文件，发版不被拦。"""
     def setUp(self):
         super().setUp(); self.user = self.t / '用户配置档'
         (self.user / '测试IP').mkdir(parents=True); shutil.move(str(self.prof / '测试IP' / 'ip.json'), self.user / '测试IP' / 'ip.json')
@@ -198,13 +193,13 @@ class UserProfiles(Base):
         self.assertEqual(json.loads((self.prof / '本机.json').read_text(encoding='utf-8'))['隐藏的IP'], [])
 
     def test_old_ip_in_program_moves_out(self):
-        """升级前首页在程序文件夹里建的 IP：第一次读配置就挪进用户配置档；用户配置档已有同名的不动它。"""
+        """升级前在程序文件夹里建的 IP：第一次读配置就挪进用户配置档；用户配置档已有同名的不动它。"""
         (self.prof / '老的').mkdir(); (self.prof / '老的' / 'ip.json').write_text('{"名字": "老的"}', encoding='utf-8')
         C._migrated.clear(); self.assertIn('老的', C.ips())
         self.assertFalse((self.prof / '老的').exists()); self.assertTrue((self.user / '老的' / 'ip.json').is_file())
 
-    def test_home_ip_tmp_name_not_fixed(self):
-        C.set_home_ip('示例IP'); self.assertEqual(C.home_ip(), '示例IP')
+    def test_write_local_tmp_name_not_fixed(self):
+        C._write_local(lambda data: data.update({'x': 1}))
         self.assertEqual([p.name for p in self.prof.glob('.*tmp')], [])
 
 
@@ -317,14 +312,14 @@ class ExportClean(unittest.TestCase):
 
 
 class OldNames(unittest.TestCase):
-    """2026-11-25 改名：cutdesk_config.py → thinkcut_config.py、cutdesk_app.py → thinkcut_app.py，旧名留转发文件。
-    用户 IP 规矩里写的旧命令、已装的 ThinkCut.app（按 bin/cutdesk_app.py 找程序、起停首页）都要照样能用。"""
+    """2026-11-25 改名：cutdesk_config.py → thinkcut_config.py，旧名留转发文件，用户 IP 规矩里写的旧命令照样能用。
+    （cutdesk_app.py／thinkcut_app.py 是 Mac 程序外壳用的，2026-12-06 随审片台一起下线。）"""
     def test_import_gives_same_module(self):
-        import cutdesk_config, cutdesk_app, thinkcut_app  # noqa: E401
-        self.assertIs(cutdesk_config, C); self.assertIs(cutdesk_app, thinkcut_app)
+        import cutdesk_config  # noqa: E401
+        self.assertIs(cutdesk_config, C)
 
     def test_old_commands_run(self):
-        for old, args, want in (('cutdesk_config.py', ['list'], None), ('cutdesk_app.py', ['--help'], 'start')):
+        for old, args, want in (('cutdesk_config.py', ['list'], None),):
             r = subprocess.run([sys.executable, '-B', str(ROOT / 'bin' / old), *args], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, old + r.stderr[-500:])
             if want: self.assertIn(want, r.stdout)

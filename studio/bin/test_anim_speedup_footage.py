@@ -291,7 +291,7 @@ global.window = { THINKCUT: { shot: "B01", a: 2, b: 8, dur: 6, fps: 29.97, W: 10
 global.document = { getElementById: el, createElement: el }; eval(fs.readFileSync(process.argv[1], "utf8")); const D = window.THINKCUT;
 const ops = []; const tl = { fromTo(t, a, b, at) { ops.push(["fromTo", at]); }, to(t, a, at) { ops.push(["to", at]); }, set(t, v, at) { ops.push(["set", v.visibility, at]); } };
 const g = D.label(tl, { x: 300, y: 700, text: "壁灯", from: 1, to: 4.5 }); let err = "";
-try { D.label(tl, { x: 1, y: 1, text: "太短", from: 1, to: 1.2 }); } catch (e) { err = e.message; }
+try { D.label(tl, { x: 1, y: 1, text: "倒序", from: 1, to: 0.9 }); } catch (e) { err = e.message; }
 const [ring, line, text] = g.children;
 console.log(JSON.stringify({ left: g.style.left, top: g.style.top, line: line.style.height, bottom: text.style.bottom, text: text.textContent, cls: [g.className, ring.className, line.className, text.className], ops, err }));'''
 r = subprocess.run(['node', '-e', node_js, str(SK / 'assets/hyperframes_template/共用/基础.js')], capture_output=True, text=True)
@@ -299,7 +299,7 @@ try: jr = json.loads(r.stdout)
 except ValueError: jr = {}
 css = (SK / 'assets/hyperframes_template/共用/基础.css').read_text(encoding='utf-8')
 check(jr.get('left') == '300px' and jr.get('top') == '700px' and jr.get('line') == '107px' and jr.get('bottom') == '126px' and jr.get('text') == '壁灯'
-      and jr.get('ops') == [['fromTo', 1], ['to', 4.2], ['set', 'hidden', 2], ['set', 'visible', 3]] and '至少' in jr.get('err', '')
+      and jr.get('ops') == [['fromTo', 1], ['to', 4.2], ['set', 'hidden', 2], ['set', 'visible', 3]] and '早于' in jr.get('err', '')
       and '.brand-label .text { position: absolute; left: 0; transform: translateX(-50%)' in css,
       'HyperFrames 标签组件 THINKCUT.label：字在目标点正上方居中、一条竖线；盖实拍那段（D.covered）自动藏起来' + ('' if jr else '：' + (r.stdout + r.stderr)[-300:]))
 ex = (SK / 'assets/hyperframes_template/镜头/示例.html').read_text(encoding='utf-8')

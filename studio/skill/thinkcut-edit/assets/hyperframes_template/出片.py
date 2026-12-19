@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """HyperFrames 出片（网页动画模板，2026-11-20 用户选定 HyperFrames）。一个镜头一个 镜头/<镜头号>.html。用法：
   python3 出片.py --预览 A20                 只生成 index.html（半尺寸），之后可以 hyperframes preview / check 看效果、查问题
-  python3 出片.py --样张 31.2,40.5 --shot A20  出这几个时刻（成片秒）的静帧（半尺寸）→ 样张/，默认只给 AI 自查（不发审片台；用户点名要先看几帧时加 THINKCUT_ASK_USER=1 才发到“动画”栏），并打印“请看哪里、确认什么”
-  python3 出片.py --shot A20                  整段出片，默认 1080P 审片版（半尺寸）：出成 出片/<镜头>_预览50.mp4、登记 50%，不动 4K 的 <镜头>.mp4。要先有样张确认（用户在审片台点“可以”，或 anim-confirm --kind 样张），没有就拦
+  python3 出片.py --样张 31.2,40.5 --shot A20  出这几个时刻（成片秒）的静帧（半尺寸）→ 样张/，默认只给 AI 自查（用户点名要先看几帧时加 THINKCUT_ASK_USER=1，出样张拼图，AI 在对话里把路径给用户看），并打印“请看哪里、确认什么”
+  python3 出片.py --shot A20                  整段出片，默认 1080P 审片版（半尺寸）：出成 出片/<镜头>_预览50.mp4、登记 50%，不动 4K 的 <镜头>.mp4。没有样张确认不拦、列成“初稿·未确认”（用户点名先看几帧、在对话里说可以时，AI 用 anim-confirm --kind 样张 --words "用户原话" 记下）
   python3 出片.py --shot A20 --4k             只在用户看完 OK、导出前用：出 4K 出片/<镜头>.mp4、登记 100%（2026-11-21 Q159 复发：默认 1080P，不靠记得加参数）
   python3 出片.py --shot A20 --透明           另出一条带透明通道的 ProRes 4444（出片/<镜头>_透明.mov，预览是 <镜头>_预览50_透明.mov），不登记进成片，叠在别的画面上用
-渲染前的硬拦和 Blender 工程同一套（anim.gate）：分镜规格.json 每个镜头要有口播要点，讲关系/对比/档位的要有草图确认，整段出片要有对得上当前代码的样张确认。
+分镜写画面或口播要点。草图和样张确认不阻塞初稿。
 出样张和整段出片前先用 hyperframes check 查页面脚本有没有报错（卡点不在镜头里、动作排出镜头结尾都会报错），有就停。
 每出完一个镜头核对帧数和尺寸，对了才换成正式文件并马上登记这一个镜头进 合成/动画清单.json、合成/渲染尺寸.json（预览尺寸导出前会被拦）；之后 anim-assemble 拼进 B肉。
 index.html 是各镜头共用的生成文件：生成它到这个镜头出完/截完，都拿着工程里 index.html.lock 这把锁，同时开两个出片进程会排队，不会互相覆盖。
@@ -74,7 +74,10 @@ def page(job, B, sid, scale, alpha=False):
     a, b, frames = shot_span(job, B, sid); k = scale / 100; W, H = round(job.W * k), round(job.H * k)
     dur = frames / float(job.fps)
     fps = float(job.fps); covered = [[k0 / fps, k1 / fps] for k0, k1, *_ in anim.cover_list(job).get(sid, [])]   # 盖实拍的那几段（镜头里的秒）：THINKCUT.label 自动藏起标签
-    data = dict(shot=sid, a=a, b=b, dur=dur, fps=fps, W=W, H=H, k=2 * k, card=[round(v * k) for v in job.fmt['card']],
+    cy = float(job.get('subtitle_cy') or job.fmt['sub']['cy'])
+    if cy <= 1: cy = round(job.H * cy)
+    visual = next(x for x in B['shots'] if x['id'] == sid).get('视觉', '')
+    data = dict(visual=visual, subtitleY=(cy - job.fmt['card'][1]) / 2, shot=sid, a=a, b=b, dur=dur, fps=fps, W=W, H=H, k=2 * k, card=[round(v * k) for v in job.fmt['card']],
                 anchors=B.get('anchors', {}), transparent=alpha, covered=covered)
     text = src.read_text(encoding='utf-8')
     for key, val in (('__W__', str(W)), ('__H__', str(H)), ('__DUR__', f'{dur:.6f}')):
@@ -82,7 +85,7 @@ def page(job, B, sid, scale, alpha=False):
         text = text.replace(key, val)
     if '共用/基础.js' not in text or 'THINKCUT.pad(' not in text or 'window.__timelines["main"]' not in text:
         die(f'{src.name} 要引入 共用/基础.js，并在时间轴最后照 示例.html 写 THINKCUT.pad(tl); window.__timelines["main"] = tl; tl.seek(0);')
-    inject = '<script>window.THINKCUT = ' + json.dumps(data, ensure_ascii=False) + ';</script>'
+    inject = '<script>window.THINKCUT = ' + json.dumps(data, ensure_ascii=False).replace("<", r"\u003c") + ';</script>'
     if '</head>' not in text: die(f'{src.name} 没有 </head>')
     (HERE / 'index.html').write_text(text.replace('</head>', inject + '\n  </head>', 1), encoding='utf-8')
     global RENDER_LIMIT; RENDER_LIMIT = render_limit(frames, scale)
@@ -143,7 +146,7 @@ def probe(path):
 
 def run(cmd):
     """跑 hyperframes snapshot / render（限时：截静帧用 SNAPSHOT_LIMIT，整段出片用当前页面的 RENDER_LIMIT）。"""
-    with render_slot('HyperFrames 出片') if cmd[1] == 'render' else contextlib.nullcontext():      # 整段出片：后台 AI 里过渲染闸门（2026-12-01）
+    with render_slot('HyperFrames 出片') if cmd[1] == 'render' else contextlib.nullcontext():      # 整段出片：设了 THINKCUT_RENDER_GATE 时过渲染闸门（2026-12-01）
         code, out, err = call(cmd, SNAPSHOT_LIMIT if cmd[1] == 'snapshot' else RENDER_LIMIT, 'hyperframes ' + ' '.join(map(str, cmd[1:2])))
     if code: die('HyperFrames 出错：' + ' '.join(map(str, cmd[1:4])) + '\n' + (out + err).strip()[-1500:])
     return out
@@ -178,7 +181,7 @@ def main():
                     dst = out / f'{sid}_{t:.2f}.png'; shutil.copyfile(got[f'{t - a0:.3f}'], dst); made.append((sid, t, dst))
                 local_rm(tmp)
         if not made: die('这些时刻不在要出的镜头里：' + a.still)
-        say('样张（半尺寸）：\n' + '\n'.join(str(f) for _, _, f in made) + '\n样张默认只给你自查，没发审片台（用户在达芬奇主线里看，2026-12-03）；不用等用户点“可以”，自己看过没问题就接着整段出片、放进主线，再回审核线那条意见写“已改”（用户 2026-12-02：“动画你应该直接做，如果不对再改”）')
+        say('样张（半尺寸）：\n' + '\n'.join(str(f) for _, _, f in made) + '\n样张默认只给你自查（用户在达芬奇主线里看，2026-12-03）；不用等用户确认，自己看过没问题就接着整段出片、放进主线，再回审核线那条意见写“已改”（用户 2026-12-02：“动画你应该直接做，如果不对再改”）')
         anim.still_sheet(job, made, out / f"样张拼图_{'_'.join(dict.fromkeys(s for s, _, _ in made))}.jpg", HERE); return
     anim.require(job, HERE, ids, True)
     out = HERE / '出片'; out.mkdir(exist_ok=True); files = {}
@@ -204,5 +207,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(SKILL.parents[2] / 'bin')); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办（2026-11-26）
     main()

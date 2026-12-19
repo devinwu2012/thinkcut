@@ -43,8 +43,8 @@ RESOLVE_WRITE_LOCK=Path.home()/'.cache/ai-talking-head-edit/resolve-write.lock'
 
 
 def _dv_wait(handle):
-    """后台 AI 里（THINKCUT_DV_WAIT＝最多等几秒）拿不到达芬奇写入锁就排队等，等的时候写 THINKCUT_DV_WAIT_FILE（2026-12-01 子任务并行；和 thinkcut resolve.dv_wait 同一个做法）。
-    不在后台 AI 里、或等到时限：照旧抛出 BlockingIOError。"""
+    """设了 THINKCUT_DV_WAIT（最多等几秒）时拿不到达芬奇写入锁就排队等，设了 THINKCUT_DV_WAIT_FILE 就在等的时候写这个文件（2026-12-01；和 thinkcut resolve.dv_wait 同一个做法）。
+    没设（平常在对话里跑）、或等到时限：照旧抛出 BlockingIOError。"""
     import fcntl,time,json as _j
     try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);return
     except BlockingIOError:
@@ -159,15 +159,15 @@ def free_port(start=18443):
 
 
 def thinkcut_skill():
-    """thinkcut-edit（审片台在它里面）：环境变量 THINKCUT_SKILL 优先（开发时指到 worktree），否则是本仓库的兄弟目录 studio/skill/thinkcut-edit。"""
+    """thinkcut-edit：环境变量 THINKCUT_SKILL 优先（开发时指到 worktree），否则是本仓库的兄弟目录 studio/skill/thinkcut-edit。"""
     return Path(os.environ.get('THINKCUT_SKILL') or ROOT.parent/'studio'/'skill'/'thinkcut-edit').expanduser()
 
 
 def serve_backend(run,env,args):
-    """起（或复用）剪口播后台：审片台“口播剪辑”栏的文字剪辑器用它。一个项目一个进程，不开浏览器。"""
+    """起（或复用）剪口播后台（逐字删改、字幕纠错、保存到达芬奇的服务）。一个项目一个进程，不开浏览器。"""
     info=service_info(run)
     if info and info.get('other_host'):
-        raise SystemExit(f"这个项目的剪口播后台正在另一台 Mac（{info['host']}）上运行；请在那台 Mac 上用审片台，或先在那台 stop。")
+        raise SystemExit(f"这个项目的剪口播后台正在另一台 Mac（{info['host']}）上运行；请在那台 Mac 上操作，或先在那台 stop。")
     if not info:
         env['AI_EDIT_PORT']=str(args.port or free_port())
         (run/'审核网址.txt').unlink(missing_ok=True)
@@ -185,20 +185,10 @@ def serve_backend(run,env,args):
 
 
 def serve(run,env,args):
-    """2026-11-22 用户定：剪口播的审核网页并进审片台“口播剪辑”栏。serve 先起后台，再打开这条片子的审片台、停在“口播剪辑”栏
-    （还没建自动剪辑的片子目录时，审片台只有“口播剪辑”栏能用）。--backend 只起后台（审片台自己按需调用）。"""
+    """只起（或复用）剪口播后台，打印地址（2026-12-06 用户定：不再用网页，剪口播的文字剪辑页面已下线）。
+    用户在对话里说哪里要改，AI 改 审核/review_decisions.json 或用 corrections，再 deliver 放进达芬奇给用户看。"""
     info=serve_backend(run,env,args)
-    if args.backend:
-        print(f"剪口播后台：{info['url']}（程序版本 {info.get('version')}）");return
-    entry=thinkcut_skill()/'scripts'/'thinkcut_edit.py'
-    if not entry.is_file():
-        raise SystemExit(f'找不到审片台（{entry}）。剪口播的网页已并进审片台；thinkcut-edit 应在本仓库旁边的 studio/skill/thinkcut-edit，'
-                         '不在那里就设环境变量 THINKCUT_SKILL 指到它。')
-    child={k:v for k,v in os.environ.items() if k not in ('AI_EDIT_RUN_DIR','AI_EDIT_PORT')}
-    if args.no_open:child['THINKCUT_NO_OPEN']='1'
-    command=[sys.executable,str(entry),'workbench',str(run.parent),'--column','文案']
-    code=subprocess.run(command,env=child,stdin=subprocess.DEVNULL).returncode
-    if code:raise SystemExit(f'审片台没有打开（退出码 {code}）；剪口播后台已在 {info["url"]} 运行。')
+    print(f"剪口播后台：{info['url']}（程序版本 {info.get('version')}）")
 
 
 def polish(folder,amount):
@@ -238,7 +228,7 @@ def auto_polish(folder,run):
         print('新主线已重新修音：主线上放了「口播（隔离修音）」轨、关掉了音频 1',flush=True);return True
     why=f'找不到 thinkcut-edit（{entry}）' if code is None else f'修音程序退出码 {code}，原因看上面'
     print(f'【注意】新主线已经存进达芬奇，但自动重新修音没做成（{why}）：主线还是相机原声（没修音），电视上听会偏小。'
-          f'审片台顶上点“重新修音”，或跑：python3 edit_project.py polish --project-dir {folder}',flush=True)
+          f'跑：python3 edit_project.py polish --project-dir {folder}',flush=True)
     return False
 
 
@@ -248,7 +238,7 @@ def stop(run,force=False):
         (run/'审核网址.txt').unlink(missing_ok=True)   # 进程已经不在：把残留记录清掉（2026-11-13 审查）
         print('这个项目没有正在运行的剪口播后台。');return
     if info.get('other_host'):
-        if not force:raise SystemExit(f"剪口播后台在另一台 Mac（{info['host']}）上运行，需在那台停止。那台已经关机、崩溃或找不到了：先跟用户确认没人在那台用这个片子的审片台口播剪辑栏，再运行 stop --force 清掉这条残留记录。")
+        if not force:raise SystemExit(f"剪口播后台在另一台 Mac（{info['host']}）上运行，需在那台停止。那台已经关机、崩溃或找不到了：先跟用户确认没人在那台用这个片子的剪口播后台，再运行 stop --force 清掉这条残留记录。")
         (run/'审核网址.txt').unlink(missing_ok=True)
         print(f"已清掉另一台 Mac（{info['host']}）留下的剪口播后台记录。");return
     os.kill(info['pid'],signal.SIGTERM)
@@ -256,7 +246,7 @@ def stop(run,force=False):
         if not service_info(run):break
         time.sleep(0.25)
     (run/'审核网址.txt').unlink(missing_ok=True)
-    print('剪口播后台已停止（审片台还开着的话，口播剪辑栏下次操作时会自动再起）。')
+    print('剪口播后台已停止。')
 
 
 def main_line_name(folder):
@@ -453,7 +443,7 @@ def default_script(folder,run):
 
 
 def finish(folder,run,args):
-    """Review + script comparison + open the 审片台 at its 文案 column, then print a Chinese summary."""
+    """Review + script comparison + proofreading sheet, then print a Chinese summary (no page is opened since 2026-12-06)."""
     if not (run/'review_decisions.json').exists():raise SystemExit('还没有 审核/review_decisions.json；先完成选择再运行 finish。')
     # 先定对稿文案：取不到就在等对齐之前停下
     script=args.script or ((run/'文案.txt') if (run/'文案.txt').exists() else default_script(folder,run))
@@ -467,8 +457,6 @@ def finish(folder,run,args):
     run_self(self_command('proofread',folder,args))
     state=json.loads((run/'review_v2_state.json').read_text())
     pending='subtitle_proofread' in state and not state['subtitle_proofread']
-    # Open the page for the user only after proofreading, so they never review stale subtitles.
-    if not args.no_serve and not pending:run_self(self_command('serve',folder,args,*(['--no-open'] if args.no_open else [])))
     full=json.loads((run/'review_v2_full.json').read_text())
     lines=[f"初剪完成：保留 {full['seconds']:.1f} 秒。"]
     report=run/'文案对照.json'
@@ -480,7 +468,9 @@ def finish(folder,run,args):
     if uncertain:
         lines.append('重复词已保留，需 AI 语义复核：'+'；'.join(r['before_text']+'（'+r['reason']+'）' for r in uncertain))
     if pending:
-        lines.append('下一步：按 审核/字幕校对.json 逐句校对字幕，用 corrections --file … --done 写入并标记完成，再运行 serve 打开审片台“口播剪辑”栏给用户（未标记前不能导入达芬奇）。')
+        lines.append('下一步：按 审核/字幕校对.json 逐句校对字幕，用 corrections --file … --done 写入并标记完成，再 deliver 放进达芬奇（未标记前不能导入达芬奇）。')
+    else:
+        lines.append('下一步：deliver 把初剪放进达芬奇，在对话里告诉用户主线名，请他在达芬奇里看、说哪里要改。')
     print('\n'.join(lines))
 
 
@@ -531,20 +521,20 @@ def replace_source_command(run,new,old):
         lines.append('新文件换了路径：下次保存到达芬奇时会把新文件导入媒体池，新主线用新文件；旧主线不动。')
     else:
         lines.append('路径没变：达芬奇里如果画面还是旧的，在媒体池对这个素材点“重新链接”或重开工程。')
-    lines.append('审核状态、删句、字幕校对都保留；记录在 转写/换源记录.json。可以 serve 打开网页接着改、deliver 出新主线和 SRT。')
+    lines.append('审核状态、删句、字幕校对都保留；记录在 转写/换源记录.json。用户在对话里说哪里要改，AI 改完 deliver 出新主线和 SRT。')
     print('\n'.join(lines))
 
 
 # 审核回退（2026-11-22 261122 反馈单 新12）：审核（review_v2_state.json）一生成，review 就拒绝重做（“Review already exists”），
 # 删错的字（AI 手写的 review_decisions.json 选错位置）没法按改好的选择重新生成，只能另开 _第2次 目录。
-# reopen：用户还没在审片台口播剪辑栏动过这一版时，把这一版审核挪进 review_state_backups/回退前_<时间>/（不删），
+# reopen：用户还没在剪口播页面动过这一版时，把这一版审核挪进 review_state_backups/回退前_<时间>/（不删），
 # 字时间换回对齐原样（alignment_qwen_full.json），之后改好 review_decisions.json 照常 finish。已经存进达芬奇的主线不动（留旧版），再保存是新的一条主线。
-# 用户已经在页面上改过的不回退（会丢掉用户的修改）：请用户或 AI 在审片台口播剪辑栏直接恢复删错的字、删该删的字。
+# 用户已经在页面上改过的不回退（会丢掉用户的修改）。
 REVIEW_FILES=('review_v2.json','review_v2_state.json','review_v2_full.json','trial_keep_segments.json','字幕校对.json','文案对照.json','气口精修.json')
 
 
 def user_changes(state):
-    """用户在审片台口播剪辑栏动过这一版的痕迹（回退会丢掉这些）。AI 写的字幕纠错不算，回退时另存一份。"""
+    """用户在剪口播页面动过这一版的痕迹（回退会丢掉这些）。AI 写的字幕纠错不算，回退时另存一份。"""
     editor=state.get('editor') or {}
     why=[]
     if editor.get('operations'):why.append(f"文字剪辑器里改过 {len(editor['operations'])} 步")
@@ -560,12 +550,12 @@ def reopen(folder,run):
     state_path=run/'review_v2_state.json'
     if not state_path.exists():raise SystemExit('这个项目还没生成审核，不用回退：改好 审核/review_decisions.json 直接运行 finish。')
     if service_info(run) or delivering(run):raise SystemExit('剪口播后台还开着或正在保存到达芬奇；先 stop 停掉后台、等保存完成再 reopen。')
-    if not (run/'alignment_qwen_full.json').is_file():raise SystemExit('找不到对齐原样 审核/alignment_qwen_full.json，没法回退；请在审片台口播剪辑栏直接改。')
+    if not (run/'alignment_qwen_full.json').is_file():raise SystemExit('找不到对齐原样 审核/alignment_qwen_full.json，没法回退。')
     state=json.loads(state_path.read_text())
     why=user_changes(state)
     if why:
-        raise SystemExit('没有回退：这一版用户已经在审片台口播剪辑栏动过（'+'；'.join(why)+'），回退会把这些丢掉。'
-                         '删错的字直接在审片台口播剪辑栏改：选中删错的字点“恢复”，再选中真正要删的字点“删除”，然后照常保存到达芬奇。')
+        raise SystemExit('没有回退：这一版用户已经在剪口播页面动过（'+'；'.join(why)+'），回退会把这些丢掉。'
+                         '先在对话里跟用户确认要怎么改，再改 审核/review_decisions.json 或用 corrections 改字，然后照常 deliver。')
     keep=run/'review_state_backups'/('回退前_'+datetime.now().strftime('%Y%m%d-%H%M%S'))
     with delivery_lock(run):
         keep.mkdir(parents=True,mode=0o700)
@@ -577,7 +567,7 @@ def reopen(folder,run):
         for name in moved:shutil.move(str(run/name),str(keep/name))
         shutil.copy2(run/'alignment_qwen_full.json',run/'character_alignment.json')
     lines=[f'已回退到“还没生成审核”：这一版审核挪到了 {keep.relative_to(folder)}（没删）。',
-           '下一步：改好 审核/review_decisions.json，运行 finish 重新生成审核、对稿、精修气口、出字幕校对单，再照常校对字幕、打开审片台。']
+           '下一步：改好 审核/review_decisions.json，运行 finish 重新生成审核、对稿、精修气口、出字幕校对单，再照常校对字幕、deliver。']
     if corrections:lines.append(f'这一版写过 {len(corrections)} 条字幕纠错：finish 后用 corrections --file "{keep/"字幕纠错.json"}" 再写回（字编号没变），核对一遍再 --done。')
     if (run/'latest_delivery.json').exists() or (run/'mvp_deliveries').is_dir():
         lines.append('以前保存到达芬奇的主线不动（留着旧版）；改完再保存会是一条新的主线。')
@@ -598,7 +588,7 @@ def default_project_dir(video):
 
 
 def main():
-    parser=argparse.ArgumentParser(description='新片：初始化、声学对齐、生成审核、文案对照、打开审片台口播剪辑栏、MCP 交付；不渲染')
+    parser=argparse.ArgumentParser(description='新片：初始化、声学对齐、生成审核、文案对照、MCP 交付；不渲染')
     parser.add_argument('action',choices=['prepare','finish','init','align','review','script','proofread','refine','corrections','serve','stop','status','deliver','clean','replace-source','reopen','polish'])
     parser.add_argument('--project-dir',type=Path,help='项目目录；新项目不填时按素材项目结构选择，其他动作必填')
     parser.add_argument('--video',type=Path,help='prepare/init：原片；replace-source：同帧数的新口播')
@@ -609,9 +599,6 @@ def main():
     parser.add_argument('--align-python',type=Path)
     parser.add_argument('--amount',type=int,default=70,help='polish：人声隔离强度（默认 70）')
     parser.add_argument('--port',type=int,help='serve：指定端口；不填则自动找空闲端口')
-    parser.add_argument('--no-open',action='store_true',help='serve：不自动在浏览器打开审片台')
-    parser.add_argument('--backend',action='store_true',help='serve：只起剪口播后台（审片台按需调用，不打开审片台）')
-    parser.add_argument('--no-serve',action='store_true',help='finish：不打开审片台')
     parser.add_argument('--yes',action='store_true',help='clean：确认删除')
     parser.add_argument('--done',action='store_true',help='corrections：标记字幕校对完成')
     parser.add_argument('--force',action='store_true',help='refine：已精修过也重算；stop：清掉另一台 Mac 留下的剪口播后台记录')
@@ -679,7 +666,7 @@ def main():
             frames=int(min(duration_seconds(voice),duration_seconds(video)/speed)*30000/1001)-2
             config.update({'source_frames':frames,'audio_edit_offset_ms':0,'voice':str(voice),'speed':speed,
                            'video_identity':video_identity(video),'source_fps':[rate.numerator,rate.denominator]})
-        if machine_voice(video):      # 记下“这是机器配音占位”：后面的分镜不排露脸镜头，审片台标出来；换真口播时是新建一个剪口播工程
+        if machine_voice(video):      # 记下“这是机器配音占位”：后面的分镜不排露脸镜头，status 标出来；换真口播时是新建一个剪口播工程
             config['placeholder']={'kind':'机器配音','record':str(machine_voice(video)),'note':'没有口播录像，豆包语音合成照定稿文案念的占位配音；用户录了真口播后换掉'}
         units=[{'id':i,'text':x['text'],'context_text':x['text'],'start_ms':x['start_time'],'end_ms':x['end_time'],'project_generic':True} for i,x in enumerate(response['result']['utterances'])]
         write_init_files(run,config,units)
@@ -727,7 +714,7 @@ def main():
                 prepare_resolve(run)
                 execute('setup_new_resolve.py',env,python)
                 execute('run_mvp.py',env)
-            auto_polish(folder,run)      # 还拿着达芬奇写入锁：新主线存好后接着重新修音（交付锁已放；网页上“保存到达芬奇”要等修音做完才显示完成）
+            auto_polish(folder,run)      # 还拿着达芬奇写入锁：新主线存好后接着重新修音（交付锁已放）
 
 def explain_failure(details):
     import errors_zh
@@ -742,7 +729,6 @@ def explain_failure(details):
 
 
 if __name__=='__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin')); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：交给审片台代办（2026-11-26）
     try:main()
     except StepFailed as failure:explain_failure(failure.details)
     except (KeyboardInterrupt,SystemExit):raise

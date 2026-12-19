@@ -109,7 +109,7 @@ LEGACY_CARET = ("caret", "caret_width_ratio", "caret_height_ratio")
 
 def legacy_caret_note(project):
     """project.json 的 style 里留着旧外观的播放头覆盖（蓝色 caret、细 caret）时给一句提醒（2026-11-30 261114：
-    新外观里 caret 是正在播那一章的圆点颜色，后台 AI 把下午旧外观“去掉播放键”的蓝 caret 又抄回来，圆点变蓝，新外观被改回去）。没有就空串。"""
+    新外观里 caret 是正在播那一章的圆点颜色，AI 把下午旧外观“去掉播放键”的蓝 caret 又抄回来，圆点变蓝，新外观被改回去）。没有就空串。"""
     style = project.get("style") or {}
     keys = [k for k in LEGACY_CARET if k in style]
     if not keys:
@@ -515,36 +515,11 @@ def outline(project_path):
     target.write_text("\n".join(lines), encoding="utf-8")
     return {"outline": str(target), "chapters": len(groups), "segments": len(spec["rows"]), "confirmed": done}
 
-# ---- 确认只认审片台（2026-11-22 261122 反馈单 新1，Q177 第二次复发）----
-# AI 把用户一句笼统的“导航文字还有封面你都一起都可以出”当成对 6 段标签的确认跑了 confirm，用户其实没看过，后来改成 4 段、自己重写了字。
-# 现在标准项目的片子 confirm 不收对话里的原话，只认审片台（<片子>/02_制作/自动剪辑/审片工作台/）上用户自己点的：
-#   ① 导航文字栏某一项的最新一版，用户最后一次操作是点“可以”，且每段标签要么写在那一版卡片的字里、要么就是用户在页面上自己改的字；
-#   ② 或用户点了这一栏顶上的“这一栏定了”，且点了之后这一栏没变过（和审片台 board.col_sig 同一个算法：卡片换版、用户改字、标签变了都算变）。
-# 两种都还要：用户在页面上改过字的章节（标记.json 的 nav_labels），project.json 里得已经是用户写的字。
-BOARD = "审片工作台"
-PUBLISH_HINT = ("把每段短标签写进卡片发到审片台导航文字栏：python3 thinkcut_edit.py workbench <片子目录> --publish 导航文字 --kind 改字 "
-                "--title \"请确认导航短标签\" --look \"进度条下的短标签：A／B／C／D。用词或分段不对直接改；没问题点可以\"，"
-                "等用户在页面上点“可以”或“这一栏定了”（workbench --list 能看到），再 confirm。对话里的话（哪怕说“都可以出”）不算确认")
-
-def _h(x):
-    """和审片台 board._h 同一个算法（指纹前 10 位）。"""
-    return hashlib.sha256(json.dumps(x, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:10]
-
-def board_dir(project_path):
-    """找这条片子的审片台数据：从 project.json 所在目录往上找 审片工作台/（标准位置是 自动剪辑/导航/project.json → 自动剪辑/审片工作台/）。"""
-    for d in list(Path(project_path).resolve().parents)[:4]:
-        if (d / BOARD).is_dir():
-            return d / BOARD
-        if d.name in ("自动剪辑", "02_制作"):
-            break
-    return None
-
-def thinkcut_project(project_path):
-    """是不是标准片子（路径里有 02_制作 或 自动剪辑）：是的话没有审片台也不能按老办法确认。"""
-    return any(p.name in ("02_制作", "自动剪辑") for p in Path(project_path).resolve().parents)
-
+# ---- 确认记用户在对话里说的原话（2026-12-06 用户定：不再用审片台网页）----
+# confirm 必须带用户看过这几段短标签之后说的原话（--user-ok，逐字照记），
+# 确认记录里同时记下当时的标签——字一改指纹就变，要重新问用户、重新 confirm。
 def page_chapters(project):
-    """审片台导航文字栏上显示的章节（和 workbench.chapters 同一个分法：相邻同 chapter 合成一段，字取第一个板块的 label，没有就 title）。"""
+    """进度条上显示的章节（相邻同 chapter 合成一段，字取第一个板块的 label，没有就 title）。"""
     out = []
     for s in project.get("segments") or []:
         if out and out[-1]["id"] == s.get("chapter"):
@@ -552,68 +527,18 @@ def page_chapters(project):
         out.append({"id": s.get("chapter"), "label": s.get("label") or s.get("title") or ""})
     return out
 
-def board_evidence(project, board):
-    """按审片台的记录判断导航文字是否算用户确认过。返回 (依据 或 None, 不算的原因列表)。只读。"""
-    b = read(board / "审片台.json") if (board / "审片台.json").is_file() else {}
-    m = read(board / "标记.json") if (board / "标记.json").is_file() else {}
-    nav_labels = m.get("nav_labels") or {}
-    chs = page_chapters(project)
-    why = []
-    for n, c in enumerate(chs, 1):
-        mine = nav_labels.get(c["id"])
-        if mine is not None and mine != c["label"]:
-            why.append(f"用户在审片台把第 {n} 段改成了「{mine}」，project.json 里还是「{c['label']}」：先照用户的字改 project.json、重出 outline")
-    if why:
-        return None, why
-    items = [x for x in b.get("items") or [] if x.get("column") == "导航文字" and not x.get("撤回")]
-    # ② 这一栏定了
-    rec = (b.get("settled") or {}).get("导航文字")
-    if rec:
-        sig = []
-        for it in items:
-            u = next((e for e in reversed(it.get("events") or []) if e.get("type") == "user"), {})
-            sig.append([it["id"], it["versions"][-1]["v"], u.get("action"), u.get("pick"), u.get("text")])
-        sig.append([[e["id"], e.get("new")] for e in b.get("edits") or [] if e.get("column") == "导航文字"])
-        sig.append([[c["id"], nav_labels.get(c["id"], c["label"])] for c in chs])
-        if rec.get("sig") == _h(sig):
-            return f"审片台：用户点了导航文字栏“这一栏定了”（{rec.get('at', '')}）", []
-        why.append(f"用户 {rec.get('at', '')} 点过“这一栏定了”，但之后这一栏变了（卡片换了新版、改了字或标签和当时页面上的不一样），要用户重新看、重新点")
-    # ① 最新一版点了“可以”
-    for it in items:
-        last = it["versions"][-1]
-        user = [e for e in it.get("events") or [] if e.get("type") == "user"]
-        pubs = [e for e in it.get("events") or [] if e.get("type") == "publish"]
-        u = user[-1] if user else None
-        if not u or u.get("action") != "可以" or u.get("v") != last["v"] or (pubs and pubs[-1].get("at", "") > u.get("at", "")):
-            why.append(f"{it['id']}「{last.get('title', '')}」第 {last['v']} 版用户还没点“可以”" + (f"（最后是{u.get('action')}：{u.get('text', '')}）" if u and u.get("action") != "可以" else ""))
-            continue
-        text = " ".join(str(last.get(k) or "") for k in ("title", "look", "note"))
-        missing = [c["label"] for c in chs if c["label"] and nav_labels.get(c["id"]) != c["label"] and c["label"] not in text]
-        if missing:
-            why.append(f"用户对 {it['id']} 第 {last['v']} 版点了可以，但那一版卡片里没有这些标签：{'／'.join(missing)}（用户没看过这些字）：把现在的标签写进卡片重新发一版")
-            continue
-        return f"审片台：用户对导航文字栏 {it['id']} 第 {last['v']} 版点了可以（{u.get('at', '')}）", []
-    if not items and not rec:
-        why.append("审片台导航文字栏还没有发过要用户确认的卡片，用户也没点过“这一栏定了”")
-    return None, why
-
-def confirm(project_path):
-    """用户确认过之后才运行；改了任何一个字都要重新确认。标准项目的片子只认审片台上用户点的（新1），不收对话里的原话。"""
+def confirm(project_path, user_said=None):
+    """用户确认过之后才运行；改了任何一个字都要重新确认。user_said：用户在对话里看过这几段标签后说可以的原话（必须有，逐字照记）。"""
     from datetime import datetime
+    said = str(user_said or "").strip()
+    if not said:
+        raise ValueError("导航文字确认要带用户的原话：先在对话里把每段短标签念给用户（" + "／".join(c["label"] for c in page_chapters(read(project_path)))
+                         + "），用户看过说可以，再 confirm <project.json> --user-ok \"用户原话\"（逐字照抄，不是 AI 的转述；笼统的“都可以出”不算看过这几段字）")
     project_path = Path(project_path).resolve()
     project = read(project_path)
     validate(project, project_path.parent)
-    board = board_dir(project_path)
-    if board:
-        basis, why = board_evidence(project, board)
-        if not basis:
-            raise ValueError("导航文字还不算用户确认过（只认审片台上用户点的，2026-11-22 261122 反馈单 新1）：" + "；".join(why) + "。" + PUBLISH_HINT)
-    elif thinkcut_project(project_path):
-        raise ValueError(f"这是标准项目的片子，但没找到审片台数据（{BOARD}/）：先起审片台（python3 thinkcut_edit.py workbench <片子目录>），" + PUBLISH_HINT)
-    else:
-        basis = "不是标准片子（没有审片台）：按老办法，用户看过《章节文案.md》说了可以"
     record = {"wording": wording(project), "confirmed_at": datetime.now().isoformat(timespec="seconds"), "segments": len(project["segments"]),
-              "basis": basis, "labels": [c["label"] for c in page_chapters(project)]}
+              "basis": "对话", "user_said": said, "labels": [c["label"] for c in page_chapters(project)]}
     (project_path.parent / CONFIRMED).write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     return {**record, **outline(project_path)}
 
@@ -723,10 +648,10 @@ def pngs(spec, out):
 def draft_note(project, directory):
     """章节文案用户还没确认（或确认后又改了字）时给一句提醒；确认过返回 None。
     2026-11-22 用户定“先做出来再改”（原话：“按照AI的想法直接做就行了，不用来问我，等做完了我边看边改”）：以前（2026-11-14 起）没确认 render 直接拒绝，
-    现在照出、标成初稿——用户在审片台审核线的章节标题上直接改字，AI 照改重出；整片导出前用户点审核线“这一栏定了”（连带导航文字）才算定。"""
+    现在照出、标成初稿——用户在对话里说哪段字要改，AI 照改重出；用户说可以了再 confirm --user-ok 记原话。"""
     if confirmed(project, directory): return None
     return ("【初稿·未确认】章节文案用户还没确认（或确认后又改了字）：按现在的分章先出导航条。"
-            "用户在审片台审核线的章节标题上直接改字；改了就照着改 project.json 重出。confirm 照旧可以用来记用户的确认（只认审片台上点的）。")
+            "在对话里把每段短标签告诉用户；用户说要改就照着改 project.json 重出，用户说可以了用 confirm --user-ok \"用户原话\" 记下。")
 
 
 def render(project_path, output, ffmpeg=None):
@@ -734,7 +659,7 @@ def render(project_path, output, ffmpeg=None):
     project = read(project_path)
     spec = validate(project, project_path.parent)
     note = draft_note(project, project_path.parent)
-    if note: print(note, file=sys.stderr, flush=True)      # 2026-11-22 用户定“先做出来再改”：没确认不再拦出条，按 AI 分的章先做，用户在审片台事后改
+    if note: print(note, file=sys.stderr, flush=True)      # 2026-11-22 用户定“先做出来再改”：没确认不再拦出条，按 AI 分的章先做，用户事后在对话里说改哪
     ff = executable("ffmpeg", ffmpeg)
     final = None
     if out.suffix.lower() in (".mov", ".mp4"):      # 2026-11-21 新9：第二个参数直接给成片文件名时出这个文件，过程文件放旁边的“<文件名>_导航文件”
@@ -953,7 +878,7 @@ def merge_subtitles(manifest_path, output):
 
 
 def render_slot(what):
-    """后台 AI 里出导航条过渲染闸门（THINKCUT_RENDER_GATE 指着 bin/render_gate.py，2026-12-01 子任务并行）；别处什么也不做。"""
+    """出导航条过渲染闸门：设了 THINKCUT_RENDER_GATE（指着 bin/render_gate.py，2026-12-01）才走，没设什么也不做。"""
     import contextlib
     import importlib.util
     g = os.environ.get("THINKCUT_RENDER_GATE")
@@ -972,7 +897,7 @@ def main():
     p = sub.add_parser("probe"); p.add_argument("video"); p.add_argument("--ffprobe")
     p = sub.add_parser("validate"); p.add_argument("project")
     p = sub.add_parser("outline"); p.add_argument("project")
-    p = sub.add_parser("confirm"); p.add_argument("project")
+    p = sub.add_parser("confirm"); p.add_argument("project"); p.add_argument("--user-ok", dest="user_ok", help="用户在对话里看过这几段短标签后说可以的原话（必须有，逐字照记）")
     p = sub.add_parser("render"); p.add_argument("project"); p.add_argument("output"); p.add_argument("--ffmpeg")
     p = sub.add_parser("preset-show"); p.add_argument("--name")
     p = sub.add_parser("preset-save"); p.add_argument("name"); p.add_argument("style"); p.add_argument("--default", action="store_true")
@@ -996,7 +921,7 @@ def main():
     elif args.command == "outline":
         print(json.dumps(outline(args.project), ensure_ascii=False, indent=2))
     elif args.command == "confirm":
-        print(json.dumps(confirm(args.project), ensure_ascii=False, indent=2))
+        print(json.dumps(confirm(args.project, args.user_ok), ensure_ascii=False, indent=2))
     elif args.command == "render":
         note = legacy_caret_note(read(args.project))
         if note: print(note, file=sys.stderr)
@@ -1021,7 +946,6 @@ def main():
             write(config, {"default_preset": args.name})
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin")); import thinkcut_broker; thinkcut_broker.hook(__file__)      # noqa: E402  后台 AI：出片、存预设交给审片台代办（2026-11-28）
     try:
         main()
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError, ImportError) as exc:

@@ -99,7 +99,6 @@ def load_file_key():
 
 
 def save_key(key):
-    if os.environ.get('THINKCUT_AI_BACKGROUND'): raise RuntimeError('后台 AI 不能改钥匙：请用户在 ThinkCut 设置页里配')
     key = validate_key(key)
     if keychain.enabled():
         keychain.put(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, key); return "钥匙串"

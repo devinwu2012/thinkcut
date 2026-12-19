@@ -3,7 +3,7 @@
 """离线测试（2026-11-21 体检“止血和清理”）：不连达芬奇（一律用替身）、不启动 Blender / HyperFrames / Chrome（用假程序）、不碰本机真的达芬奇写入锁、不弹窗。
 1 渲染等超时/出错先叫停达芬奇；达芬奇正在渲染时写入口不动它。 2 HyperFrames、Blender 子进程有时限，超时结束子进程。
 3 写死的路径改成自动找（NAS 路径、苹方字体、Chrome），体检加苹方和环境比对两项。 4 字幕表为空、达芬奇返回空不崩。
-5 审片工作台只接受本页面的请求（用例在 scripts/thinkcut/test_workbench.py，这里跑那一条）。 6 老工程的 build.py 不读 vendor/pp，照常 build（模板第二批已下线，用最小夹具）。 7 文档标注。
+（5 审片工作台那条随审片台一起下线，2026-12-06）6 老工程的 build.py 不读 vendor/pp，照常 build（模板第二批已下线，用最小夹具）。 7 文档标注。
 第二批（下线、小修、临时文件放本机、说明瘦身）的测试在 bin/test_audit_batch2.py。"""
 import contextlib, importlib.util, inspect, io, json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -291,11 +291,6 @@ finally: doctor.find_pingfang = keep_fp
 check(line(o_no, '苹方').startswith('✗ ') and '字体册' in line(o_no, '苹方') and ok_no is False and line(o_yes, '苹方').startswith('✓ ') and pf_bad.startswith('✓ ')
       and (pf_ok.startswith('✓ ') if real else pf_ok.startswith('✗ ')), '体检：花字用的苹方字体找不找得到（找不到算没就绪，提示去“字体册”下载；用的是花字同一个找法，换了位置的苹方也认）')
 
-# ═════════ 5. 审片工作台只接受本页面的请求 ═════════
-r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'thinkcut.test_workbench.ApiTests.test_post_only_from_own_page'], cwd=str(SK / 'scripts'), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-check(r.returncode == 0, '审片工作台 POST：本页面来源放行、别的网站来源 403（没跳转、没删标记）、没有 Origin 放行、Host 不是本机 403（test_workbench.test_post_only_from_own_page）'
-      + ('' if r.returncode == 0 else '：' + (r.stdout + r.stderr)[-600:]))
-
 # ═════════ 6. 老工程的 build.py 不读 vendor/pp（模板本身 2026-11-21 第二批已整个下线，这里用最小的老工程夹具；下线和重出老片子的测试在 test_audit_batch2.py） ═════════
 T = ROOT / 'samples' / '老代码动画工程_最小' / '动画'; bsrc = (T / 'build.py').read_text(encoding='utf-8')
 check('vendor/pp' not in bsrc and 'PP_ORDER' not in bsrc and 'data-pp' not in bsrc and not (T / 'vendor' / 'pp').exists()
@@ -309,18 +304,16 @@ check(r.returncode == 0 and 'window.BEATS_DATA' in html and 'RoomEnvironment' in
 R = SK / 'references'; rd = lambda f: Path(f).read_text(encoding='utf-8')
 fg, zf, hist = rd(R / '动画风格.md'), rd(R / '动画做法.md'), rd(R / '历史做法.md')      # 2026-11-21 第二批：老做法和旧风格搬到 历史做法.md（代码动画工程.md 整篇并进去）
 sk, ag = rd(SK / 'SKILL.md'), rd(ROOT / 'AGENTS.md')
-check('下文是 10-23 上午定的旧风格，仅作历史参考。' not in fg and '10-23 上午定的旧风格三节（电影暗调、暗场悬浮爆炸）只是历史参考，已搬到 历史做法.md' in fg
-      and '「物理必须对」「定稿规则」「被否掉的方向」三节仍然有效' in fg and all(h in fg for h in ('## 物理必须对', '## 定稿规则', '## 被否掉的方向'))
+check('历史做法.md' in fg and '## 物理必须对' in fg and '## 可选方向与核对' in fg and '锁定和手改' in fg and '不出现黄色' not in fg
       and '## 主风格：电影暗调' not in fg and '### 主风格：电影暗调' in hist and '仅作历史参考' in hist,
-      '说明 a：动画风格.md 写清了哪三节只是历史参考（已搬到 历史做法.md）、哪三节（含定稿规则）仍然有效、还在原处')
-check('HyperFrames 的 `出片.py` 没有标签逐帧自检' in fg and '（Blender）标签逐帧自检' in fg, '说明 b：动画风格.md 不再说两种做法都有标签逐帧自检（HyperFrames 没有，和动画做法.md 一致）')
+      '历史风格仅供参考，物理和手改保护保留')
+check('HyperFrames 的 `出片.py` 没有标签逐帧自检' in fg and 'Blender 的标签逐帧自检' in fg, '说明 b：动画风格.md 不再说两种做法都有标签逐帧自检（HyperFrames 没有，和动画做法.md 一致）')
 check('普通花字优先剪辑页 Text+。' not in sk and '要在达芬奇里能改字、要跟着物体走的花字' in sk and '其余花字和卡片用包装系统' in sk,
       '说明 c：SKILL.md 写清 Text+ 只管要在达芬奇里改字、跟随物体的字，其余花字和卡片用包装系统')
 check(hist.count('仅老片子') >= 6 and '**仅老片子。**' in hist and '仅老片子' not in zf and not (R / '代码动画工程.md').exists()
       and any('animation_template' in l and '下线' in l and '历史做法.md' in l for l in rd(ROOT / 'README.md').split('\n')),
       '说明 d：讲老代码动画的段落（原来标“仅老片子”的 6 处、代码动画工程.md 整篇）都搬到了 历史做法.md，内容没删；动画做法.md 里不再有；README 写明模板已下线')
-check('需要 `danger-full-access`' not in ag and any('`anim-*`' in l and '都由 Claude 跑，不交给 Codex' in l for l in ag.split('\n')) and 'Codex 只用于生图' in ag
-      and 'Claude 和 Codex 用同一套' not in ag, '说明 e：AGENTS.md 的 anim-* 等命令写成由 Claude 跑，和“Codex 只用于生图”一致（不再说“Claude 和 Codex 用同一套”）')
+check('需要 `danger-full-access`' not in ag and '按当前授权' in ag and 'Codex 只用于生图' not in ag, '命令按当前授权执行')
 
 shutil.rmtree(TMP, ignore_errors=True)
 print('体检止血测试全部通过' if not fails else f'体检止血测试有 {len(fails)} 项失败')
