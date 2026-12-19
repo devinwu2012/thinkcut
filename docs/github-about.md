@@ -4,16 +4,16 @@
 
 ## 简介（Description）
 
-GitHub 的简介只有一栏，中英写在一起（共约 150 字符，上限 350）：
+GitHub 的简介只有一栏，中英写在一起（上限 350）：
 
 ```text
-口播视频从文稿到成片：你 Mac 上的 Claude Code／Codex 干活，你在审片台拍板，达芬奇出片。AI-operated talking-head video workflow for macOS — your own Claude Code or Codex drafts, you approve.
+口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。 Edit talking-head videos on macOS with Claude Code or Codex. Review the cut in DaVinci Resolve Studio and approve the 4K export.
 ```
 
 只要一种语言时：
 
-- 中文：`口播视频从文稿到成片：你 Mac 上的 Claude Code／Codex 干活，你在审片台拍板，达芬奇出片。`
-- English: `AI-operated talking-head video workflow for macOS — your own Claude Code or Codex drafts the cut, you review and approve, DaVinci Resolve renders.`
+- 中文：`口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。`
+- English: `Edit talking-head videos on macOS with Claude Code or Codex. Review the cut in DaVinci Resolve Studio and approve the 4K export.`
 
 ## 主页链接（Website）
 
@@ -36,5 +36,5 @@ video-editing, davinci-resolve, claude-code, codex, ai-agent, macos, talking-hea
 ## 设置命令（给维护者）
 
 ```bash
-gh repo edit devinwu2012/thinkcut --description "口播视频从文稿到成片：你 Mac 上的 Claude Code／Codex 干活，你在审片台拍板，达芬奇出片。AI-operated talking-head video workflow for macOS — your own Claude Code or Codex drafts, you approve." --homepage "" --add-topic video-editing --add-topic davinci-resolve --add-topic claude-code --add-topic codex --add-topic ai-agent --add-topic macos --add-topic talking-head --add-topic video-automation --add-topic subtitles --add-topic chinese
+gh repo edit devinwu2012/thinkcut --description "口播视频剪辑工具。在 Mac 上用 Claude Code 或 Codex 改稿、剪口播、配画面，在达芬奇里看片，确认后导出 4K。 Edit talking-head videos on macOS with Claude Code or Codex. Review the cut in DaVinci Resolve Studio and approve the 4K export." --homepage "" --add-topic video-editing --add-topic davinci-resolve --add-topic claude-code --add-topic codex --add-topic ai-agent --add-topic macos --add-topic talking-head --add-topic video-automation --add-topic subtitles --add-topic chinese
 ```

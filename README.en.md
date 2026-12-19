@@ -1,26 +1,37 @@
+# ThinkCut · 思刻
+
+**You think. AI cuts.** Give Claude Code or Codex on your Mac a script and your recordings. ThinkCut assembles a first cut with subtitles, B-roll and animation on a DaVinci Resolve timeline. Watch the cut in Resolve and decide what to change.
+
+[中文](README.md) · [Install the public version](#install) · [User guide](#how-it-works) · [Security](#security) · [Release notes](RELEASE_NOTES.md) · [Noncommercial license](LICENSE.md)
+
+> **This repository contains [the public 0.3.27 release](https://github.com/devinwu2012/thinkcut/releases/tag/v0.3.27)**, where you approve the cut at the review desk. The 0.3.38 workflow below is a preview. **Its code is not yet available here.**
+
+## 0.3.38 preview · Request edits in chat and review in Resolve
+
+Five skills handle project management, editing, covers, draft uploads and feedback. After watching the first cut, describe the change in chat.
+
+> Use the audio from the second take for the line about the drawer. Show it sliding open and label its depth using the measurement on the drawing. Leave the other shots alone.
+
+ThinkCut makes the edits in Resolve and tells you which timeline to open. It also flags missing footage and any placeholders it used.
+
+- **Speech and subtitles** — When you splice in a retake, subtitles follow the clips actually used on the timeline.
+- **Visuals** — Set a visual reference for the whole video or revise the 3D model, animation or overlay in one shot.
+- **Covers** — Reuse the same source photos in separate 3:4, 4:3 and 16:9 layouts.
+- **Export and publishing** — Review the timeline and explicitly approve the full export in chat. ThinkCut can save the video and copy as a draft in Yixiaoer. You press Publish.
+
+## 0.3.27 public release · Review desk guide
+
+The screenshots and instructions below match the code in this repository. Select text to leave comments at the review desk, watch the revised cut in Resolve and click “Finalize” in the review column to approve export.
+
+> [!NOTE]
+> Early version, verified only on the author's own machines, and **not a one-step install** (transcription and cutting need a runtime environment you prepare yourself). The full documentation and the interface are in Chinese; this page is the English overview. Read [Current limitations](#current-limitations) first.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
     <img alt="ThinkCut · 思刻: You think. AI cuts. On the right, the review desk's script column, where the AI has proposed two rewrites for you to accept or reject." src="docs/images/hero-light.png" width="880">
   </picture>
 </p>
-
-<p align="center">
-  <b>You think. AI cuts.</b><br>Talking-head videos from script to final cut. 
-  Your own Claude Code or Codex drafts everything on your Mac; you review, approve and comment on a local “review desk”; editing and export happen in DaVinci Resolve Studio.<br>Built and maintained by one independent developer.
-</p>
-
-<p align="center">
-  <a href="README.md">中文</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#security">Security</a> ·
-  <a href="RELEASE_NOTES.md">Release notes</a> ·
-  <a href="LICENSE.md">License (noncommercial)</a>
-</p>
-
-> [!NOTE]
-> Early version, verified only on the author's own machines, and **not a one-step install** (transcription and cutting need a runtime environment you prepare yourself). The full documentation and the interface are in Chinese; this page is the English overview. Read [Current limitations](#current-limitations) first.
 
 ## Why “ThinkCut”: you think, AI cuts
 
